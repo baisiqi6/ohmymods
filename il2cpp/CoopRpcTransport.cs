@@ -28,6 +28,7 @@ internal static class CoopRpcTransport
     internal const byte ChannelExtensionIsland = 13;
     internal const byte ChannelEgyptKnightSquires = 14;
     internal const byte ChannelGiantification = 15;
+    internal const byte ChannelGreedHurler = 16;
 
     internal const int HeaderBytes = 9;
     internal const int MaxPayloadBytes = 192;

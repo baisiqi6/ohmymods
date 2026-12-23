@@ -249,11 +249,13 @@ static byte[] Encode(CoopSyncPayload payload)
 
 static void SchemaAndPayload()
 {
-    Check(LocalSchemaHash == 0x1B50C00Au && SnapshotBytes == 228, "schema hash/size changed");
+    Check(LocalSchemaHash == 0x0ED3B5C2u && SnapshotBytes == 233, "schema hash/size changed");
     foreach (int biome in new[] { WorldConfigProfiles.GreeceBiomeIndex, WorldConfigProfiles.EgyptBiomeIndex })
     {
         var sample = Sample(biome);
         byte[] bytes = Encode(sample);
+        Check(bytes[^5] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(bytes.Length - 4)) == 2,
+            "Greed Hurler settings are appended to the snapshot");
         var expected = sample;
         expected.Snapshot.ShowCalendarHud = expected.Snapshot.ShowPopulationHud = expected.Snapshot.IslandMapEnabled = false;
         Check(bytes.SequenceEqual(Encode(expected)), "HUD flags leaked to wire");
@@ -305,7 +307,7 @@ static void Reassembly()
     var request = client.Take(KindRequest).Single();
     Deliver(host, request);
     var chunks = host.Take(KindSnapshotChunk);
-    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 76, "chunk split");
+    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 81, "chunk split");
     Deliver(client, Change(chunks[1], b => b[0] ^= 1));
     Deliver(client, Change(chunks[1], b => b[12] ^= 1));
     Deliver(client, Change(chunks[1], b => b[16] ^= 1));

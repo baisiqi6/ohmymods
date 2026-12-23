@@ -88,6 +88,12 @@ namespace KingdomEnhancedMod
         internal static void ClearAll() { }
     }
 
+    internal static class PatchWorld_GreedHurler
+    {
+        internal static void Tick() { }
+        internal static void ClearAll() { }
+    }
+
     internal static class CrossWorldMountDependencies
     {
         internal static void Tick() { }
@@ -171,6 +177,8 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<bool> GreedGrowBossEnabled = null;
         internal static ConfigEntry<int> GreedGrowBossStartDay = null;
         internal static ConfigEntry<int> GreedGrowBossMaxChancePercent = null;
+        internal static ConfigEntry<bool> GreedHurlerEnabled = null;
+        internal static ConfigEntry<int> GreedHurlerStartDay = null;
         internal static ConfigEntry<float> StaffCooldownMultiplier = null;
         internal static ConfigEntry<float> FlailOfAnubisCooldownMultiplier = null;
         internal static ConfigEntry<bool> CrossWorldArtefactsEnabled = null;

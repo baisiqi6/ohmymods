@@ -13,7 +13,7 @@ var cases = new Action[]
     CfgMigrationTests.SpeedMultiplierMigration,
     CfgMigrationTests.LegacyInfiniteMoneyMigration,
     CrossWorldArtefactsOverlay, FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
-    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
+    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, GreedHurlerProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -55,6 +55,8 @@ static WorldConfigSnapshot Universal() => new()
     WallSpotMultiplier = 1f,
     EnemyCountMultiplier = 1f,
     EnemyTimelineSpeed = 1f,
+    GreedHurlerEnabled = true,
+    GreedHurlerStartDay = 15,
     GreedGrowBossStartDay = 10,
     GreedGrowBossMaxChancePercent = 5,
     StaffCooldownMultiplier = 1f,
@@ -305,7 +307,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(86, fields);
+        Equal(88, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -458,7 +460,7 @@ static void NumericSanitization()
         BeggarSpawnIntervalSeconds = 1, BeggarCampCapacity = 20,
         MapSizeMultiplier = 2f, TowerSpotMultiplier = 4f, WallSpotMultiplier = 1f,
         EnemyCountMultiplier = 5f, EnemyTimelineSpeed = 1f,
-        GreedGrowBossStartDay = 1, GreedGrowBossMaxChancePercent = 1,
+        GreedGrowBossStartDay = 1, GreedGrowBossMaxChancePercent = 1, GreedHurlerStartDay = 1,
         StaffCooldownMultiplier = 0.2f, SteedCooldownMultiplier = 1f,
         FlailOfAnubisCooldownMultiplier = 1f,
         OtherArtefactCooldownMultiplier = 1f,
@@ -561,6 +563,37 @@ static void GreedGrowBossProfiles() => WithPath(path =>
     Equal(true, persisted.GreedGrowBossEnabled);
     Equal(1, persisted.GreedGrowBossStartDay);
     Equal(20, persisted.GreedGrowBossMaxChancePercent);
+    Snapshot(egypt, reloaded.GetOrCreate(6, out _));
+});
+
+static void GreedHurlerProfiles() => WithPath(path =>
+{
+    ModConfig.Init(new BepInEx.Configuration.ConfigFile(new()));
+    Equal(true, ModConfig.GreedHurlerEnabled.Value);
+    Equal(15, ModConfig.GreedHurlerStartDay.Value);
+    foreach (var (raw, expected) in new[] { (0, 1), (27, 27), (99, 50) })
+    {
+        ModConfig.Init(new BepInEx.Configuration.ConfigFile(new() { [("Enemy", "GreedHurlerStartDay")] = raw }));
+        Equal(expected, ModConfig.GreedHurlerStartDay.Value);
+    }
+
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """{"version":1,"profiles":{"greece":{"GreedHurlerEnabled":false,"GreedHurlerStartDay":99},"egypt":{}}}""");
+    var store = new WorldConfigProfileStore(path);
+    var greece = store.GetOrCreate(5, out _);
+    var egypt = store.GetOrCreate(6, out _);
+    Equal(false, greece.GreedHurlerEnabled);
+    Equal(50, greece.GreedHurlerStartDay);
+    Equal(true, egypt.GreedHurlerEnabled);
+    Equal(15, egypt.GreedHurlerStartDay);
+
+    greece.GreedHurlerStartDay = 0;
+    Equal(true, store.Update(5, greece));
+    Equal(true, store.Save());
+    var reloaded = new WorldConfigProfileStore(path);
+    var persisted = reloaded.GetOrCreate(5, out _);
+    Equal(false, persisted.GreedHurlerEnabled);
+    Equal(1, persisted.GreedHurlerStartDay);
     Snapshot(egypt, reloaded.GetOrCreate(6, out _));
 });
 
@@ -918,7 +951,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(86, properties.Length);
+    Equal(88, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);
@@ -931,4 +964,19 @@ static void Equal<T>(T expected, T actual)
 {
     if (!Equals(expected, actual))
         throw new Exception($"Expected {expected}, got {actual}");
+}
+
+// ModConfig initializes Giantification as a separate global feature in the game host.
+namespace KingdomEnhancedMod
+{
+    internal static class GiantificationPolicy
+    {
+        internal const float DefaultScale = 1.75f;
+        internal static float SanitizeScale(float value) => value;
+    }
+
+    internal static class GiantificationRuntime
+    {
+        internal static void OnSettingsChanged() { }
+    }
 }

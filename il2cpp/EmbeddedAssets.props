@@ -37,6 +37,8 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/GreedGrowBossAtlas.png" LogicalName="KingdomEnhancedMod.GreedGrowBossAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/GreedHurlerAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/GreedHurlerVictimAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerVictimAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureSignAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSignAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureCaretakerAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureCaretakerAtlas.png" />

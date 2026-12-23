@@ -62,6 +62,8 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> GreedGrowBossEnabled;
     internal static MelonPreferences_Entry<int> GreedGrowBossStartDay;
     internal static MelonPreferences_Entry<int> GreedGrowBossMaxChancePercent;
+    internal static MelonPreferences_Entry<bool> GreedHurlerEnabled;
+    internal static MelonPreferences_Entry<int> GreedHurlerStartDay;
     internal static MelonPreferences_Entry<float> SteedCooldownMultiplier;
     internal static MelonPreferences_Entry<float> StaffCooldownMultiplier;
     internal static MelonPreferences_Entry<float> FlailOfAnubisCooldownMultiplier;
@@ -201,6 +203,9 @@ internal static class ModConfig
         GreedGrowBossMaxChancePercent = category.CreateEntry<int>("GreedGrowBossMaxChancePercent", 5);
         GreedGrowBossStartDay.Value = Math.Clamp(GreedGrowBossStartDay.Value, 1, 50);
         GreedGrowBossMaxChancePercent.Value = Math.Clamp(GreedGrowBossMaxChancePercent.Value, 1, 20);
+        GreedHurlerEnabled = category.CreateEntry<bool>("GreedHurlerEnabled", true);
+        GreedHurlerStartDay = category.CreateEntry<int>("GreedHurlerStartDay", 15);
+        GreedHurlerStartDay.Value = Math.Clamp(GreedHurlerStartDay.Value, 1, 50);
         SteedCooldownMultiplier = category.CreateEntry<float>("SteedCooldownMultiplier", 1f);
         StaffCooldownMultiplier = category.CreateEntry<float>("StaffCooldownMultiplier", 1f);
         FlailOfAnubisCooldownMultiplier = category.CreateEntry<float>("FlailOfAnubisCooldownMultiplier", 1f);
@@ -660,6 +665,21 @@ internal static class ModConfig
     {
         EnemyDoubleHealth.Value = !EnemyDoubleHealth.Value;
         MelonLogger.Msg("ANDROID_WORLD_ENEMY_DOUBLE_HEALTH enabled=" + EnemyDoubleHealth.Value);
+        Save();
+    }
+
+    internal static void ToggleGreedHurler()
+    {
+        GreedHurlerEnabled.Value = !GreedHurlerEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_GREED_HURLER enabled=" + GreedHurlerEnabled.Value);
+        Save();
+    }
+
+    internal static void CycleGreedHurlerStartDay()
+    {
+        int current = Math.Clamp(GreedHurlerStartDay.Value, 1, 50);
+        GreedHurlerStartDay.Value = current == 50 ? 1 : Math.Min(50, (current / 5 + 1) * 5);
+        MelonLogger.Msg("ANDROID_WORLD_GREED_HURLER_START_DAY day=" + GreedHurlerStartDay.Value);
         Save();
     }
 

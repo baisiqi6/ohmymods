@@ -160,6 +160,8 @@ internal static class CoopConfigSync
         payload.NonNorseWorkerSpeedEnabled = codec.Field(nameof(payload.NonNorseWorkerSpeedEnabled), payload.NonNorseWorkerSpeedEnabled);
         payload.NorsePeasantSpeedEnabled = codec.Field(nameof(payload.NorsePeasantSpeedEnabled), payload.NorsePeasantSpeedEnabled);
         payload.BottomlessPurseEnabled = codec.Field(nameof(payload.BottomlessPurseEnabled), payload.BottomlessPurseEnabled);
+        s.GreedHurlerEnabled = codec.Field(nameof(s.GreedHurlerEnabled), s.GreedHurlerEnabled);
+        s.GreedHurlerStartDay = codec.Field(nameof(s.GreedHurlerStartDay), s.GreedHurlerStartDay);
     }
 
     private enum CodecMode { Manifest, Read, Write }

@@ -125,6 +125,8 @@
     <Compile Include="../il2cpp/PatchWorld_EnemyHealth.cs" Link="Production/PatchWorld_EnemyHealth.cs" />
     <Compile Include="../il2cpp/GreedGrowBossPolicy.cs" Link="Production/GreedGrowBossPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_GreedGrowBoss.cs" Link="Production/PatchWorld_GreedGrowBoss.cs" />
+    <Compile Include="../il2cpp/GreedHurlerPolicy.cs" Link="Production/GreedHurlerPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_GreedHurler.cs" Link="Production/PatchWorld_GreedHurler.cs" />
     <Compile Include="../il2cpp/DuskSafeAutosavePolicy.cs" Link="Production/DuskSafeAutosavePolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_DuskSafeAutosave.cs" Link="Production/PatchWorld_DuskSafeAutosave.cs" />
     <Compile Include="../il2cpp/PatchWorld_FarmCats.cs" Link="Production/PatchWorld_FarmCats.cs" />
@@ -585,6 +587,8 @@
     <EmbeddedResource Include="../il2cpp/Assets/BankAssistantVaultkeeper.png" LogicalName="KingdomEnhancedMod.BankAssistantVaultkeeper.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/GreedGrowBossAtlas.png" LogicalName="KingdomEnhancedMod.GreedGrowBossAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/GreedHurlerAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/GreedHurlerVictimAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerVictimAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureSignAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSignAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureCaretakerAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureCaretakerAtlas.png" />
