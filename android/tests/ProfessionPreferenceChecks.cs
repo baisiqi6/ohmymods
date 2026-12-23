@@ -89,8 +89,18 @@ internal static class ProfessionPreferenceChecks
         ("BeggarCampCapacity", 4), ("BeggarSpawnIntervalSeconds", 120)
     };
 
+    private static float? giantificationSeed;
+
     internal static bool Seed(string argument)
     {
+        const string giantificationFlag = "--seed-giantification=";
+        if (argument.StartsWith(giantificationFlag, StringComparison.Ordinal))
+        {
+            giantificationSeed = float.Parse(argument.Substring(giantificationFlag.Length), CultureInfo.InvariantCulture);
+            MelonPreferencesStub.Seed(Category, "GiantificationEnabled", false);
+            MelonPreferencesStub.Seed(Category, "GiantificationScale", giantificationSeed.Value);
+            return true;
+        }
         if (argument.StartsWith(HeadwearSeedFlag, StringComparison.Ordinal))
         {
             var seed = HeadwearSeeds.Single(item => item.Name == argument.Substring(HeadwearSeedFlag.Length));
@@ -151,9 +161,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 99, "ninety-nine real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 99
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 99,
+        Checks.Check(fields.Count == 101, "101 real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 101
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 101,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!fields.ContainsKey("InfiniteMoney")
             && !MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/InfiniteMoney ", StringComparison.Ordinal)),
@@ -202,6 +212,11 @@ internal static class ProfessionPreferenceChecks
         if (ratioSeed == .5f) ratioExpected = .5f;
         if (ratioSeed == .75f) ratioExpected = .75f;
         if (ratioSeed == 1f) ratioExpected = 1f;
+        float giantificationExpected = giantificationSeed is float seed && float.IsFinite(seed)
+            ? MathF.Round(Math.Clamp(seed, 1.25f, 3.0f) * 20f) / 20f : 1.75f;
+        Checks.Check(Config.GiantificationEnabled.Value == !giantificationSeed.HasValue
+            && Config.GiantificationScale.Value == giantificationExpected,
+            "giantification loads saved values and normalizes the scale, with enabled and 1.75x as defaults");
         Checks.Check(Config.CrossbowRecruitmentRatio.Value == ratioExpected,
             "actual config load accepts the four ratio choices and normalizes unsupported/nonfinite input to .25");
         Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/ArcherVolleyCount default=3")
@@ -265,7 +280,7 @@ internal static class ProfessionPreferenceChecks
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize();
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 99
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 101
             && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)

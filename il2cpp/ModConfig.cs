@@ -19,6 +19,19 @@ public static class ModConfig
         => PatchDivine_HermesHeadwear.OnSettingsChanged();
 
     public static ConfigEntry<bool> Enabled;
+    public static ConfigEntry<bool> GiantificationEnabled;
+    public static ConfigEntry<float> GiantificationScale;
+
+    private static void OnGiantificationSettingsChanged(object sender, System.EventArgs args)
+    {
+        float normalized = GiantificationPolicy.SanitizeScale(GiantificationScale.Value);
+        if (GiantificationScale.Value != normalized)
+        {
+            GiantificationScale.Value = normalized;
+            return;
+        }
+        GiantificationRuntime.OnSettingsChanged();
+    }
     public static ConfigEntry<bool> Physics2DMultithreadingEnabled;
     public static ConfigEntry<bool> FrameWatchDetailedProbe;
     public static ConfigEntry<bool> HeroArcherVisualDiagEnabled;
@@ -96,6 +109,13 @@ public static class ModConfig
     {
         Enabled = config.Bind("General", "Enabled", true,
             "总开关：关闭后所有 patch 走原版逻辑");
+        GiantificationEnabled = config.Bind("Giantification", "GiantificationEnabled", true, "启用巨化圣殿与兵种巨大化");
+        GiantificationScale = config.Bind("Giantification", "GiantificationScale", GiantificationPolicy.DefaultScale,
+            "巨化外观倍率，范围 1.25 到 3.0，步进 0.05");
+        GiantificationScale.Value = GiantificationPolicy.SanitizeScale(GiantificationScale.Value);
+        GiantificationEnabled.SettingChanged += OnGiantificationSettingsChanged;
+        GiantificationScale.SettingChanged += OnGiantificationSettingsChanged;
+        Enabled.SettingChanged += OnGiantificationSettingsChanged;
         Physics2DMultithreadingEnabled = config.Bind("Performance", "Physics2DMultithreading", true,
             "Windows 2.5.x：启用 Box2D 多线程物理优化（大幅提升后期与夜战帧率）；关闭后即时恢复原版物理设置");
         FrameWatchDetailedProbe = config.Bind("Diagnostics", "FrameWatchDetailedProbe", false,

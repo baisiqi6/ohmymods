@@ -23,6 +23,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.ModConfig.Initialize();
   try { Il2Cpp.Wallet.InfiniteMoney = false; } catch { }
   KingdomEnhancedMod.RoleScaleRuntime.Initialize();
+  KingdomEnhancedMod.GiantificationRuntime.Initialize();
   KingdomEnhancedMod.ModConfig.SetArtefactCallbacks(
 #if KTC_GAME_248 || KTC_GAME_250
    static () => KingdomEnhancedMod.PatchDivine_AnubisFlail.OnSettingsChanged(null, EventArgs.Empty),
@@ -324,6 +325,7 @@ public sealed class Probe : MelonMod
  }
  public override void OnLateUpdate()
  {
+  KingdomEnhancedMod.GiantificationVisuals.SyncLate();
   KingdomEnhancedMod.GreekScaleScope.MaintainRegisteredY();
   KingdomEnhancedMod.HeroArcherVisuals.Sync("android-late");
   KingdomEnhancedMod.MusketeerVisuals.Sync();
@@ -355,6 +357,8 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { }
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
   KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(null);
+  KingdomEnhancedMod.ModConfig.SetGiantificationCallback(null);
+  try { KingdomEnhancedMod.GiantificationRuntime.Clear("deinitialize"); } catch (Exception error) { KingdomEnhancedMod.GiantificationPersistence.Warn(error); }
   KingdomEnhancedMod.ModConfig.SetLanDirectConnectCallback(null);
   KingdomEnhancedMod.ModConfig.SetWorkerSpeedCallbacks(null, null);
   try { KingdomEnhancedMod.HermesHeadwearVisuals.ClearAll(); } catch { }
@@ -409,6 +413,8 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.CrossWorldArtefactsRuntime.Tick(); } catch (Exception e) { MelonLogger.Error(e.ToString()); }
   KingdomEnhancedMod.GreekScaleScope.Tick();
   try { KingdomEnhancedMod.RoleScaleRuntime.Tick(); } catch { }
+  try { KingdomEnhancedMod.GiantificationRuntime.Tick(); KingdomEnhancedMod.GiantificationShrine.Tick(); }
+  catch (Exception error) { KingdomEnhancedMod.GiantificationPersistence.Warn(error); }
   // Shared coordinator remains the only AutoRestock.Tick driver.
   KingdomEnhancedMod.PatchEconomy_Banker.TickOwnedProfiles();
   KingdomEnhancedMod.BankAssistantCoordinator.TickPendingCleanup();

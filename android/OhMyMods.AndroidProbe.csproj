@@ -92,6 +92,11 @@
     <Compile Include="CalendarSnapshot.cs" />
     <Compile Include="MobilePopulation.cs" />
     <Compile Include="MobileRoleScaleMenu.cs" />
+    <Compile Include="../il2cpp/GiantificationPolicy.cs" Link="Shared/GiantificationPolicy.cs" />
+    <Compile Include="../il2cpp/GiantificationVisuals.cs" Link="Shared/GiantificationVisuals.cs" />
+    <Compile Include="../il2cpp/GiantificationPersistence.cs" Link="Shared/GiantificationPersistence.cs" />
+    <Compile Include="../il2cpp/GiantificationShrine.cs" Link="Shared/GiantificationShrine.cs" />
+    <Compile Include="../il2cpp/GiantificationRuntime.cs" Link="Shared/GiantificationRuntime.cs" />
 
     <!-- Issue #184 营地补员批：三份共享源按原样链接（ANDROID 条件块＋入口纯托管门）。 -->
     <Compile Include="../il2cpp/PatchRoles_BeggarCamp.cs" Link="Production/PatchRoles_BeggarCamp.cs" />
@@ -603,6 +608,12 @@
     <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentGreece.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentGreece.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentEgypt.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentEgypt.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitOrbs.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitOrbs.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ColossusShrineBaseAncient.png" LogicalName="KingdomEnhancedMod.ColossusShrineBaseAncient.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ColossusShrineBaseGreece.png" LogicalName="KingdomEnhancedMod.ColossusShrineBaseGreece.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ColossusShrineBaseNordic.png" LogicalName="KingdomEnhancedMod.ColossusShrineBaseNordic.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ColossusShrineGlowsAncient.png" LogicalName="KingdomEnhancedMod.ColossusShrineGlowsAncient.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ColossusShrineGlowsGreece.png" LogicalName="KingdomEnhancedMod.ColossusShrineGlowsGreece.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ColossusShrineGlowsNordic.png" LogicalName="KingdomEnhancedMod.ColossusShrineGlowsNordic.png" />
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">

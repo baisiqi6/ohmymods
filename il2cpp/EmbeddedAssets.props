@@ -92,5 +92,11 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ArtefactOrbitMonumentGreece.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentGreece.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ArtefactOrbitMonumentEgypt.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentEgypt.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ArtefactOrbitOrbs.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitOrbs.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ColossusShrineBaseAncient.png" LogicalName="KingdomEnhancedMod.ColossusShrineBaseAncient.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ColossusShrineBaseGreece.png" LogicalName="KingdomEnhancedMod.ColossusShrineBaseGreece.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ColossusShrineBaseNordic.png" LogicalName="KingdomEnhancedMod.ColossusShrineBaseNordic.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ColossusShrineGlowsAncient.png" LogicalName="KingdomEnhancedMod.ColossusShrineGlowsAncient.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ColossusShrineGlowsGreece.png" LogicalName="KingdomEnhancedMod.ColossusShrineGlowsGreece.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ColossusShrineGlowsNordic.png" LogicalName="KingdomEnhancedMod.ColossusShrineGlowsNordic.png" />
     </ItemGroup>
 </Project>
