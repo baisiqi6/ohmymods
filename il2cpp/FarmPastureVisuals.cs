@@ -12,7 +12,7 @@ internal static class FarmPastureVisuals
 {
     private const float PixelsPerUnit = 32f;
     private static readonly Atlas Sign = new Atlas("Sign", 4, 1, 48, 48, 0f);
-    private static readonly Atlas Pen = new Atlas("Pen", 3, 3, 224, 56, 0f);
+    private static readonly Atlas Pen = new Atlas("Pen", 3, 4, 224, 88, 0f);
     private static readonly Atlas Keeper = new Atlas("Caretaker", 8, 6, 50, 50, 0f, 40f);
     private static readonly Atlas Pond = new Atlas("Pond", 8, 5, 32, 24, 0.5f);
     private static readonly Atlas Sheep = new Atlas("Sheep", 8, 2, 24, 16, 0f);
@@ -387,7 +387,7 @@ internal static class FarmPastureVisuals
         private readonly Animal[] _residents;
         private readonly float[] _fishX = new float[3];
         private readonly float _center, _ground, _z, _side, _top, _fishDepth, _fryDepth, _effectDepth, _tankSide;
-        private readonly int _fishOrder, _manureCount;
+        private readonly int _fishOrder, _manureCount, _backRowBase;
         private float _time;
         private float _hayPileAlpha;
         private bool _clientHasHayPile;
@@ -407,6 +407,7 @@ internal static class FarmPastureVisuals
             _side = site.Side;
             _tankSide = _side;
             _manureCount = 1 + (int)((seed >> 8) % 2);
+            _backRowBase = FarmPasturePolicy.PenBackRowBase(seed);
             WaterLine(parent, y, out _top, out float waterZ, out int waterOrder);
             _fishDepth = Mathf.Min(layerZ - 0.84f, waterZ - 0.34f);
             _fryDepth = Mathf.Min(layerZ - 0.835f, waterZ - 0.335f);
@@ -414,7 +415,7 @@ internal static class FarmPastureVisuals
             _fishOrder = waterOrder + 2;
             float netDepth = Mathf.Min(layerZ - 0.83f, waterZ - 0.33f);
 
-            _back = SpriteChild(parent, "KEM_PastureBack", Pen[0], _center, y,
+            _back = SpriteChild(parent, "KEM_PastureBack", Pen[_backRowBase], _center, y,
                 FarmPastureDepthContract.ResolveBackFenceDepth(layerZ), 0);
             _front = SpriteChild(parent, "KEM_PastureFront", Pen[3], _center, y,
                 FarmPastureDepthContract.ResolveFrontFenceDepth(layerZ), 0);
@@ -515,7 +516,7 @@ internal static class FarmPastureVisuals
             bool night, float dt)
         {
             _time += dt;
-            Frame(_back, Pen[night ? 2 : feeding ? 1 : 0]);
+            Frame(_back, Pen[_backRowBase + (night ? 2 : feeding ? 1 : 0)]);
             Frame(_front, Pen[night ? 5 : feeding ? 4 : 3]);
             Frame(_net, Pen[night ? 8 : 6 + (int)(_time * 1.3f) % 2]);
             _grain.enabled = feeding;
