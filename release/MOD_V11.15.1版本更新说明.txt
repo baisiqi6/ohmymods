@@ -1,0 +1,43 @@
+Kingdom Enhanced Mod 11.15.1 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端 PATCH 热修（埃及标枪兵裂变四联根因修复）
+
+本批为面向埃及标枪兵异常裂变问题的全端 PATCH 热修版，基于 v11.15.0（bd6a5fdf）之后唯一合入的纯 Bug 修复提交 cc2ffb93（Issue #739 / PR #740）同步构建 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.4.5 纯 Mod（产物 A）四份全端正式包。无新增玩法功能、完全兼容旧存档与既有配置（桌面按世界独立配置档保持 86 项，Android 端保持 101 项设备配置，内置资源保持桌面 338 份 / Android 92 份，共享联机总线保持 Channel 1..14），按 VERSIONING.md 递增一次 PATCH：v11.15.0 → v11.15.1。
+玩法机制与 v11.15.0 完全一致，完整玩法文字说明沿用 MOD_V11.15.0功能与玩法说明.md，且本 Release 随附的《MOD V11.15.0 玩法图鉴》（HTML / PDF）全量适用。
+全部四份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35。
+
+一、本批 PATCH 修复内容（Issue #739 · PR #740，覆盖 2.4.8 / 2.5.0+ 全平台）
+1. 堵死同物理步标枪落地复制：
+   - 根因：原版 Arrow.HitObject 标枪落地分支在触发失活与生成落地标枪后漏置 _hasHit = true，同一物理步内触发多次碰撞时会由 1 支投出标枪复制出 2～N 把可拾取标枪；
+   - 修复：在 Arrow.HitObject(GameObject, bool) 前后补齐标枪 _hasHit / activeSelf 守卫，首撞失活后立即置 _hasHit = true，彻底阻断同物理步重复造枪。
+2. 隔离战斗落地标枪与商店招募标枪，防止平民抢捡裂变：
+   - 覆写 Peasant.CanPickupDroppable、Peasant.HandleToolPickup 与 WarriorPeasant.HandleToolPickup：商店货架标枪（parentShopRef != null）照常放行供招募新标枪兵；战斗投掷落地标枪（dropper 为 Arrow）严禁平民拾取；当场上存在活跃空手标枪兵时，同时保护读档或受击掉落的无主非角色来源标枪不被平民抢捡；
+   - 拦截平民拾取时仅安全清理自身 _target 与归属自己的 friendlyClaimer，不误清其他标枪兵的认领状态。
+3. 修复标枪兵换目标与禁用时的认领覆写：
+   - 追踪活跃空手标枪兵状态（覆盖 OnEnable / OnDisable / SetHasJavelin 及池重建/场景卸载清理）；
+   - 在 JavelinThrower.SetDroppableTarget 与主机权威 OnDisable 中修复原版忽略 null 以及切换目标时盲目清除他人 friendlyClaimer 导致的连锁误认领与重复转职。
+4. 禁止木牛流马搬运前线标枪：
+   - 在 ZhugeLiumaRuntime.ToolAvailable 中排除 Javelin 标签，杜绝流马将前线无主落地标枪搬运回主城后被城内平民拾取从而放大标枪兵裂变。
+
+二、全端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.15.1_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.15.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置完全兼容无损继承；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.15.1 build=11.15.1（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.15.1_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.15.1.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.15.1 build=11.15.1 loading...。
+
+【C. Android 2.5.3 / 2.4.5 纯 Mod 包（产物 A，请严格按游戏版本号二选一）】
+- Android 2.5.3（versionCode=25978）：下载 KingdomEnhancedMod_v11.15.1_Android253_PureMod.zip；
+- Android 2.4.5（versionCode=25903）：下载 KingdomEnhancedMod_v11.15.1_Android245_PureMod.zip；
+- 两包均仅包含对应版本的纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库；2.5.3 与 2.4.5 DLL 不可混用）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可完成无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口要求通过全 8 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 / android-2.5.3 全 0W/0E）、关键回归验证（含 tests/javelin-fission-fix、MonoCompatTests、Android AdapterTests 2.5.3 / 2.4.5 / 2.4.0 --strict 与双向跨版本负向门禁，以及相关流马/标枪/军团核心回归）与独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部四份公开纯 Mod ZIP 与本机私有 android-253-beta.8 / android-245-beta.18 APK，逐包核验 DLL 元数据精确匹配 11.15.1+<最终合入SHA>、内置资源数（桌面 338 / 安卓 92）、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并经 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启冒烟（diff -qr 无损还原沙盒）通过后方可打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.15.1 与 RELEASE_MANIFEST_v11.15.1_*.json 为准。
+- 持续观察与既定边界：标枪四联防裂变修复在埃及与跨世界高密度夜战/读档长局中的实机表现、Steam 双人联机跨岛长局实玩、Android 双机局域网 UDP 37200 实战互联、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop；十金币天朝宫廷（Patch_Palace*）、自动上门收税与普通弩手/英雄弓手举旗后排在线扩编保持仅单机边界。
