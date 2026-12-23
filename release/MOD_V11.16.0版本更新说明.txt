@@ -1,0 +1,49 @@
+Kingdom Enhanced Mod 11.16.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端正式版（真·巨大化圣殿 + 精英怪巨臂抛掷怪 + 桑基鱼塘双款农舍重制）
+
+本批基于 v11.15.1（fd0d273d）之后合入的 4 笔主线合并（PR #742 / #744 / #747 / #748，至 56bb32e6），按新版三端最新发版矩阵同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）与 Android 2.5.3 纯 Mod（产物 A）三份全端正式包。完全兼容旧存档与既有配置，无重开档要求（桌面按世界独立配置档由 86 项扩至 88 项，另新增 2 项桌面全局巨大化配置；Android 端设备配置由 101 项扩至 105 项；新增 8 张 PNG 图集并重绘 1 张牧场农舍图集，内置资源扩至桌面 346 份 / Android 100 份；共享联机总线 CoopRpcTransport 扩至 Channel 1..16）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.15.1 → v11.16.0。
+
+【重要发布矩阵变更提示（PR #742）】
+- 自 v11.16.0 起，Windows / macOS / Android 三端统一仅维护并发布各自最新游戏版本（Windows 2.5.1–2.5.3 x64 / Mac 2.4.7 Mono / Android 2.5.3）。
+- Android 2.4.5 已于 v11.15.1 / android-245-beta.18 正式封版停更，不再产出新的 2.4.5 更新包；Android 2.4.5 玩家直接覆盖安装同私钥签名且 versionCode 更高（25978 > 25903）的 android-253-beta.9（或同版 2.5.3 环境）即可保留本地存档与全部 Mod 配置无缝升级！
+- 全部三份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。历史旧基线保留归档：Android 2.4.5 封版于 v11.15.1 / beta.18，Mac 2.4.0 IL2CPP 为 v11.0.0，Windows 2.4.3 为 v11.1.0，Windows 2.4.0 为 v10.8.35。
+
+一、本批三大核心新增内容（PR #744 / #747 / #748）
+1. 真·巨大化体系、三像合一「巨化圣殿」与首批 3 兵种精英增强（Issue #743 · PR #744，Channel 15）：
+   - 独立视觉代理等比例 X+Y 缩放引擎：彻底解耦视觉与原生 Mover / Scanner / Formation / Embarkee 物理与阵型计算，兼容 Android 2.5.3 裁剪 ICall；
+   - 面板控制：桌面 F5「缩放」页顶部与 Android「体型」页顶部新增「巨化圣殿 · 兵种巨大化」总开关（默认开启）与倍率滑条（1.25×–3.00×，步进 0.05×，默认 1.75×，联机客机只读显示主机设置）；
+   - 「巨化圣殿（Colossus Shrine）」：石城 3 级主城（Castle3）及以上领地空地刷新，配备希腊（Greece）/ 欧洲经典与北欧（Nordic）/ 埃及、幕府、死地等（Ancient）3 套世界主题皮肤与双层柔和神兵/精锐双目光晕；每槽位首次 12 金币在当前战役跨岛永久解锁，解锁后投入 6（狂战士）/ 8（骑士）/ 6（标枪兵）金币即可将最近普通单位原地巨化；
+   - 首批 3 兵种专属机制增强：
+     * 狂战士：普攻判定 ×1.55、跃击判定 ×1.65、单次最多命中 ≥8 敌、跃击震退范围 ×1.65 / 力度 ×1.7、质量 ×3.5 且受击水平冲量保留 32%（防击飞同时保留自身跳跃）、初始生命上限 ×2 与受击伤害减半向上取整；
+     * 骑士：重甲钱包容量不低于 9 金币、普攻与传送门伤害 ×2、挥砍距离与前向判定 ×1.5、冲锋沿途强力击退与受击减伤；
+     * 标枪兵：投射射程 ×1.5、巨化标枪初速 ×1.25 与伤害 ×2、单枪额外贯通 3 只普通地面贪婪（至多命中 4 只，且严守 #739 防裂变不变量）、近战距离/判定 ×1.5、近战伤害 ×2 且单次近战上限 ≥6 目标；
+   - 持久化与联机：支持 KEM_Giantification_v1 存档保存与出海跨岛携带，并经 CoopRpcTransport.ChannelGiantification = 15 实现同版联机房主权威同步。
+2. 桑基鱼塘双款农舍重制（Issue #745 · PR #747）：
+   - FarmPasturePenAtlas.png 升级为 672×352 四行三列（单格 224×88），左侧旧版窄木棚全面重制为 Astra-A2 经典草顶农舍 与 Astra-C2 木石牧场谷仓 两款高质感农舍，按确定性种子交替呈现（含白天空槽 / 满草 / 夜间亮灯暖窗 3 态），联机主客外观严格一致，右侧围栏、前篱与水上鱼网零偏移。
+3. 新增精英怪「巨臂抛掷怪（Greed Hurler）」（Issue #746 · PR #748，Channel 16）：
+   - 采用方案 B：30 HP 血量（自动联动「怪物血量两倍」）、低破墙近战拍击（3–4 伤）、10–12 秒冷却、每只每晚最多抛掷 2 次；靠近外墙时抓取 2.5 格内身边小贪婪（优先无面具），经 0.45 秒举顶蓄力（出手前可被硬控或击杀打断并安全落回墙外）将其抛过外墙至墙后 3.5–6.0 格（硬保绝不直抛主城且避开君主 2 格），击杀掉落 2 金币；
+   - 接入 48 帧 5 套独立动作主图集 GreedHurlerAtlas.png（重步突进 / 轻拍墙 / 俯身捞抓举顶抛投 / 待机低吼咆哮 / 受击后仰与黑紫浓烟死亡）与 6 帧被抓小贪婪过渡态图集 GreedHurlerVictimAtlas.png（受惊 → 举顶挣扎 → 高空翻滚 → 落地砸扁溅尘）；
+   - 桌面 F5「战斗」与 Android「世界」新增「巨臂抛掷怪」开关（默认开启，按世界独立保存）与「抛掷怪起始日」滑块（1–50 天默认第 15 天，血月提前 5 天；波次 1 只起步，起始日 +15 天 / 血月 +10 天后每波 2 只）；支持 PC / Mac / Android 全平台与 CoopRpcTransport.ChannelGreedHurler = 16 房主权威联机重入同步。
+
+二、三端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.16.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.15.1 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置平滑兼容无损继承；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.16.0 build=11.16.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.16.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.16.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.16.0 build=11.16.0 loading...。
+
+【C. Android 2.5.3 纯 Mod 包（产物 A：KingdomEnhancedMod_v11.16.0_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）；Android 2.4.5 已于 v11.15.1 / android-245-beta.18 封版停更，2.4.5 老玩家直接覆盖安装同签名 android-253-beta.9 即可保留存档无缝升级。
+- 本公开包仅含 2.5.3 纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口要求通过三端最新 Release 构建（win251 / mac247-mono / android253 全 0W/0E）、全量核心与本次新增自动化回归（含 tests/giantification、tests/greed-hurler、tests/farm-pasture-fishpond、tests/world-config-profiles、tests/coop-config-sync、MonoCompatTests 17/17、Android AdapterTests 2.5.3 --strict 及全部既有核心与联机套件）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部三份公开纯 Mod ZIP 与本机私有 android-253-beta.9 APK，逐包核验 DLL 元数据精确匹配 11.16.0+<最终合入SHA>、内置资源数（桌面 346 / 安卓 100）、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并经 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启冒烟（diff -qr 无损还原沙盒）通过后方可打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.16.0 与 RELEASE_MANIFEST_v11.16.0_*.json 为准。
+- 持续观察与既定边界：巨化圣殿与首批 3 兵种跨岛长局、巨臂抛掷怪高密度夜战与双人联机、桑基鱼塘双款农舍各世界观感、Steam 双人联机跨岛长局实玩、Android 双机局域网 UDP 37200 实战互联、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop；十金币天朝宫廷（Patch_Palace*）、自动上门收税与普通弩手/英雄弓手举旗后排在线扩编保持仅单机边界。
