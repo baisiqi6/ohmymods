@@ -364,6 +364,29 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.19.0.0`）与 `AssemblyInformationalVersion`（`11.19.0+<最终合入SHA>`）、Git 标签 `v11.19.0`、三份发布包名、`RELEASE_MANIFEST_v11.19.0*.json`、`release/MOD_V11.19.0版本更新说明.txt`、`release/MOD_V11.19.0功能与玩法说明.md` 与《MOD V11.19.0 玩法图鉴》统一使用 `11.19.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包及图鉴体积与 SHA256、Mac 冒烟（如本机无运行中实例则执行洁净解包冒烟，否则沿用 `c8660742` `[Mono smoke UI] rendered=11/11` 基线并注明）、本机 `android-253-beta.12` 封包回执、Windows 镜像同步及 Windows 2.5.1 空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.19.0+<最终合入SHA>`、内置资源保持桌面 `356` / Android `110`、零游戏文件泄漏扫描 0 命中后再打标发布。Windows 2.5.1 / 2.5.3 与 Android 真机现场体验营火账簿 UI 排版、双色主题切换与防误触手感，连同 Steam 双人联机、Android 局域网直连、Intel x86_64 实体 Mac 及既定仅单机边界，均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono + Android 2.5.3 / 2.5.4 全端 11.19.1 批次（2026-12-25）
+
+- 用户已授权基于 `v11.19.0`（`95eef171`）至 `origin/release/v9.5.13 @ 030b8b96` 合入的 10 个已审合提交，发布全端 PATCH 修订版 **`v11.19.1`**（含 Windows `2.5.1–2.5.5` x64 IL2CPP、Mac `2.5.3` Mono 兼 `2.4.7`、Android `2.5.3` 与 `2.5.4` 纯 Mod 产物 A，以及本机/镜像私有内测 `android-253-beta.13`；Issue `#788` Retina 高分屏面板缩放已排入下一批，不纳入本次 `v11.19.1`）。本批全部为 Bug 修复、美术/界面体验精修与三端游戏底座升级，无新增玩法开关、无旧存档或配置破坏（桌面按世界独立配置档保持 **`93`** 项，本地全局配置不变；Android 设备配置保持 **`111`** 项；新增 2 张像素木牌图集使内置资源扩至桌面 **`358`** / Android **`112`**；PR `#776` 新增 `PatchRide_SteedSpawnTrigger_Guard` 使 Android 2.5.3/2.5.4 Harmony Hook owners 由 `592` 扩至 **`593`** + 5 条常规 ARM64 NativeDetour 与 1 条按需 `Mover.Update`；共享联机总线保持 **`Channel 1..19`**；玩法说明与离线图鉴沿用 `v11.19.0`）：
+  1. **诸葛孔明林间草庐二阶段选址兜底与可观测日志（Issue `#769` / PR `#770`，`59d0b15a`）**：`ZhugeCottagePlacementPlanner.TryPlaceCottage` 在严格模式 `Strict` 无位时自动退回 `ForestFallback`（自 `14f` 起按 `0.5f` 步长扫描避开障碍并优先保持 `1.25f` 树距），同步补充清晰选址诊断日志；
+  2. **Android 巨化狂战士 `Rigidbody2D.set_mass` 裁切保护与空档启动 `NetworkBigBoss.Instance` 判空修复（Issue `#771` / PR `#772` `9c25f2ac` + PR `#786` `f1e44b01`）**：Android 端经 `#if !ANDROID` 隔离被 Unity 裁切的 `Rigidbody2D.set_mass` 调用并在 `AdapterTests` 增设嵌套类型 ICall 严苛门控；`GiantificationRuntime` / `GiantificationPersistence` 访问 `IsOnline` / `HasWorldAuth` 前先判空 `NetworkBigBoss.Instance`，消除空档启动异常；
+  3. **埃及 6 岛原版 `SteedSpawnTrigger` 重载防重生成与老档重复 `SkeletonHorse` 清理（Issue `#773` / PR `#776`，`b708232f`）**：新增 `PatchRide_SteedSpawnTrigger_Guard`（`ShouldSuppressSteedSpawnTrigger` + 按「在骑 > 入厩 > 野生」优先级去重 `SelectSteedToKeep`），根治埃及读档重复刷坐骑并清理历史重复骨架马；
+  4. **新踏上坐骑岛首存失败弹窗修复（Issue `#775` / PR `#778`，`9be2c93e`）**：`MountIslandGemRewards.BeginIslandSave` 延迟绑定尚未分配的原生岛槽（`allowMissing: !staged`），于 `CaptureIslandSave` 补齐捕获并在 `EndIslandSave` 执行 fail-closed 护栏，同步补齐 `HeroNativeRights` / `SharedBankNative` / `Patch_MusketeerNativeSave`；
+  5. **商站/传送门集市与国民厅聚落 6 帧像素木牌美术替换（Issue `#777` / PR `#779`，`4e9c044e`）**：新增 32 PPU `TradingPostSignAtlas.png`（`192×48` 4 帧）与 `CitizenSettlementSignAtlas.png`（`96×48` 2 帧）替换原简易占位牌，内置资源扩至桌面 `358` / Android `112`；
+  6. **坐骑岛详情地图去翻页单页全显与脚底接地优化（Issue `#774` / PR `#780`，`6e2d3e8d`）**：取消坐骑岛详情分页器改为单页全显，`MapIconSizePolicy.Normalize` 统一坐骑/隐士/雕像剪影尺度并以脚底接地自然探出岸线；
+  7. **全端游戏底座升级与 Android 2.5.4 纯 Mod 双向门控（`#783` PR `#784` `eb69485c` + `#782` PR `#785` `71526406` + `#781` PR `#787` `030b8b96`）**：
+     - Windows 底座升级至 **`2.5.5` IL2CPP**（Build `26092`，Unity `6000.3.8f1`，`.local/refs/win-255/`，仍兼容 `2.5.1–2.5.5`）；
+     - Mac 底座升级至 **`2.5.3` Mono**（Universal 2，兼容 `2.4.7` Mono，`mono/build-mac253.sh` + 新版 `mono/launcher.command`）；
+     - Android 新增 **`2.5.4` 纯 Mod 编译与 `AdapterTests --strict --version 2.5.4` 双向严苛门控**（`versionCode=26034`，通过 `[AssemblyMetadata("GameInteropVersion", ...)]` + IL 结构防与 `2.5.3` 混装）；私有重签 APK 继续锚定可稳定冷启的 `android-253-beta.13`（`ca4d`），严禁绕过 `2.5.4` 原厂 PairIP。
+  整批无新增玩法功能且无旧存档/配置不兼容破坏，按整批最高变更类型递增一次 PATCH：`11.19.0` → **`11.19.1`**。
+- 本批在单一 GitHub Public Release `v11.19.1` 仅提供 **4 份 100% 独立纯 Mod 正式包**、manifest 与中文更新说明（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥；玩法图鉴沿用 `v11.19.0` HTML / PDF）：
+  1. **Windows 2.5.1–2.5.5 x64（IL2CPP）**：`KingdomEnhancedMod_v11.19.1_Windows251-255_x64.zip`；
+  2. **Mac 2.5.3 Mono（Universal 2，兼容 2.4.7）**：`KingdomEnhancedMod_v11.19.1_Mac253_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.19.1_Android253_PureMod.zip`；
+  4. **Android 2.5.4 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.19.1_Android254_PureMod.zip`（与 `2.5.3` 严格分包防混装）。
+  一体化私测 APK `android-253-beta.13`（基于 `ca4d` `2.5.3` 底座、`versionCode=25978` 与长期私钥 `8d2067e5...`）仅归档于本机 `.local/releases/android-253-beta.13/` 与 Windows `E:\ohmymods-releases\v11.19.1\`，绝不入仓亦绝不上传 GitHub Release。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四路程序集 `AssemblyFileVersion`（`11.19.1.0`）与 `AssemblyInformationalVersion`（`11.19.1+<最终合入SHA>`）、Git 标签 `v11.19.1`、四份公开包名、`RELEASE_MANIFEST_v11.19.1_*.json` 与 `release/MOD_V11.19.1版本更新说明.txt` 统一使用 `11.19.1`。
+- 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、五份产物（4 份公开纯 Mod ZIP + 私有 `android-253-beta.13` APK）体积与 SHA-256、Mac `2.5.3` Mono 洁净解包 `--check-only` 与 ARM64 实机冷启冒烟、Windows `E:\ohmymods-releases\v11.19.1\` 归档及 Mac/Windows 隔离副本安全热部署情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建全部产物并核验 DLL 元数据精确等于 `11.19.1+<最终合入SHA>`、内置资源桌面 `358` / Android `112`、Android `2.5.3` & `2.5.4` `AdapterTests --strict` 双向零失配、零游戏文件泄漏扫描 0 命中后再打标发布。Windows `2.5.5` 与 Mac `2.5.3` 实机长局、Android `2.5.4` 纯 Mod 在已有 LemonLoader 真机上的实测、Issue `#788` Retina 高分屏缩放（排入下一批）及既有仅单机边界均如实列明。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。

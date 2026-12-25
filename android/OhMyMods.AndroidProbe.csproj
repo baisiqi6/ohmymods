@@ -26,7 +26,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>OhMyMods.AndroidProbe</AssemblyName>
     <RootNamespace>OhMyMods.AndroidProbe</RootNamespace>
-    <Version>11.19.0</Version>
+    <Version>11.19.1</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
