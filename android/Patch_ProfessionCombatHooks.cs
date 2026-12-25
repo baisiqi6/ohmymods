@@ -501,6 +501,9 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRide_CrossWorldMount_SaveLoadScope", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRide_CrossWorldMount_PoolNameGuard", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRide_CrossWorldMount_SwampEggRecovery", throwOnError: true), expectedTargets: 1),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRide_SteedSpawnTrigger_Guard", throwOnError: true), expectedTargets: 1),
+#endif
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchExtensionIsland_ConfigGet", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchExtensionIsland_FilePropsRefresh", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchExtensionIsland_DefeatGreed", throwOnError: true), expectedTargets: 1),
