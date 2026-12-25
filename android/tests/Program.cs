@@ -4690,18 +4690,23 @@ internal static class ArtifactChecks
                 Checks.Check(!members.Any(member => member.Contains(banned, StringComparison.Ordinal)),
                     "Citizen settlement avoids stripped " + banned);
         }
-        foreach (string owner in new[] { "PatchWorld_TradingPostCaravan", "TradingPostCaravanVisuals", "TradingPostCaravanPersistence" })
+        foreach (string owner in new[] { "PatchWorld_TradingPostCaravan", "TradingPostCaravanVisuals", "TradingPostCaravanPersistence", "GiantificationRuntime" })
         {
             var type = FindType(reader, "KingdomEnhancedMod", owner);
             Checks.Check(!type.IsNil, "Android links " + owner);
             if (type.IsNil) continue;
-            var definition = reader.GetTypeDefinition(type);
-            var members = BodyReferencedMembers(pe, reader, definition);
-            foreach (var nested in definition.GetNestedTypes())
-                members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nested)));
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            CollectMembers(type);
             foreach (string banned in new[] { "forceRenderingOff", "flipY", "maskInteraction", "unscaledTimeAsDouble",
                 "Rigidbody2D::set_mass", "Animator::get_speed", "Collider2D::ClosestPoint", "BaseSpriteFX", "Shader::Find" })
                 Checks.Check(!members.Any(member => member.Contains(banned, StringComparison.Ordinal)), owner + " avoids stripped " + banned);
+
+            void CollectMembers(TypeDefinitionHandle handle)
+            {
+                var definition = reader.GetTypeDefinition(handle);
+                members.UnionWith(BodyReferencedMembers(pe, reader, definition));
+                foreach (var nested in definition.GetNestedTypes()) CollectMembers(nested);
+            }
         }
         var giantVisuals = FindType(reader, "KingdomEnhancedMod", "GiantificationVisuals");
         Checks.Check(!giantVisuals.IsNil, "Android links giantification visuals");
