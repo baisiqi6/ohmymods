@@ -70,6 +70,28 @@ internal static class SharedBankNative
 
     internal static string GetAndroidDiagnosticSummary()
         => $"SharedBankNative bound={_state != null} corrupt={_state?.IsCorrupt} fault={_reason ?? "-"} lastReject={_lastRejectReason ?? "-"}";
+#else
+    private static volatile string _lastRejectReason;
+    private static readonly HashSet<string> LoggedRejections = new(StringComparer.Ordinal);
+
+    private static bool Reject(string reason)
+    {
+        _lastRejectReason = reason;
+        return false;
+    }
+
+    private static void ReportRejection()
+    {
+        string reason = _lastRejectReason ?? "unknown";
+        try
+        {
+            bool log;
+            lock (LoggedRejections)
+                log = LoggedRejections.Count < 32 && LoggedRejections.Add(reason);
+            if (log) KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[BankNative] save rejected: " + reason);
+        }
+        catch (Exception) { }
+    }
 #endif
     private static Scope _save;
     private static Pop _pop;
@@ -767,15 +789,16 @@ internal static class SharedBankNative
             if (_reason != null) return RejectAndroid("fault:" + _reason);
 #else
             if (value == null || GlobalSaveData._loaded == null
-                || GlobalSaveData._loaded.Pointer != value.Pointer || !Ensure(true)) return false;
-            if (_reason != null) return false;
+                || GlobalSaveData._loaded.Pointer != value.Pointer) return Reject("value-null-or-mismatch");
+            if (!Ensure(true)) return Reject("ensure:" + (_reason ?? "unknown"));
+            if (_reason != null) return Reject("fault:" + _reason);
 #endif
             var status = _state.BuildSaveDocument(_token, out string document);
             if (status == SaveDocumentStatus.NoKey) return true;
 #if ANDROID
             if (status != SaveDocumentStatus.Ready) return RejectAndroid("build-rejected:corrupt=" + _state.IsCorrupt);
 #else
-            if (status != SaveDocumentStatus.Ready) return false;
+            if (status != SaveDocumentStatus.Ready) return Reject("build-rejected:corrupt=" + _state.IsCorrupt);
 #endif
             try
             {
@@ -786,9 +809,9 @@ internal static class SharedBankNative
             }
             catch (Exception) { return RejectAndroid("prefs-write-failed"); } // same staged document may be retried
 #else
-                    || !_state.MarkWriteVerified(_token, readback)) return false;
+                    || !_state.MarkWriteVerified(_token, readback)) return Reject("prefs-write-failed");
             }
-            catch (Exception) { return false; } // same staged document may be retried
+            catch (Exception) { return Reject("prefs-write-failed"); } // same staged document may be retried
 #endif
             return true;
         }
@@ -799,7 +822,11 @@ internal static class SharedBankNative
             return RejectAndroid("fault:" + _reason);
         }
 #else
-        catch (Exception e) { return Fault("save " + e.GetType().Name); }
+        catch (Exception e)
+        {
+            Fault("save " + e.GetType().Name);
+            return Reject("fault:" + _reason);
+        }
 #endif
     }
 
@@ -817,6 +844,8 @@ internal static class SharedBankNative
             if (Prepare(__instance)) return true;
 #if ANDROID
             ReportAndroidRejection();
+#else
+            ReportRejection();
 #endif
             if (first)
             {

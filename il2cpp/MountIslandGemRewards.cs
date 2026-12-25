@@ -583,11 +583,12 @@ internal static partial class MountIslandGemRewards
         return completed != null;
     }
 
-    private static bool TryReadRawIsland(int land, out IslandSaveData island)
+    private static bool TryReadRawIsland(int land, out IslandSaveData island, bool allowMissing = false)
     {
         island = null;
         var rows = CampaignSaveData.current?._islands;
-        if (rows == null || land < 0 || land >= rows.Count || rows[land] == null) return false;
+        if (rows == null || land < 0) return false;
+        if (land >= rows.Count || rows[land] == null) return allowMissing;
         var candidate = rows[land]; int matches = 0;
 #if MONO
         foreach (var row in rows) if (row.Pointer == candidate.Pointer) matches++;
@@ -636,15 +637,19 @@ internal static partial class MountIslandGemRewards
             if (_state == null || !_state.Ready || !SourceMatches() || !TryOwner(false, out var owner) || campaign != owner.Slot || challenge != 0) return scope;
             int effectiveLand = land >= 0 ? land : CampaignSaveData.current.CurrentLand;
             if (effectiveLand != owner.Land) return scope;
-            if (_state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land)) ObserveRestored(owner);
+            bool staged = _state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land);
+            if (staged) ObserveRestored(owner);
             if (RestorationFaults.ContainsKey((owner.Guid, owner.Land))) return scope;
-            if ((!_state.LiveMatches(owner) && !_state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land))
+            if ((!_state.LiveMatches(owner) && !staged)
                 || !Batches.TryGetValue((owner.Guid, owner.Land), out var batch) || batch.Owner != owner) return scope;
             if (batch.SceneEpoch != _sceneEpoch) { CaptureFaults.Add((owner.Guid, owner.Land)); return scope; }
-            if (!TryReadRawIsland(effectiveLand, out var island))
+            if (!TryReadRawIsland(effectiveLand, out var island, allowMissing: !staged))
             { CaptureFaults.Add((owner.Guid, owner.Land)); PublishWriter(); return scope; }
             scope.Batch = batch;
-            scope.Island = island; scope.Capture = _state.BeginCapture(owner, island.Pointer);
+            if (island != null)
+            {
+                scope.Island = island; scope.Capture = _state.BeginCapture(owner, island.Pointer);
+            }
         }
         catch (Exception error) { _captureUnknown = true; Note("capture-begin:" + error.GetType().Name); }
         finally { PublishWriter(); }
@@ -654,10 +659,16 @@ internal static partial class MountIslandGemRewards
     {
         if (!HasRewardAuthority()) return;
         var scope = _scope;
-        if (!ran || scope?.Capture == null || island == null) return;
+        if (!ran || scope?.Batch == null || island == null) return;
         var saving = IslandSaveData.CurrentlySavingIsland;
-        if (saving == null || saving.Pointer != island.Pointer || island.Pointer != scope.Island.Pointer
+        if (saving == null || saving.Pointer != island.Pointer
+            || !TryReadRawIsland(scope.Batch.Owner.Land, out var raw) || raw.Pointer != island.Pointer
+            || (scope.Island != null && scope.Island.Pointer != island.Pointer)
             || (island.land != 0 && island.land != scope.Batch.Owner.Land)) return;
+        // The native Save may allocate the island slot after its prefix has run.
+        scope.Island = island;
+        scope.Capture ??= _state.BeginCapture(scope.Batch.Owner, island.Pointer);
+        if (scope.Capture == null) return;
         if (!scope.Capture.MarkerSeen)
         {
             try
@@ -677,7 +688,14 @@ internal static partial class MountIslandGemRewards
         scope.Closed = true;
         if (ReferenceEquals(scope, _scope)) _scope = scope.Previous;
         if (!HasRewardAuthority()) return;
-        if (scope.Capture == null) return;
+        if (scope.Batch == null) return;
+        if (scope.Capture == null)
+        {
+            CaptureFaults.Add((scope.Batch.Owner.Guid, scope.Batch.Owner.Land));
+            Note("capture-not-complete");
+            PublishWriter();
+            return;
+        }
         try
         {
             bool complete = scope.RowsVerified && SameOwnedRows(scope.Rows, scope.Island);

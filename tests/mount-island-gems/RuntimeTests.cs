@@ -40,6 +40,22 @@ internal static partial class Program
         MountIslandGemRewards.EndIslandSave(capture, normal);
     }
 
+    private static void RemoveRawSlot(int land, bool shortRows)
+    {
+        var campaign = CampaignSaveData.current;
+        campaign.islands.Remove(land);
+        var rows = campaign._islands;
+        if (shortRows)
+        {
+            if (rows.Count > land) rows.RemoveRange(land, rows.Count - land);
+        }
+        else
+        {
+            while (rows.Count <= land) rows.Add(null);
+            rows[land] = null;
+        }
+    }
+
     private static T PayableAt<T>(float x) where T : Payable, new()
     {
         var payable = new GameObject(typeof(T).Name).AddComponent<T>();
@@ -141,6 +157,76 @@ internal static partial class Program
         Test("restored native fixed transform preserves saved position through Start",()=>{Setup();GlobalSaveData.loaded.prefs.contents[MountIslandGemRewardState.Key]=Saved(A,1);var chest=Restore(0,-3);chest.GetComponent<FixedTransform>().Fix();MountIslandGemRewards.Tick();Equal(-3f,chest.transform.localPosition.y);chest.GetComponent<FixedTransform>().Fix();Equal(-3f,chest.transform.localPosition.y);});
         Test("loaded saved boxes bind before first Tick or native trigger",()=>{Setup();GlobalSaveData.loaded.prefs.contents[MountIslandGemRewardState.Key]=Saved(A,1);var chest=Restore(0,-4);var load=MountIslandGemRewards.BeginLevelLoad(Managers.Inst.level);MountIslandGemRewards.EndLevelLoad(load,true);Equal(-4f,chest.GetComponent<FixedTransform>().y);var spill=new Chest._SpillCurrency_d__26{__4__this=chest};spill.MoveNext();Equal(7,spill.Drops);Equal(false,MountIslandGemRewards.CanSave(GlobalSaveData.loaded));});
         Test("capture observer never creates missing raw native island slots",()=>{Setup();MountIslandGemRewards.Tick();CampaignSaveData.current._islands.Clear();CampaignSaveData.current.GetterCalls=0;var scope=MountIslandGemRewards.BeginIslandSave(0,11,0);MountIslandGemRewards.EndIslandSave(scope,true);Equal(0,CampaignSaveData.current.GetterCalls);Equal(0,CampaignSaveData.current._islands.Count);Equal(false,MountIslandGemRewards.CanSave(GlobalSaveData.loaded));});
+        foreach (bool shortRows in new[] { true, false })
+        {
+            string shape = shortRows ? "short list" : "null slot";
+            foreach (var (biome, land, bit) in new[] { (6, 7, 1), (6, 8, 2), (6, 9, 4), (5, 11, 1), (5, 13, 2), (5, 14, 4) })
+            {
+                Test($"first save creates raw island {land} from {shape}", () =>
+                {
+                    Setup(biome, land);
+                    RemoveRawSlot(land, shortRows);
+                    var campaign = CampaignSaveData.current;
+                    MountIslandGemRewards.Tick();
+                    Equal(4, Boxes().Length);
+                    Equal(0, campaign.GetterCalls);
+                    Save(land: land);
+                    Equal(1, campaign.GetterCalls);
+                    var island = campaign._islands[land];
+                    Equal(0, island.land);
+                    Equal(true, MountIslandGemRewards.CanSave(GlobalSaveData.loaded));
+
+                    var prefs = GlobalSaveData.loaded.prefs;
+                    var prepare = MountIslandGemRewards.BeginPrepare(prefs);
+                    prefs.NativePrepare();
+                    MountIslandGemRewards.EndPrepare(prepare, true);
+                    string batch = Saved(A, bit);
+                    Equal(batch, prefs.contents[MountIslandGemRewardState.Key]);
+                    var payload = System.Text.Json.Nodes.JsonNode.Parse(NativePayload(batch));
+                    var islands = payload["campaigns"][0]["_islands"].AsArray();
+                    islands.Clear();
+                    for (int i = 0; i < land; i++) islands.Add(null);
+                    islands.Add(System.Text.Json.Nodes.JsonNode.Parse("{\"objects\":" + JsonUtility.ToJson(island.objects, false) + "}"));
+                    Equal(true, MountIslandGemRewards.CanWriteNativePayload("/test/save", "global-v16", Zip(payload.ToJsonString()), out _));
+                });
+            }
+
+            foreach (var (marker, normal) in new[] { (false, true), (false, false), (true, false) })
+            {
+                Test($"first save from {shape} fails closed with marker={marker}, normal={normal}", () =>
+                {
+                    Setup();
+                    RemoveRawSlot(11, shortRows);
+                    MountIslandGemRewards.Tick();
+                    Equal(4, Boxes().Length);
+                    Save(marker: marker, normal: normal);
+                    Equal(false, MountIslandGemRewards.CanSave(GlobalSaveData.loaded));
+                    Equal(false, MountIslandGemRewards.CanWriteNativePayload("/test/save", "global-v16", Zip(NativePayload(null)), out string reason));
+                    Equal("gem-native-capture-unsafe", reason);
+                });
+            }
+
+            foreach (bool restored in new[] { false, true })
+            {
+                Test($"staged island missing its raw row ({shape}, restored={restored}) fails closed", () =>
+                {
+                    Setup();
+                    GlobalSaveData.loaded.prefs.contents[MountIslandGemRewardState.Key] = Saved(A, 1);
+                    if (restored)
+                    {
+                        Restore(0);
+                        MountIslandGemRewards.Tick();
+                        Equal(true, MountIslandGemRewards.CanSave(GlobalSaveData.loaded));
+                    }
+                    RemoveRawSlot(11, shortRows);
+                    MountIslandGemRewards.Tick();
+                    Save();
+                    Equal(false, MountIslandGemRewards.CanSave(GlobalSaveData.loaded));
+                    Equal(false, MountIslandGemRewards.CanWriteNativePayload("/test/save", "global-v16", Zip(NativePayload(Saved(A, 1))), out string reason));
+                    Equal("gem-native-capture-unsafe", reason);
+                });
+            }
+        }
         foreach (var (biome, land) in new[] { (6, 7), (5, 11) })
         {
             Test($"first save with land zero stages the marker in slot {land}", () =>

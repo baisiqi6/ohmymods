@@ -191,5 +191,5 @@ namespace KingdomEnhancedMod
     internal static class HeroArcherNetwork{internal static bool AllowsLocalHero=true;}
     internal static class OptionalQoLScope{internal static bool IsCurrent(UnityEngine.Component c)=>c?.gameObject!=null&&c.gameObject.activeInHierarchy&&c.gameObject.Current;}
     internal class KingdomEnhancedPlugin { internal static KingdomEnhancedPlugin Instance=new();internal Logger LogSource=new(); }
-    internal class Logger{internal void LogInfo(string s){}}
+    internal class Logger{internal void LogInfo(string s){} internal void LogWarning(string s){}}
 }
