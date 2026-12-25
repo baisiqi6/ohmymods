@@ -249,19 +249,20 @@ static byte[] Encode(CoopSyncPayload payload)
 
 static void SchemaAndPayload()
 {
-    Check(LocalSchemaHash == 0x06D9A7EAu && SnapshotBytes == 235, "schema hash/size changed");
+    Check(LocalSchemaHash == 0xF0997150u && SnapshotBytes == 236, "schema hash/size changed");
     foreach (int biome in new[] { WorldConfigProfiles.GreeceBiomeIndex, WorldConfigProfiles.EgyptBiomeIndex })
     {
         var sample = Sample(biome);
         byte[] bytes = Encode(sample);
-        Check(bytes[^7] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(bytes.Length - 6)) == 2,
+        Check(bytes[^8] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(bytes.Length - 7)) == 2,
             "Greed Hurler settings are appended to the snapshot");
-        Check(bytes[^2] == 1 && bytes[^1] == 1, "unified enemy and teleporter network tail fields");
+        Check(bytes[^3] == 1 && bytes[^2] == 1 && bytes[^1] == 1, "unified enemy and teleporter network tail fields");
         var disabled = sample;
         disabled.Snapshot.UnifiedBiomeEnemiesEnabled = false;
         disabled.Snapshot.TeleporterNetworkEnabled = false;
+        disabled.Snapshot.CitizenSettlementEnabled = false;
         Check(TryDecode(Encode(disabled), out var disabledDecoded)
-            && !disabledDecoded.Snapshot.UnifiedBiomeEnemiesEnabled && !disabledDecoded.Snapshot.TeleporterNetworkEnabled, "unified enemy and teleporter network disable round trip");
+            && !disabledDecoded.Snapshot.UnifiedBiomeEnemiesEnabled && !disabledDecoded.Snapshot.TeleporterNetworkEnabled && !disabledDecoded.Snapshot.CitizenSettlementEnabled, "unified enemy and teleporter network disable round trip");
         var expected = sample;
         expected.Snapshot.ShowCalendarHud = expected.Snapshot.ShowPopulationHud = expected.Snapshot.IslandMapEnabled = false;
         Check(bytes.SequenceEqual(Encode(expected)), "HUD flags leaked to wire");
@@ -313,7 +314,7 @@ static void Reassembly()
     var request = client.Take(KindRequest).Single();
     Deliver(host, request);
     var chunks = host.Take(KindSnapshotChunk);
-    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 83, "chunk split");
+    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 84, "chunk split");
     Deliver(client, Change(chunks[1], b => b[0] ^= 1));
     Deliver(client, Change(chunks[1], b => b[12] ^= 1));
     Deliver(client, Change(chunks[1], b => b[16] ^= 1));

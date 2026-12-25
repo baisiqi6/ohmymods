@@ -627,6 +627,8 @@ public class ModPanel : MonoBehaviour
 #endif
                 break;
             case CategoryWorld:
+                Toggle(ref y, width, "国民厅三阶段聚落进化", ModConfig.CitizenSettlementEnabled,
+                    "国民厅可升级为村庄与城镇，增加招募容量并开放水井。");
                 Toggle(ref y, width, "农牧渔饲养场", ModConfig.FarmPastureEnabled,
                     "单机二级农舍可花费 12 金币建造饲养场和围网鱼塘。");
                 Toggle(ref y, width, "本岛详情舆图", ModConfig.IslandMapEnabled,

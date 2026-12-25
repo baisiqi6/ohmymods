@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../il2cpp/CitizenSettlementPolicy.cs" Link="CitizenSettlementPolicy.cs" />
+    <EmbeddedResource Include="../../il2cpp/Assets/CitizenSettlementAtlas.png" LogicalName="CitizenSettlementAtlas.png" />
+  </ItemGroup>
+</Project>

@@ -94,6 +94,12 @@ namespace KingdomEnhancedMod
         internal static void ClearAll() { }
     }
 
+    internal static class PatchWorld_CitizenSettlement
+    {
+        internal static void Tick() { }
+        internal static void ClearAll() { }
+    }
+
     internal static class PatchWorld_TeleporterNetwork
     {
         internal static void Tick() { }
@@ -177,6 +183,7 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<float> WallSpotMultiplier = null;
         internal static ConfigEntry<bool> CrossWorldMountsEnabled = null;
         internal static ConfigEntry<bool> FarmPastureEnabled = null;
+        internal static ConfigEntry<bool> CitizenSettlementEnabled = null;
         internal static ConfigEntry<float> EnemyCountMultiplier = null;
         internal static ConfigEntry<float> EnemyTimelineSpeed = null;
         internal static ConfigEntry<bool> EnemyDoubleHealth = null;
