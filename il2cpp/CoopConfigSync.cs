@@ -165,6 +165,7 @@ internal static class CoopConfigSync
         s.UnifiedBiomeEnemiesEnabled = codec.Field(nameof(s.UnifiedBiomeEnemiesEnabled), s.UnifiedBiomeEnemiesEnabled);
         s.TeleporterNetworkEnabled = codec.Field(nameof(s.TeleporterNetworkEnabled), s.TeleporterNetworkEnabled);
         s.CitizenSettlementEnabled = codec.Field(nameof(s.CitizenSettlementEnabled), s.CitizenSettlementEnabled);
+        s.ForeignMercenariesEnabled = codec.Field(nameof(s.ForeignMercenariesEnabled), s.ForeignMercenariesEnabled);
     }
 
     private enum CodecMode { Manifest, Read, Write }

@@ -39,6 +39,11 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/GreedGrowBossAtlas.png" LogicalName="KingdomEnhancedMod.GreedGrowBossAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/GreedHurlerAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/GreedHurlerVictimAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerVictimAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MercM10_SengokuSamuraiAtlas.png" LogicalName="KingdomEnhancedMod.MercM10_SengokuSamuraiAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MercM1_SultanCannoneerAtlas.png" LogicalName="KingdomEnhancedMod.MercM1_SultanCannoneerAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MercM3_HeavyCrossbowAtlas.png" LogicalName="KingdomEnhancedMod.MercM3_HeavyCrossbowAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MercM4_EasternGeneralAtlas.png" LogicalName="KingdomEnhancedMod.MercM4_EasternGeneralAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MercM5_LineMusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MercM5_LineMusketeerAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/CitizenSettlementAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureSignAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSignAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />

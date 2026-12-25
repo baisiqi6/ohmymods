@@ -571,7 +571,7 @@ public class ModPanel : MonoBehaviour
         CategoryConvenience => 6,
         CategoryArchers => 3,
         CategoryKnights => 5, // 风格分配区按四张基础卡估算，另加诊断卡。
-        CategoryModRoles => 10, // 含招募点与国库状态块。
+        CategoryModRoles => 11, // 含招募点与国库状态块。
 #if !ANDROID
         CategoryRoleScales => RoleScalePanel.EstimateCards(),
 #endif
@@ -781,6 +781,7 @@ public class ModPanel : MonoBehaviour
                 break;
 #endif
             case CategoryModRoles:
+                Toggle(ref y, width, "外国雇佣兵", ModConfig.ForeignMercenariesEnabled, "招募五种独立作战佣兵，每种最多两名随船。");
                 CrossbowRatioSlider(ref y, width);
                 Toggle(ref y, width, "火铳铺", ModConfig.MusketeerEnabled,
                     "所有世界·单机：4金币买枪转职，不上塔；举旗另带最多4名火枪手，白天猎鹿、不伤小动物。关闭保留职业记录。",
