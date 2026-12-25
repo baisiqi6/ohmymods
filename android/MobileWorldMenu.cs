@@ -21,6 +21,7 @@ internal static class MobileWorldMenu
     private static readonly Action CycleGreedHurlerStartDay = ModConfig.CycleGreedHurlerStartDay;
     private static readonly Action ToggleUnifiedBiomeEnemies = ModConfig.ToggleUnifiedBiomeEnemies;
     private static readonly Action ToggleFastBuild = ModConfig.ToggleFastBuild;
+    private static readonly Action ToggleCitizenSettlement = ModConfig.ToggleCitizenSettlement;
     private static readonly Action ToggleFarmPasture = ModConfig.ToggleFarmPasture;
     private static readonly Action ToggleBoatCapacity = ModConfig.ToggleBoatCapacity;
     private static readonly Action ToggleNightDeparture = ModConfig.ToggleNightDeparture;
@@ -57,6 +58,8 @@ internal static class MobileWorldMenu
             "所有世界统一出现螃蟹、贪婪骑士与弓手、背偷冠与铁拳大胖子（埃及爬树虫保持专属）。", ToggleUnifiedBiomeEnemies);
         panel.Toggle("快速建造", ModConfig.FastBuild.Value,
             "后续建造初始化生效；已写入的速率保持。", ToggleFastBuild);
+        panel.Toggle("国民厅三阶段聚落进化", ModConfig.CitizenSettlementEnabled.Value,
+            "国民厅可升级为村庄与城镇，增加招募容量并开放水井。", ToggleCitizenSettlement);
         panel.Toggle("农牧渔饲养场", ModConfig.FarmPastureEnabled.Value,
             "单机二级农舍可花费 12 金币建造饲养场和围网鱼塘。", ToggleFarmPasture);
         panel.Toggle("船只额外乘员", ModConfig.BoatCapacityEnabled.Value,

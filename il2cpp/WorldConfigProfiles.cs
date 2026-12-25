@@ -51,6 +51,7 @@ internal struct WorldConfigSnapshot
     public float WallSpotMultiplier { get; set; }
     public bool CrossWorldMountsEnabled { get; set; }
     public bool FarmPastureEnabled { get; set; }
+    public bool CitizenSettlementEnabled { get; set; }
     public float EnemyCountMultiplier { get; set; }
     public float EnemyTimelineSpeed { get; set; }
     public bool EnemyDoubleHealth { get; set; }
@@ -122,6 +123,7 @@ internal static class WorldConfigPresets
             CrossbowRecruitmentRatio = 0.25f,
             CoinCourierEnabled = true,
             FarmPastureEnabled = true,
+            CitizenSettlementEnabled = true,
             CoinCourierRecruitPrice = 8,
             CoinCourierPurseCapacity = 12,
             CoinCourierMaxCoinsPerVisit = 4,
@@ -676,6 +678,7 @@ internal static partial class WorldConfigProfiles
         PatchWorld_GreedGrowBoss.ClearAll();
 #if BIE || ANDROID
         PatchWorld_GreedHurler.ClearAll();
+        PatchWorld_CitizenSettlement.ClearAll();
         PatchWorld_TeleporterNetwork.ClearAll();
 #endif
         ClearHostOverride();
@@ -702,6 +705,7 @@ internal static partial class WorldConfigProfiles
         PatchWorld_GreedGrowBoss.ClearAll();
 #if BIE || ANDROID
         PatchWorld_GreedHurler.ClearAll();
+        PatchWorld_CitizenSettlement.ClearAll();
         PatchWorld_TeleporterNetwork.ClearAll();
 #endif
         bool keepOnline = _onlineClientProfileActive && IsOnlineClient();
@@ -797,6 +801,7 @@ internal static partial class WorldConfigProfiles
         PatchWorld_GreedGrowBoss.Tick();
 #if BIE || ANDROID
         PatchWorld_GreedHurler.Tick();
+        PatchWorld_CitizenSettlement.Tick();
         PatchWorld_TeleporterNetwork.Tick();
 #endif
         EgyptKnightSquiresTick?.Invoke();
@@ -1087,6 +1092,7 @@ internal static partial class WorldConfigProfiles
         WallSpotMultiplier = ModConfig.WallSpotMultiplier.Value,
         CrossWorldMountsEnabled = ModConfig.CrossWorldMountsEnabled.Value,
         FarmPastureEnabled = ModConfig.FarmPastureEnabled.Value,
+        CitizenSettlementEnabled = ModConfig.CitizenSettlementEnabled.Value,
         EnemyCountMultiplier = ModConfig.EnemyCountMultiplier.Value,
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
         EnemyDoubleHealth = ModConfig.EnemyDoubleHealth.Value,
@@ -1193,6 +1199,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.WallSpotMultiplier.Value = profile.WallSpotMultiplier;
             ModConfig.CrossWorldMountsEnabled.Value = profile.CrossWorldMountsEnabled;
             ModConfig.FarmPastureEnabled.Value = profile.FarmPastureEnabled;
+            ModConfig.CitizenSettlementEnabled.Value = profile.CitizenSettlementEnabled;
             ModConfig.EnemyCountMultiplier.Value = profile.EnemyCountMultiplier;
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
             ModConfig.EnemyDoubleHealth.Value = profile.EnemyDoubleHealth;

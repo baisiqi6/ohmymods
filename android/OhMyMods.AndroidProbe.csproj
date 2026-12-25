@@ -393,6 +393,9 @@
     <Compile Include="../il2cpp/FarmMailboxPolicy.cs" Link="Shared/FarmMailboxPolicy.cs" />
     <Compile Include="../il2cpp/FarmMailboxRuntime.cs" Link="Shared/FarmMailboxRuntime.cs" />
     <Compile Include="../il2cpp/FarmMailboxVisuals.cs" Link="Shared/FarmMailboxVisuals.cs" />
+    <Compile Include="../il2cpp/CitizenSettlementPolicy.cs" Link="Shared/CitizenSettlementPolicy.cs" />
+    <Compile Include="../il2cpp/CitizenSettlementPersistence.cs" Link="Shared/CitizenSettlementPersistence.cs" />
+    <Compile Include="../il2cpp/PatchWorld_CitizenSettlement.cs" Link="Shared/PatchWorld_CitizenSettlement.cs" />
     <Compile Include="../il2cpp/FarmPasturePolicy.cs" Link="Shared/FarmPasturePolicy.cs" />
     <Compile Include="../il2cpp/FarmPasturePersistence.cs" Link="Shared/FarmPasturePersistence.cs" />
     <Compile Include="../il2cpp/FarmPastureVisuals.cs" Link="Shared/FarmPastureVisuals.cs" />
@@ -596,6 +599,7 @@
     <EmbeddedResource Include="../il2cpp/Assets/GreedGrowBossAtlas.png" LogicalName="KingdomEnhancedMod.GreedGrowBossAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/GreedHurlerAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/GreedHurlerVictimAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerVictimAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/CitizenSettlementAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureSignAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSignAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureCaretakerAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureCaretakerAtlas.png" />
