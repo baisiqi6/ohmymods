@@ -59,6 +59,40 @@ internal static class ModPanelLayout
         }
     }
 
+    // Coordinates are in panel-local logical pixels, shared with the pure geometry tests.
+    internal readonly struct CampfireFrame
+    {
+        internal const float NavWidth = 204f, ColumnGap = 8f, FooterHeight = 44f;
+        internal readonly (float X, float Y, float Width, float Height) Navigation, Main, Header, Viewport, Footer;
+
+        internal CampfireFrame(float width, float height)
+        {
+            width = Math.Max(0, width);
+            height = Math.Max(0, height);
+            float navWidth = Math.Min(NavWidth, width);
+            float gap = Math.Min(ColumnGap, width - navWidth);
+            float mainX = navWidth + gap;
+            float mainWidth = width - mainX;
+            float insetX = Math.Min(14f, mainWidth / 2f);
+            float insetY = Math.Min(14f, height / 2f);
+            float innerWidth = mainWidth - 2f * insetX;
+            float innerHeight = height - 2f * insetY;
+            float footerHeight = Math.Min(FooterHeight, innerHeight);
+            float headerHeight = Math.Min(76f, innerHeight - footerHeight);
+            float viewTop = insetY + headerHeight;
+            float footerTop = height - insetY - footerHeight;
+            Navigation = (0, 0, navWidth, height);
+            Main = (mainX, 0, mainWidth, height);
+            Header = (mainX + insetX, insetY, innerWidth, headerHeight);
+            Viewport = (mainX + insetX, viewTop, innerWidth, Math.Max(0, footerTop - viewTop));
+            Footer = (mainX + insetX, footerTop, innerWidth, footerHeight);
+        }
+    }
+
+    internal static float CompositeSplitX(float rowWidth) => Math.Max(0f, rowWidth) * 0.46f;
+
+    internal static float CompositeToggleWidth(float rowWidth) => Math.Max(0f, CompositeSplitX(rowWidth) - 8f);
+
     internal static float BadgeWidth(float cardWidth, float measuredWidth)
     {
         float maxWidth = cardWidth * 0.44f;

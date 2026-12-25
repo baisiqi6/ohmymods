@@ -948,7 +948,7 @@ internal static partial class WorldConfigProfiles
     private static bool IsLocalGlobalSetting(ConfigEntryBase entry)
         => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup
             || entry == ModConfig.Physics2DMultithreadingEnabled || entry == ModConfig.FrameWatchDetailedProbe
-            || entry == ModConfig.IslandMapDetailedView;
+            || entry == ModConfig.IslandMapDetailedView || entry == ModConfig.PanelMoonlitTheme;
 
     private static bool IsGlobalSetting(ConfigEntryBase entry)
         => IsLocalGlobalSetting(entry) || IsSyncedGlobalSetting(entry);

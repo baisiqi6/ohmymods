@@ -16,14 +16,15 @@ namespace KingdomEnhancedMod
     /// </summary>
     internal sealed class ModPanelStyles : IDisposable
     {
-        internal static readonly Color Gold = new Color(0.91f, 0.75f, 0.43f);
-        internal static readonly Color Text = new Color(0.94f, 0.94f, 0.91f);
-        internal static readonly Color Muted = new Color(0.65f, 0.71f, 0.77f);
-        internal static readonly Color PanelBack = new Color(0.065f, 0.08f, 0.105f);
-        internal static readonly Color CardBack = new Color(0.105f, 0.13f, 0.165f);
-        internal static readonly Color TrackColor = new Color(0.23f, 0.28f, 0.34f);
-        internal static readonly Color ThumbColor = new Color(0.74f, 0.64f, 0.43f);
-        internal static readonly Color ValueDark = new Color(0.10f, 0.11f, 0.13f);
+        private static readonly ModPanelPalette DefaultPalette = new ModPanelPalette(ModPanelThemeMode.Campfire);
+        internal static readonly Color Gold = DefaultPalette.Orange;
+        internal static readonly Color Text = DefaultPalette.Cream;
+        internal static readonly Color Muted = DefaultPalette.Muted;
+        internal static readonly Color PanelBack = DefaultPalette.Panel;
+        internal static readonly Color CardBack = DefaultPalette.Plank;
+        internal static readonly Color TrackColor = DefaultPalette.Slot;
+        internal static readonly Color ThumbColor = DefaultPalette.Orange;
+        internal static readonly Color ValueDark = DefaultPalette.Outline;
 
         // 基准字号与内边距；SetScale(1) 复现 PC 原字号（22/30/17/21/22/19）。
         private const int LabelSize = 22, TitleSize = 30, MutedSize = 17, ValueSize = 21, TabSize = 22, ButtonSize = 19, NavSize = 18, CompactTitleSize = 22;
@@ -51,144 +52,156 @@ namespace KingdomEnhancedMod
         internal Texture2D TrackTexture;
         internal Texture2D ThumbTexture;
 
+        internal ModPanelThemeMode ThemeMode { get; private set; }
+        internal ModPanelPalette Palette => Assets.Palette;
+        internal ModPanelPixelAssets Assets { get; private set; }
+        internal GUIStyle SectionTitle, ParchmentLabel, ParchmentSeal, LockedBadge, PlankLabel, ActivePlankLabel, SmallMuted;
+#if !ANDROID
+        internal GUIStyle TransparentSlider, TransparentThumb, HitButton;
+#endif
+        private ModPanelPixelAssets campfire, moonlit;
         private bool disposed;
 
         private ModPanelStyles() { }
 
-        /// <summary>
-        /// 以调用方的原生皮肤为字体链创建整套样式。失败时不留下部分缓存：全部已建对象销毁后重抛。
-        /// </summary>
-        internal static ModPanelStyles Create(GUISkin source)
+        internal static ModPanelStyles Create(GUISkin source) => Create(source, ModPanelThemeMode.Campfire);
+
+        internal static ModPanelStyles Create(GUISkin source, ModPanelThemeMode mode)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
-            GUISkin skin = null;
-            Texture2D back = null, cardBack = null, gold = null, track = null, thumb = null;
+            var styles = new ModPanelStyles();
             try
             {
-                skin = UnityEngine.Object.Instantiate(source);
-                skin.hideFlags = HideFlags.HideAndDontSave;
-                back = Texture(PanelBack);
-                cardBack = Texture(CardBack);
-                gold = Texture(Gold);
-#if !ANDROID
-                track = Texture(TrackColor);
-                thumb = Texture(ThumbColor);
-#endif
-
-                GUIStyle label = Style(skin.label, LabelSize, Text);
-                GUIStyle narrowLabel = new GUIStyle(label);
-                narrowLabel.wordWrap = true;
-                GUIStyle title = Style(skin.label, TitleSize, Gold);
-                title.fontStyle = FontStyle.Bold;
-                GUIStyle compactTitle = new GUIStyle(title);
-                compactTitle.fontSize = CompactTitleSize;
-                GUIStyle muted = Style(skin.label, MutedSize, Muted);
-                muted.wordWrap = true;
+                styles.Skin = UnityEngine.Object.Instantiate(source);
+                styles.Skin.hideFlags = HideFlags.HideAndDontSave;
+                GUISkin skin = styles.Skin;
+                styles.Label = Style(skin.label, LabelSize, Text);
+                styles.NarrowLabel = new GUIStyle(styles.Label) { wordWrap = true };
+                styles.Title = Style(skin.label, TitleSize, Text);
+                styles.Title.fontStyle = FontStyle.Bold;
+                styles.CompactTitle = new GUIStyle(styles.Title) { fontSize = CompactTitleSize };
+                styles.MutedLabel = Style(skin.label, MutedSize, Muted);
+                styles.MutedLabel.wordWrap = true;
 #if ANDROID
-                GUIStyle value = Style(skin.label, ValueSize, Gold); // V4 实测：skin.box 克隆自带原生黑背景装饰，Android 文字基底改 label
-                value.wordWrap = true;
+                styles.Value = Style(skin.label, ValueSize, Text);
+                styles.Value.wordWrap = true;
+                styles.Tab = Style(skin.label, TabSize, Text);
 #else
-                GUIStyle value = Style(skin.box, ValueSize, Gold);
+                styles.Value = Style(skin.box, ValueSize, Text);
+                styles.Tab = Style(skin.button, TabSize, Text);
 #endif
-                value.alignment = TextAnchor.MiddleCenter;
+                styles.Value.alignment = TextAnchor.MiddleCenter;
+                styles.ValueOn = new GUIStyle(styles.Value) { fontStyle = FontStyle.Bold };
+                styles.ActiveTab = new GUIStyle(styles.Tab) { fontStyle = FontStyle.Bold };
+                styles.Button = new GUIStyle(styles.Tab) { fontSize = ButtonSize, alignment = TextAnchor.MiddleCenter };
+                styles.Card = new GUIStyle(skin.box);
+                styles.NavTab = new GUIStyle(styles.Tab) { fontSize = NavSize, alignment = TextAnchor.MiddleCenter };
+                styles.NavActiveTab = new GUIStyle(styles.ActiveTab) { fontSize = NavSize, alignment = TextAnchor.MiddleCenter };
+                styles.SectionTitle = Style(skin.label, NavSize, DefaultPalette.Section);
+                styles.SectionTitle.fontStyle = FontStyle.Bold;
+                styles.ParchmentLabel = Style(skin.label, MutedSize, DefaultPalette.ParchmentInk);
+                styles.ParchmentLabel.wordWrap = true;
+                styles.ParchmentSeal = Style(skin.label, ButtonSize, DefaultPalette.ParchmentInk);
+                styles.ParchmentSeal.fontStyle = FontStyle.Bold;
+                styles.LockedBadge = Style(skin.label, MutedSize, Muted);
+                styles.LockedBadge.alignment = TextAnchor.MiddleCenter;
+                styles.LockedBadge.wordWrap = true;
+                styles.PlankLabel = Style(skin.label, TabSize, Text);
+                styles.ActivePlankLabel = new GUIStyle(styles.PlankLabel) { fontStyle = FontStyle.Bold };
+                styles.SmallMuted = Style(skin.label, MutedSize, Muted);
+                styles.SmallMuted.wordWrap = true;
 #if !ANDROID
-                value.normal.background = back;
-#endif
-                GUIStyle valueOn = new GUIStyle(value);
-#if !ANDROID
-                valueOn.normal.background = gold;
-#endif
-                valueOn.normal.textColor = ValueDark;
-                valueOn.fontStyle = FontStyle.Bold;
-#if ANDROID
-                GUIStyle tab = Style(skin.label, TabSize, Muted); // 同上：skin.button 基底的黑装饰背景
-#else
-                GUIStyle tab = Style(skin.button, TabSize, Muted);
-#endif
-#if !ANDROID
-                tab.normal.background = cardBack;
-                tab.hover.background = track;
-#endif
-                tab.hover.textColor = Text;
-#if !ANDROID
-                tab.active.background = gold;
-#endif
-                tab.active.textColor = Color.black;
-                GUIStyle activeTab = new GUIStyle(tab);
-#if !ANDROID
-                activeTab.normal.background = gold;
-#endif
-                activeTab.normal.textColor = ValueDark;
-                activeTab.fontStyle = FontStyle.Bold;
-                GUIStyle button = new GUIStyle(tab);
-                button.fontSize = ButtonSize;
-                GUIStyle card = new GUIStyle(skin.box);
-#if !ANDROID
-                card.normal.background = cardBack;
-#endif
-                GUIStyle navTab = new GUIStyle(tab);
-                navTab.fontSize = NavSize;
-                navTab.alignment = TextAnchor.MiddleCenter;
-                GUIStyle navActiveTab = new GUIStyle(activeTab);
-                navActiveTab.fontSize = NavSize;
-                navActiveTab.alignment = TextAnchor.MiddleCenter;
-
-#if !ANDROID
-                // PC slider/scrollbar 皮肤整体只在 PC 生效：Android 端不用这些控件，
-                // 且 GUIStyleState 背景写在本 loader 构建已被 strip（Issue #144）。
-                skin.horizontalSlider.fixedHeight = 8f;
-                WriteOffset(skin.horizontalSlider.margin, 0, 0, 10, 10);
-                skin.horizontalSlider.normal.background = track;
-                skin.horizontalSliderThumb.fixedWidth = 20f;
-                skin.horizontalSliderThumb.fixedHeight = 28f;
-                skin.horizontalSliderThumb.normal.background = gold;
-                skin.horizontalSliderThumb.hover.background = gold;
-                skin.horizontalSliderThumb.active.background = thumb;
+                styles.TransparentSlider = new GUIStyle { fixedHeight = 4f };
+                styles.TransparentThumb = new GUIStyle { fixedWidth = 12f, fixedHeight = 18f, stretchWidth = false };
+                styles.HitButton = new GUIStyle();
+                skin.horizontalSlider.fixedHeight = 4f;
+                WriteOffset(skin.horizontalSlider.margin, 0, 0, 0, 0);
+                skin.horizontalSliderThumb.fixedWidth = 12f;
+                skin.horizontalSliderThumb.fixedHeight = 18f;
+                WriteOffset(skin.horizontalSlider.padding, 0, 0, 0, 0);
+                WriteOffset(skin.horizontalSliderThumb.padding, 0, 0, 0, 0);
+                WriteOffset(skin.horizontalSliderThumb.overflow, 0, 0, 0, 0);
                 skin.verticalScrollbar.fixedWidth = 16f;
-                skin.verticalScrollbar.normal.background = back;
-                skin.verticalScrollbarThumb.normal.background = thumb;
-                skin.verticalScrollbarThumb.hover.background = gold;
-                skin.verticalScrollbarThumb.active.background = gold;
                 skin.verticalScrollbarThumb.fixedWidth = 16f;
                 skin.verticalScrollbarThumb.fixedHeight = 0f;
                 skin.verticalScrollbarThumb.stretchHeight = true;
                 WriteOffset(skin.verticalScrollbarThumb.overflow, 0, 0, 0, 0);
 #endif
-
-                var styles = new ModPanelStyles();
-                styles.Skin = skin;
-                styles.Label = label;
-                styles.NarrowLabel = narrowLabel;
-                styles.Title = title;
-                styles.CompactTitle = compactTitle;
-                styles.MutedLabel = muted;
-                styles.Value = value;
-                styles.ValueOn = valueOn;
-                styles.Tab = tab;
-                styles.ActiveTab = activeTab;
-                styles.Button = button;
-                styles.Card = card;
-                styles.NavTab = navTab;
-                styles.NavActiveTab = navActiveTab;
-                styles.BackTexture = back;
-                styles.CardTexture = cardBack;
-                styles.GoldTexture = gold;
-                styles.TrackTexture = track;
-                styles.ThumbTexture = thumb;
+                styles.SetTheme(mode);
                 styles.SetScale(1f);
                 return styles;
             }
             catch
             {
-                DestroyOwned(skin);
-                DestroyOwned(back);
-                DestroyOwned(cardBack);
-                DestroyOwned(gold);
-                DestroyOwned(track);
-                DestroyOwned(thumb);
+                styles.Dispose();
                 throw;
             }
         }
+
+        internal void SetTheme(ModPanelThemeMode mode)
+        {
+            if (Assets != null && ThemeMode == mode) return;
+            Assets = mode == ModPanelThemeMode.Moonlit
+                ? (moonlit ??= new ModPanelPixelAssets(mode))
+                : (campfire ??= new ModPanelPixelAssets(mode));
+            ThemeMode = mode;
+            var p = Palette;
+            BackTexture = Assets.Panel;
+            CardTexture = Assets.Plank;
+            GoldTexture = Assets.Orange;
+            TrackTexture = Assets.Slot;
+            ThumbTexture = Assets.Orange;
+            foreach (GUIStyle style in new[] { Label, NarrowLabel, Title, CompactTitle, Value, Tab, Button, NavTab, PlankLabel })
+                TextColor(style, p.Cream);
+            foreach (GUIStyle style in new[] { MutedLabel, SmallMuted, LockedBadge })
+                TextColor(style, p.Muted);
+            foreach (GUIStyle style in new[] { ValueOn, ActiveTab, NavActiveTab, ActivePlankLabel })
+                TextColor(style, p.Outline);
+            TextColor(SectionTitle, p.Section);
+            TextColor(ParchmentLabel, p.ParchmentInk);
+            TextColor(ParchmentSeal, p.ParchmentInk);
+#if !ANDROID
+            Background(Value, Assets.Slot, Assets.Slot, Assets.Slot);
+            Background(ValueOn, Assets.Orange, Assets.Orange, Assets.Orange);
+            Background(Card, Assets.Plank, Assets.Plank, Assets.Plank);
+            foreach (GUIStyle style in new[] { Tab, Button, NavTab })
+                Background(style, Assets.Plank, Assets.PlankHi, Assets.RowHover);
+            foreach (GUIStyle style in new[] { ActiveTab, NavActiveTab })
+                Background(style, Assets.Orange, Assets.OrangeHi, Assets.OrangeSh);
+            Background(Skin.horizontalSlider, Assets.Slot, Assets.Slot, Assets.Slot);
+            Background(Skin.horizontalSliderThumb, Assets.FlagThumb, Assets.FlagThumb, Assets.FlagThumb);
+            Background(Skin.verticalScrollbar, Assets.Slot, Assets.Slot, Assets.Slot);
+            Background(Skin.verticalScrollbarThumb, Assets.PlankHi, Assets.Orange, Assets.OrangeSh);
+            Background(Skin.verticalScrollbarUpButton, Assets.Plank, Assets.PlankHi, Assets.RowHover);
+            Background(Skin.verticalScrollbarDownButton, Assets.Plank, Assets.PlankHi, Assets.RowHover);
+            foreach (GUIStyle style in new[] { TransparentSlider, TransparentThumb, HitButton })
+                Background(style, Assets.Transparent, Assets.Transparent, Assets.Transparent);
+#endif
+        }
+
+        private static void TextColor(GUIStyle style, Color color)
+        {
+            style.normal.textColor = color;
+            style.hover.textColor = color;
+            style.active.textColor = color;
+#if !ANDROID
+            style.focused.textColor = color;
+            style.onNormal.textColor = color;
+            style.onHover.textColor = color;
+            style.onActive.textColor = color;
+            style.onFocused.textColor = color;
+#endif
+        }
+
+#if !ANDROID
+        private static void Background(GUIStyle style, Texture2D normal, Texture2D hover, Texture2D active)
+        {
+            style.normal.background = style.focused.background = style.onNormal.background = style.onFocused.background = normal;
+            style.hover.background = style.onHover.background = hover;
+            style.active.background = style.onActive.background = active;
+            WriteOffset(style.border, 0, 0, 0, 0);
+        }
+#endif
 
         /// <summary>只改本对象持有的字号与内边距；不动任何全局状态。PC 传 1，Android 传 Layout.Scale。</summary>
         internal void SetScale(float scale)
@@ -207,6 +220,13 @@ namespace KingdomEnhancedMod
             Button.fontSize = F(ButtonSize);
             NavTab.fontSize = F(NavSize);
             NavActiveTab.fontSize = F(NavSize);
+            SectionTitle.fontSize = F(NavSize);
+            ParchmentLabel.fontSize = F(16);
+            ParchmentSeal.fontSize = F(ButtonSize);
+            LockedBadge.fontSize = F(15);
+            PlankLabel.fontSize = F(ButtonSize);
+            ActivePlankLabel.fontSize = F(ButtonSize);
+            SmallMuted.fontSize = F(15);
             int labelPadX = P(LabelPadX), labelPadY = P(LabelPadY);
             WriteOffset(Label.padding, labelPadX, labelPadX, labelPadY, labelPadY);
             WriteOffset(NarrowLabel.padding, labelPadX, labelPadX, labelPadY, labelPadY);
@@ -221,6 +241,8 @@ namespace KingdomEnhancedMod
             int navPadX = P(NavPadX), navPadY = P(NavPadY);
             WriteOffset(NavTab.padding, navPadX, navPadX, navPadY, navPadY);
             WriteOffset(NavActiveTab.padding, navPadX, navPadX, navPadY, navPadY);
+            foreach (GUIStyle style in new[] { SectionTitle, ParchmentLabel, ParchmentSeal, LockedBadge, PlankLabel, ActivePlankLabel, SmallMuted })
+                WriteOffset(style.padding, navPadX, navPadX, navPadY, navPadY);
         }
 
         /// <summary>
@@ -242,26 +264,11 @@ namespace KingdomEnhancedMod
             if (disposed) return;
             disposed = true;
             DestroyOwned(Skin);
-            DestroyOwned(BackTexture);
-            DestroyOwned(CardTexture);
-            DestroyOwned(GoldTexture);
-            DestroyOwned(TrackTexture);
-            DestroyOwned(ThumbTexture);
+            campfire?.Dispose();
+            moonlit?.Dispose();
+            campfire = moonlit = Assets = null;
             Skin = null;
-            BackTexture = null;
-            CardTexture = null;
-            GoldTexture = null;
-            TrackTexture = null;
-            ThumbTexture = null;
-        }
-
-        private static Texture2D Texture(Color color)
-        {
-            var texture = new Texture2D(1, 1);
-            texture.hideFlags = HideFlags.HideAndDontSave;
-            texture.SetPixel(0, 0, color);
-            texture.Apply();
-            return texture;
+            BackTexture = CardTexture = GoldTexture = TrackTexture = ThumbTexture = null;
         }
 
         private static GUIStyle Style(GUIStyle source, int size, Color color)

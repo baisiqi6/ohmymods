@@ -261,5 +261,6 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<bool> FrameWatchDetailedProbe = null;
         internal static ConfigEntry<bool> HeroArcherVisualDiagEnabled = null;
         internal static ConfigEntry<bool> IslandMapDetailedView = null;
+        internal static ConfigEntry<bool> PanelMoonlitTheme = null;
     }
 }

@@ -25,8 +25,7 @@ namespace KingdomEnhancedMod
 #if !ANDROID
         internal static void DrawPanelSurface(Rect rect, ModPanelStyles styles)
         {
-            ImGuiCompat.DrawTexture(rect, styles.BackTexture);
-            ImGuiCompat.DrawTexture(new Rect(rect.x, rect.y, rect.width, 3f), styles.GoldTexture);
+            new ModPanelPixelDraw(styles).DrawSteppedPanel(rect);
         }
 #endif
 
@@ -49,8 +48,7 @@ namespace KingdomEnhancedMod
         /// <summary>Android 面板底板：显式 group origin + local clip（native Group 不裁 matrix 背景，产生处交集）。</summary>
         internal static void DrawPanelSurface(Rect rect, ModPanelStyles styles, Vector2 origin, Rect clip)
         {
-            ImGuiCompat.DrawSolidTexture(rect, styles.BackTexture, origin, clip);
-            ImGuiCompat.DrawSolidTexture(new Rect(rect.x, rect.y, rect.width, 3f), styles.GoldTexture, origin, clip);
+            new ModPanelPixelDraw(styles, origin, clip).DrawSteppedPanel(rect);
         }
 
         /// <summary>Android 公共控件：纯色 1x1 底 + native 文字；文字由调用方当前 Group 裁剪，无 Box 装饰。</summary>

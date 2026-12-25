@@ -37,6 +37,9 @@ internal sealed class MobileModPanel
     private const float WheelStep = 24f; // 每格滚动量（乘以当前 Scale）
 
     private static readonly string[] NavLabels = { "主页", "玩家", "世界", "职业", "经济", "植被", "生成", "人口", "体型" };
+    private static readonly ModPanelIcon[] NavIcons = { ModPanelIcon.Crown, ModPanelIcon.Horse, ModPanelIcon.Island,
+        ModPanelIcon.Hammer, ModPanelIcon.Coin, ModPanelIcon.Tree, ModPanelIcon.Spark, ModPanelIcon.Hat, ModPanelIcon.Ruler };
+    private const string DefaultHelp = "点按标题查看说明，点按开关或右侧按钮生效";
     private static readonly Action CalendarToggle = MobileCalendar.Toggle;
     private static readonly Action PopulationHudToggle = MobilePopulation.ToggleShowPopulationHud;
     private static readonly Action LanDirectConnectToggle = ModConfig.ToggleLanDirectConnect;
@@ -58,6 +61,24 @@ internal sealed class MobileModPanel
     private float rowScale = 1f;
     private float appliedScale = -1f;
     private bool disposed;
+    private bool wasExpanded;
+    private string selectedHelp = DefaultHelp;
+    private ToggleTile? pendingToggle;
+    private Rect ContentClip => new Rect(0f, 0f, viewport.width, viewport.height);
+    private bool TwoColumns => layout.UseLeftRail && rowWidth >= 340f * rowScale;
+
+    private readonly struct ToggleTile
+    {
+        internal readonly string Title, Help, Badge;
+        internal readonly bool Value, Blocked;
+        internal readonly Action Action;
+
+        internal ToggleTile(string title, bool value, string help, Action action, bool blocked, string badge)
+        {
+            Title = title; Value = value; Help = help; Action = blocked ? null : action;
+            Blocked = blocked; Badge = blocked ? LockBadge(badge) : null;
+        }
+    }
 
     internal MobileModPanel()
     {
@@ -70,6 +91,7 @@ internal sealed class MobileModPanel
     {
         internal Rect Rect;
         internal Action Action;
+        internal string Help;
     }
 
     internal void Draw(FloatLayout current)
@@ -78,12 +100,16 @@ internal sealed class MobileModPanel
         layout = current;
         if (current == null || !current.Expanded)
         {
+            wasExpanded = false;
             KnightStylePanel.SetSectionVisible(false);
             return;
         }
         Event e = Event.current;
         if (e == null) return;
+        if (!wasExpanded) selectedHelp = DefaultHelp;
+        wasExpanded = true;
         if (styles == null) styles = ModPanelStyles.Create(GUI.skin);
+        styles.SetTheme(ModConfig.PanelMoonlitTheme.Value ? ModPanelThemeMode.Moonlit : ModPanelThemeMode.Campfire);
         if (appliedScale != current.Scale)
         {
             styles.SetScale(current.Scale);
@@ -96,6 +122,7 @@ internal sealed class MobileModPanel
         ownControlId = GUIUtility.GetControlID(PanelControlHint, FocusType.Passive, panelRect);
         hits.Clear();
         cursor = 0f;
+        pendingToggle = null;
         rowWidth = current.ContentWidth;
         rowScale = current.Scale;
         GUISkin entrySkin = GUI.skin;
@@ -111,7 +138,7 @@ internal sealed class MobileModPanel
                 {
                     var contentGroup = new Rect(viewport.x - panelRect.x, viewport.y - panelRect.y, viewport.width, viewport.height);
                     GUI.BeginGroup(contentGroup);
-                    try { DrawPage(); }
+                    try { DrawPage(); FlushToggle(); }
                     finally { GUI.EndGroup(); }
                 }
             }
@@ -130,6 +157,7 @@ internal sealed class MobileModPanel
     internal void CancelGesture()
     {
         pressedScalePageAction = null;
+        selectedHelp = DefaultHelp;
         gesture.Cancel();
         gesture.ResetScroll();
         if (ownControlId != 0 && GUIUtility.hotControl == ownControlId) GUIUtility.hotControl = 0;
@@ -150,167 +178,317 @@ internal sealed class MobileModPanel
 
     // ---- 菜单呈现 API：一条公共路径登记 tap rect 并绘制 ----
 
-    /// <summary>开关行：值文案 已开启/已关闭。</summary>
     internal void Toggle(string title, bool value, string help, Action action,
         bool blocked = false, string blockedBadge = GreeceOnlyBadge)
-        => Row(title, value ? "已开启" : "已关闭", help, true, value, action,
-            blocked: blocked, blockedBadge: blockedBadge);
-
-    /// <summary>档位行：右侧显示当前档位文案，点按调用一次现有 Cycle*/Toggle*。</summary>
-    internal void Step(string title, string value, string help, Action action,
-        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
-        => Row(title, value, help, true, false, action, blocked: blocked, blockedBadge: blockedBadge);
-
-    /// <summary>整数数量：复用一行卡片和触屏手势，两个 48*scale 控件分别减少/增加。</summary>
-    internal void Quantity(string title, int value, string help, Action decrement, Action increment,
-        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
-        => Row(title, value.ToString(System.Globalization.CultureInfo.InvariantCulture), help,
-            true, false, increment, decrement, blocked, blockedBadge);
-
-    internal void ScaleRow(string title, string valueText, string help, bool isCustom,
-        Action decrement, Action increment, Action reset)
     {
-        var metrics = ModPanelControls.MeasureRow(rowWidth, title, valueText, help, true, styles, rowScale, 184f, 48f);
-        float height = ModPanelControls.RowHeight(metrics);
-        float localY = cursor - gesture.ScrollY;
-        var clip = new Rect(0f, 0f, viewport.width, viewport.height);
-        ModPanelControls.DrawRow(0f, localY, rowWidth, height, title, "", help, true, false, metrics, styles,
-            viewport.position, clip);
-
-        Rect valueRect = ModPanelControls.RowValueRect(0f, localY, rowWidth, metrics);
-        float buttonWidth = Mathf.Min(48f * rowScale, valueRect.width / 3f);
-        var minus = new Rect(valueRect.x, valueRect.y, buttonWidth, valueRect.height);
-        var value = new Rect(minus.xMax, valueRect.y, valueRect.width - 2f * buttonWidth, valueRect.height);
-        var plus = new Rect(value.xMax, valueRect.y, buttonWidth, valueRect.height);
-        ModPanelControls.DrawControl(minus, "−", styles.Button, styles.CardTexture, viewport.position, clip);
-        ModPanelControls.DrawControl(value, valueText, isCustom ? styles.ValueOn : styles.Value,
-            isCustom ? styles.GoldTexture : styles.BackTexture, viewport.position, clip);
-        ModPanelControls.DrawControl(plus, "+", styles.Button, styles.CardTexture, viewport.position, clip);
-        ContentHit(minus, decrement);
-        ContentHit(value, reset);
-        ContentHit(plus, increment);
-        cursor += height + ModPanelControls.RowGap * rowScale;
+        var tile = new ToggleTile(title, value, help, action, blocked, blockedBadge);
+        if (!TwoColumns)
+        {
+            DrawToggleRow(tile, null);
+            return;
+        }
+        if (pendingToggle.HasValue)
+        {
+            DrawToggleRow(pendingToggle.Value, tile);
+            pendingToggle = null;
+        }
+        else pendingToggle = tile;
     }
 
-    /// <summary>只读行（人口等）：无 tap rect。</summary>
-    internal void Info(string title, string value, string help)
-        => Row(title, value, help, false, false, null);
-
-    private void Row(string title, string value, string help, bool interactive, bool valueOn, Action action,
-        Action decrease = null, bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+    // A single remaining tile fills the row before the next full-width control or page end.
+    private void FlushToggle()
     {
-        if (blocked)
-        {
-            value = string.IsNullOrEmpty(blockedBadge) ? GreeceOnlyBadge : blockedBadge;
-            interactive = false;
-            valueOn = false;
-            action = null;
-            decrease = null;
-        }
-        bool quantity = decrease != null;
-        var metrics = ModPanelControls.MeasureRow(rowWidth, title, value, help, interactive, styles, rowScale,
-            quantity ? 144f : 0f, quantity ? 48f : 0f);
-        float height = ModPanelControls.RowHeight(metrics);
-        float localY = cursor - gesture.ScrollY;
-        if (interactive && !quantity) ContentHit(new Rect(0f, localY, rowWidth, height), action);
-        Rect clip = new Rect(0f, 0f, viewport.width, viewport.height);
-        Color previousColor = blocked ? GUI.color : default;
+        if (!pendingToggle.HasValue) return;
+        DrawToggleRow(pendingToggle.Value, null);
+        pendingToggle = null;
+    }
+
+    private float ToggleHeight(ToggleTile tile, float width)
+    {
+        float titleWidth = Mathf.Max(1f, width - 46f * rowScale);
+        float titleHeight = styles.NarrowLabel.CalcHeight(new GUIContent(tile.Title), titleWidth);
+        float badgeHeight = tile.Blocked
+            ? styles.SmallMuted.CalcHeight(new GUIContent(tile.Badge), titleWidth) : 0f;
+        return Mathf.Max(54f * rowScale, titleHeight + badgeHeight + 8f * rowScale);
+    }
+
+    private void DrawToggleRow(ToggleTile first, ToggleTile? second)
+    {
+        float gap = 8f * rowScale;
+        float width = second.HasValue ? (rowWidth - gap) / 2f : rowWidth;
+        float height = ToggleHeight(first, width);
+        if (second.HasValue) height = Mathf.Max(height, ToggleHeight(second.Value, width));
+        float y = cursor - gesture.ScrollY;
+        DrawToggleTile(new Rect(0f, y, width, height), first);
+        if (second.HasValue) DrawToggleTile(new Rect(width + gap, y, width, height), second.Value);
+        cursor += height + gap;
+    }
+
+    private void DrawToggleTile(Rect rect, ToggleTile tile)
+    {
+        var draw = new ModPanelPixelDraw(styles, viewport.position, ContentClip);
+        bool locked = tile.Blocked || tile.Action == null;
+        Color previousColor = GUI.color;
         try
         {
-            if (blocked)
+            if (locked)
             {
-                var muted = previousColor;
+                Color muted = previousColor;
                 muted.a *= 0.62f;
                 GUI.color = muted;
             }
-            ModPanelControls.DrawRow(0f, localY, rowWidth, height, title, value, help, interactive, valueOn, metrics, styles,
-                viewport.position, clip);
+            draw.DrawTouchTile(rect, tile.Value && !locked);
+            if (tile.Value && !locked)
+                draw.Solid(new Rect(rect.x + 2f, rect.y + 2f, Math.Max(0f, rect.width - 4f), 2f), styles.Assets.Dash);
+            float squareSize = Mathf.Min(28f * rowScale, rect.width / 3f);
+            var square = new Rect(rect.xMax - squareSize - 6f * rowScale, rect.center.y - squareSize / 2f,
+                squareSize, squareSize);
+            float titleWidth = Mathf.Max(0f, square.x - rect.x - 8f * rowScale);
+            float badgeHeight = tile.Blocked
+                ? styles.SmallMuted.CalcHeight(new GUIContent(tile.Badge), Mathf.Max(1f, titleWidth)) : 0f;
+            GUI.Label(new Rect(rect.x + 4f * rowScale, rect.y, titleWidth, rect.height - badgeHeight),
+                tile.Title, styles.NarrowLabel);
+            if (tile.Blocked)
+                GUI.Label(new Rect(rect.x + 4f * rowScale, rect.yMax - badgeHeight, titleWidth, badgeHeight),
+                    tile.Badge, styles.SmallMuted);
+            draw.DrawToggleSquare(square, tile.Value, locked);
         }
-        finally
-        {
-            if (blocked) GUI.color = previousColor;
-        }
-        if (quantity)
-        {
-            Rect valueRect = ModPanelControls.RowValueRect(0f, localY, rowWidth, metrics);
-            float buttonWidth = Mathf.Min(48f * rowScale, valueRect.width / 3f);
-            Rect minus = new Rect(valueRect.x, valueRect.y, buttonWidth, valueRect.height);
-            Rect plus = new Rect(valueRect.xMax - buttonWidth, valueRect.y, buttonWidth, valueRect.height);
-            ModPanelControls.DrawControl(minus, "−", styles.Button, styles.CardTexture, viewport.position, clip);
-            ModPanelControls.DrawControl(plus, "+", styles.Button, styles.CardTexture, viewport.position, clip);
-            ContentHit(minus, decrease);
-            ContentHit(plus, action);
-        }
-        cursor += height + ModPanelControls.RowGap * rowScale;
+        finally { GUI.color = previousColor; }
+        string description = Description(tile.Title, tile.Help, tile.Badge);
+        float switchHitWidth = Mathf.Min(rect.width, Mathf.Max(54f * rowScale, Mathf.Min(28f * rowScale, rect.width / 3f) + 18f * rowScale));
+        float titleHitWidth = Mathf.Max(0f, rect.width - switchHitWidth);
+        if (titleHitWidth > 0f)
+            ContentHit(new Rect(rect.x, rect.y, titleHitWidth, rect.height), null, description);
+        ContentHit(new Rect(rect.xMax - switchHitWidth, rect.y, switchHitWidth, rect.height), tile.Action, description);
     }
 
-    private void ContentHit(Rect local, Action action)
+    internal void Step(string title, string value, string help, Action action,
+        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+        => DrawStepper(title, value, help, null, action, null, false, false, blocked, blockedBadge);
+
+    internal void Quantity(string title, int value, string help, Action decrement, Action increment,
+        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+        => DrawStepper(title, value.ToString(System.Globalization.CultureInfo.InvariantCulture), help,
+            decrement, increment, null, true, false, blocked, blockedBadge);
+
+    internal void ScaleRow(string title, string valueText, string help, bool isCustom,
+        Action decrement, Action increment, Action reset)
+        => DrawStepper(title, valueText, help, decrement, increment, reset, true, isCustom, false, null);
+
+    private void DrawStepper(string title, string value, string help, Action decrease, Action increase,
+        Action reset, bool twoArrows, bool custom, bool blocked, string blockedBadge)
     {
-        if (action == null) return;
+        FlushToggle();
+        string badge = blocked ? LockBadge(blockedBadge) : null;
+        string description = Description(title, help, badge);
+        if (blocked)
+        {
+            value = badge;
+            decrease = increase = reset = null;
+        }
+        float scale = rowScale;
+        float arrowWidth = Mathf.Min(48f * scale, rowWidth / 4f);
+        int arrowCount = blocked ? 0 : twoArrows ? 2 : 1;
+        float desiredValueWidth = ModPanelStyles.MeasureSize(styles.Value, new GUIContent(value)).x + 8f * scale;
+        float controlWidth = Mathf.Min(rowWidth * 0.65f,
+            Mathf.Max(80f * scale, desiredValueWidth) + arrowCount * arrowWidth);
+        if (arrowCount > 0) arrowWidth = Mathf.Min(arrowWidth, controlWidth / (arrowCount + 1));
+        float valueWidth = Mathf.Max(0f, controlWidth - arrowCount * arrowWidth);
+        float titleWidth = Mathf.Max(0f, rowWidth - controlWidth - 6f * scale);
+        float titleHeight = styles.NarrowLabel.CalcHeight(new GUIContent(title), Mathf.Max(1f, titleWidth));
+        float valueHeight = styles.Value.CalcHeight(new GUIContent(value), Mathf.Max(1f, valueWidth));
+        float height = Mathf.Max(48f * scale, Mathf.Max(titleHeight, valueHeight) + 4f * scale);
+        float y = cursor - gesture.ScrollY;
+        var row = new Rect(0f, y, rowWidth, height);
+        var draw = new ModPanelPixelDraw(styles, viewport.position, ContentClip);
+        Color previousColor = GUI.color;
+        try
+        {
+            if (blocked || (!twoArrows && increase == null))
+            {
+                Color muted = previousColor;
+                muted.a *= 0.62f;
+                GUI.color = muted;
+            }
+            GUI.Label(new Rect(0f, y, titleWidth, height), title, styles.NarrowLabel);
+            float x = rowWidth - controlWidth;
+            if (twoArrows && !blocked)
+            {
+                var minus = new Rect(x, y, arrowWidth, height);
+                DrawArrow(draw, minus, "◀", decrease != null);
+                ContentHit(minus, decrease, description);
+                x += arrowWidth;
+            }
+            var slot = new Rect(x, y, valueWidth, height);
+            if (custom) draw.DrawPlank(slot, active: true);
+            else draw.DrawStepperFrame(slot, blocked);
+            GUI.Label(slot, value, custom ? styles.ValueOn : styles.Value);
+            if (blocked)
+            {
+                draw.DrawIcon(ModPanelIcon.Lock, slot.x + 2f, slot.y + 2f);
+                ContentHit(row, null, description);
+            }
+            else
+            {
+                var plus = new Rect(slot.xMax, y, arrowWidth, height);
+                DrawArrow(draw, plus, "▶", increase != null);
+                if (twoArrows)
+                {
+                    ContentHit(slot, reset, description);
+                    ContentHit(plus, increase, description);
+                    ContentHit(new Rect(0f, y, titleWidth, height), null, description);
+                }
+                else
+                {
+                    ContentHit(new Rect(0f, y, titleWidth, height), null, description);
+                    ContentHit(new Rect(x, y, controlWidth, height), increase, description);
+                }
+            }
+        }
+        finally { GUI.color = previousColor; }
+        draw.Solid(new Rect(0f, row.yMax + 2f * scale, rowWidth, 1f), styles.Assets.PanelHi);
+        cursor += height + 8f * scale;
+    }
+
+    private void DrawArrow(ModPanelPixelDraw draw, Rect rect, string label, bool enabled)
+    {
+        draw.DrawPlank(rect, active: enabled);
+        GUI.Label(rect, label, enabled ? styles.NavActiveTab : styles.NavTab);
+    }
+
+    internal void Info(string title, string value, string help)
+    {
+        FlushToggle();
+        // The shared measurement retains the stacked layout for long read-only values.
+        var metrics = ModPanelControls.MeasureRow(rowWidth, title, value, "", false, styles, rowScale);
+        float height = ModPanelControls.RowHeight(metrics);
+        float y = cursor - gesture.ScrollY;
+        GUI.Label(new Rect(metrics.PadX, y + metrics.PadY, metrics.TitleWidth, metrics.TitleHeight),
+            title, styles.NarrowLabel);
+        GUI.Label(ModPanelControls.RowValueRect(0f, y, rowWidth, metrics), value, styles.Value);
+        if (!string.IsNullOrEmpty(help))
+            ContentHit(new Rect(0f, y, rowWidth, height), null, Description(title, help));
+        cursor += height + 4f * rowScale;
+    }
+
+    private static string LockBadge(string badge) => string.IsNullOrEmpty(badge) ? GreeceOnlyBadge : badge;
+    private static string Description(string title, string help, string badge = null)
+        => title + "：" + (badge == null ? "" : badge + " · ") + help;
+
+    private void ContentHit(Rect local, Action action, string help)
+    {
         Rect tap = ImGuiCompat.IntersectRect(new Rect(viewport.x + local.x, viewport.y + local.y,
             local.width, local.height), viewport);
-        if (tap.width > 0f && tap.height > 0f) hits.Add(new Hit { Rect = tap, Action = action });
+        if (tap.width > 0f && tap.height > 0f) hits.Add(new Hit { Rect = tap, Action = action, Help = help });
     }
 
     private bool CanShowContent => viewport.width > 0f && viewport.height > 0f && rowWidth > 0f;
 
     // ---- 面板 chrome（固定，不滚动；local 坐标绘制，hit 换 screen 后裁到外框）----
 
+    private int ActivePage => layout.PlayerPage ? 1 : layout.WorldPage ? 2 : layout.ProfessionPage ? 3
+        : layout.EconomyPage ? 4 : layout.VegetationPage ? 5 : layout.GenerationPage ? 6
+        : layout.PopulationPage ? 7 : layout.RoleScalePage ? 8 : 0;
+
     private void DrawChrome(float width, float height)
     {
         float scale = rowScale;
-        float pad = 12f * scale;
-        ModPanelControls.DrawPanelSurface(new Rect(0f, 0f, width, height), styles,
-            panelRect.position, new Rect(0f, 0f, width, height));
-        var closeSize = ModPanelStyles.MeasureSize(styles.Button, new GUIContent(ModPanelControls.CloseLabel));
-        float closeWidth = Mathf.Max(56f * scale, closeSize.x);
-        float closeHeight = Mathf.Max(34f * scale, closeSize.y);
-        var closeRect = new Rect(width - pad - closeWidth, 8f * scale, closeWidth, closeHeight);
-        float titleWidth = Mathf.Max(0f, closeRect.x - 6f * scale - pad);
-        if (titleWidth > 8f * scale)
-            GUI.Label(new Rect(pad, 6f * scale, titleWidth, 40f * scale),
-                Ellipsize(styles.CompactTitle, ModPanelControls.PanelTitle, titleWidth), styles.CompactTitle);
-        ChromeButton(closeRect, ModPanelControls.CloseLabel, styles.Button, closeAction);
-        if (!CanShowContent) return;
-        bool root = !(layout.PlayerPage || layout.WorldPage || layout.ProfessionPage || layout.EconomyPage
-            || layout.VegetationPage || layout.GenerationPage || layout.PopulationPage || layout.RoleScalePage);
-        int rows = layout.NavRows;
-        int cols = rows == 2 ? (NavLabels.Length + 1) / 2 : NavLabels.Length;
-        float gap = 6f * scale;
-        float rowHeight = 42f * scale;
-        float rowGap = 6f * scale;
-        float navY = 52f * scale;
-        float chipWidth = (width - pad * 2f - gap * (cols - 1)) / cols;
-        if (chipWidth <= 1f) return;
-        for (int i = 0; i < NavLabels.Length; i++)
+        var bounds = new Rect(0f, 0f, width, height);
+        var draw = new ModPanelPixelDraw(styles, panelRect.position, bounds);
+        draw.DrawSteppedPanel(bounds, dashed: false);
+        float pad = 4f * scale;
+        float mainX = layout.UseLeftRail ? layout.RailWidth : pad;
+        float mainY = layout.UseLeftRail ? pad : layout.HeaderHeight + layout.NavHeight;
+        var main = new Rect(mainX, Mathf.Min(mainY, height), Mathf.Max(0f, width - mainX - pad),
+            Mathf.Max(0f, height - mainY - pad));
+        draw.DrawSteppedPanel(main, dashed: true);
+
+        float contentX = viewport.x - panelRect.x;
+        float contentY = viewport.y - panelRect.y;
+        if (layout.UseLeftRail)
         {
-            int row = i / cols;
-            int col = i % cols;
-            bool active = i switch
+            float headerY = Mathf.Max(8f * scale, pad + 8f);
+            draw.DrawSectionHeader(new Rect(contentX, headerY, rowWidth, Mathf.Max(0f, contentY - headerY)),
+                NavLabels[ActivePage]);
+            float gap = 3f * scale;
+            float tileWidth = (layout.RailWidth - 2f * pad - gap) / 2f;
+            float tileHeight = Mathf.Max(0f, Mathf.Min(58f * scale, (height - 2f * pad - 42f * scale - 5f * gap) / 5f));
+            for (int i = 0; i < NavLabels.Length + 1; i++)
             {
-                0 => root,
-                1 => layout.PlayerPage,
-                2 => layout.WorldPage,
-                3 => layout.ProfessionPage,
-                4 => layout.EconomyPage,
-                5 => layout.VegetationPage,
-                6 => layout.GenerationPage,
-                7 => layout.PopulationPage,
-                8 => layout.RoleScalePage,
-                _ => false
-            };
-            GUIStyle style = active ? styles.NavActiveTab : styles.NavTab;
-            ChromeButton(new Rect(pad + col * (chipWidth + gap), navY + row * (rowHeight + rowGap), chipWidth, rowHeight),
-                Ellipsize(style, NavLabels[i], chipWidth), style, chips[i]);
+                var rect = new Rect(pad + (i % 2) * (tileWidth + gap), pad + (i / 2) * (tileHeight + gap),
+                    tileWidth, tileHeight);
+                bool back = i == NavLabels.Length;
+                DrawNavTile(draw, rect, back ? ModPanelIcon.Back : NavIcons[i],
+                    back ? "返回" : NavLabels[i], i == ActivePage, back, back ? closeAction : chips[i]);
+            }
+            DrawThemeButton(draw, new Rect(pad, pad + 5f * (tileHeight + gap),
+                layout.RailWidth - 2f * pad, Mathf.Min(42f * scale, height - 2f * pad)));
         }
+        else
+        {
+            float buttonWidth = Mathf.Min(64f * scale, width / 3f);
+            float headerHeight = Mathf.Min(44f * scale, Mathf.Max(0f, height - 2f * pad));
+            var back = new Rect(width - pad - buttonWidth, pad, buttonWidth, headerHeight);
+            var theme = new Rect(back.x - buttonWidth - pad, pad, buttonWidth, headerHeight);
+            float titleWidth = Mathf.Max(0f, theme.x - 2f * pad);
+            GUI.Label(new Rect(pad, pad, titleWidth, headerHeight),
+                Ellipsize(styles.CompactTitle, "营火账簿 · " + NavLabels[ActivePage], titleWidth), styles.CompactTitle);
+            DrawThemeButton(draw, theme);
+            DrawNavTile(draw, back, ModPanelIcon.Back, "返回", false, true, closeAction);
+            float gap = 4f * scale;
+            int cols = 5;
+            float tileWidth = (width - 2f * pad - (cols - 1) * gap) / cols;
+            if (tileWidth > 0f)
+                for (int i = 0; i < NavLabels.Length; i++)
+                    DrawNavTile(draw, new Rect(pad + (i % cols) * (tileWidth + gap),
+                        layout.HeaderHeight + (i / cols) * 48f * scale, tileWidth, 44f * scale),
+                        NavIcons[i], NavLabels[i], i == ActivePage, false, chips[i]);
+        }
+        if (layout.FooterHeight > 0f && CanShowContent)
+            draw.DrawParchmentStrip(new Rect(contentX, contentY + viewport.height + 2f * scale,
+                rowWidth, layout.FooterHeight), selectedHelp);
     }
 
-    private void ChromeButton(Rect local, string label, GUIStyle style, Action action)
+    private void DrawNavTile(ModPanelPixelDraw draw, Rect rect, ModPanelIcon icon, string label,
+        bool active, bool back, Action action)
     {
-        // 公共控件：纯色底（active 导航金、其余卡片底）+ native 文字；hit 与视觉同用 ImGuiCompat.IntersectRect。
-        ModPanelControls.DrawControl(local, label, style,
-            style == styles.NavActiveTab ? styles.GoldTexture : styles.CardTexture,
-            panelRect.position, new Rect(0f, 0f, panelRect.width, panelRect.height));
+        if (rect.width <= 0f || rect.height <= 0f) return;
+        if (active) draw.DrawPlank(rect, active: true);
+        else draw.DrawTouchTile(rect, false, back);
+        float labelHeight = Mathf.Min(24f * rowScale, rect.height);
+        int maxScale = (int)MathF.Floor(Math.Min(rect.width - 8f, Math.Max(12f, rect.height - labelHeight - 4f)) / 12f);
+        int iconScale = Math.Max(1, Math.Min(Math.Max(1, (int)MathF.Round(rowScale * 2f)), Math.Max(1, maxScale)));
+        float iconSize = 12f * iconScale;
+        draw.DrawIcon(icon, rect.center.x - iconSize / 2f,
+            rect.y + Mathf.Max(0f, (rect.height - labelHeight - iconSize) / 2f), iconScale, active);
+        GUI.Label(new Rect(rect.x, rect.yMax - labelHeight, rect.width, labelHeight),
+            label, active ? styles.NavActiveTab : styles.NavTab);
+        ChromeHit(rect, action);
+    }
+
+    private void DrawThemeButton(ModPanelPixelDraw draw, Rect rect)
+    {
+        if (rect.width <= 0f || rect.height <= 0f) return;
+        bool moon = styles.ThemeMode == ModPanelThemeMode.Moonlit;
+        draw.DrawPlank(rect, active: false);
+        int iconScale = rect.height >= 30f && rect.width >= 60f ? Math.Max(1, Math.Min(2, (int)MathF.Round(rowScale * 2f))) : 1;
+        float iconSize = 12f * iconScale;
+        draw.DrawIcon(moon ? ModPanelIcon.Moon : ModPanelIcon.Sun,
+            rect.x + 6f * rowScale, rect.center.y - iconSize / 2f, iconScale);
+        float offset = Mathf.Min(rect.width, iconSize + 8f * rowScale);
+        GUI.Label(new Rect(rect.x + offset, rect.y, rect.width - offset, rect.height),
+            moon ? "月夜" : "营火", styles.NavTab);
+        ChromeHit(rect, ToggleTheme);
+    }
+
+    private void ToggleTheme()
+    {
+        bool moon = ModConfig.TogglePanelMoonlitTheme();
+        styles.SetTheme(moon ? ModPanelThemeMode.Moonlit : ModPanelThemeMode.Campfire);
+    }
+
+    private void ChromeHit(Rect local, Action action)
+    {
         var screen = new Rect(panelRect.x + local.x, panelRect.y + local.y, local.width, local.height);
         Rect clipped = ImGuiCompat.IntersectRect(screen, panelRect);
         if (clipped.width > 0f && clipped.height > 0f) hits.Add(new Hit { Rect = clipped, Action = action });
@@ -379,7 +557,12 @@ internal sealed class MobileModPanel
                 // Counts can change which rows are visible between press and release.
                 bool invoke = !current.RoleScalePage || release == pressedScalePageAction;
                 pressedScalePageAction = null;
-                if (invoke) release?.Invoke();
+                if (invoke && action >= 0 && action < hits.Count)
+                {
+                    string help = hits[action].Help;
+                    if (help != null) selectedHelp = help;
+                    release?.Invoke();
+                }
                 break;
             case EventType.ScrollWheel:
                 if (e.delta.y == 0f || !viewport.Contains(point)) break;
