@@ -8,10 +8,13 @@
        error.
 
          dotnet build -c Release ^
-           -p:GameInteropVersion=2.4.0 ^
+           -p:GameInteropVersion=2.5.4 ^
            -p:GameInteropDir=<dir with Assembly-CSharp.dll and the UnityEngine.* / Il2Cpp*.dll interop assemblies> ^
            -p:LoaderRuntimeDir=<dir with MelonLoader.dll, 0Harmony.dll, Il2CppInterop.Runtime.dll and Il2CppInterop.Common.dll> ^
            -p:SupportModuleDir=<dir with the loader's SupportModules\Il2Cpp.dll (MonoEnumeratorWrapper)>
+
+       Supported GameInteropVersion values: 2.4.0 (default), 2.4.5 (KTC_GAME_248),
+       2.5.3 (KTC_GAME_250), and 2.5.4 (KTC_GAME_250).
 
        Shared desktop sources are linked in the Compile items below; platform aliases and
        existing ANDROID branches preserve their native mechanisms. The device assembly targets
@@ -30,7 +33,7 @@
     <GameInteropVersion Condition="'$(GameInteropVersion)' == ''">2.4.0</GameInteropVersion>
     <DefineConstants>ANDROID;IL2CPP</DefineConstants>
     <DefineConstants Condition="'$(GameInteropVersion)' == '2.4.5'">$(DefineConstants);KTC_GAME_248</DefineConstants>
-    <DefineConstants Condition="'$(GameInteropVersion)' == '2.5.3'">$(DefineConstants);KTC_GAME_250</DefineConstants>
+    <DefineConstants Condition="'$(GameInteropVersion)' == '2.5.3' or '$(GameInteropVersion)' == '2.5.4'">$(DefineConstants);KTC_GAME_250</DefineConstants>
     <EnableDefaultItems>false</EnableDefaultItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
@@ -38,6 +41,10 @@
     <LoaderRuntimeDir></LoaderRuntimeDir>
     <SupportModuleDir></SupportModuleDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="GameInteropVersion" Value="$(GameInteropVersion)" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Include="AssemblyInfo.cs" />
@@ -655,12 +662,12 @@
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">
-    <Error Condition="'$(GameInteropVersion)' != '2.4.0' and '$(GameInteropVersion)' != '2.4.5' and '$(GameInteropVersion)' != '2.5.3'"
-           Text="Unsupported Android GameInteropVersion '$(GameInteropVersion)'. Supported values: 2.4.0, 2.4.5, 2.5.3." />
-    <Error Condition="'$(GameInteropVersion)' == '2.5.3' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_250\s*([;,]|$)'))"
-           Text="Android GameInteropVersion 2.5.3 requires KTC_GAME_250 in DefineConstants." />
-    <Error Condition="'$(GameInteropVersion)' == '2.5.3' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_(243|248)\s*([;,]|$)'))"
-           Text="Android GameInteropVersion 2.5.3 must not define conflicting KTC_GAME_243 or KTC_GAME_248." />
+    <Error Condition="'$(GameInteropVersion)' != '2.4.0' and '$(GameInteropVersion)' != '2.4.5' and '$(GameInteropVersion)' != '2.5.3' and '$(GameInteropVersion)' != '2.5.4'"
+           Text="Unsupported Android GameInteropVersion '$(GameInteropVersion)'. Supported values: 2.4.0, 2.4.5, 2.5.3, 2.5.4." />
+    <Error Condition="('$(GameInteropVersion)' == '2.5.3' or '$(GameInteropVersion)' == '2.5.4') and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_250\s*([;,]|$)'))"
+           Text="Android GameInteropVersion $(GameInteropVersion) requires KTC_GAME_250 in DefineConstants." />
+    <Error Condition="('$(GameInteropVersion)' == '2.5.3' or '$(GameInteropVersion)' == '2.5.4') and $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_(243|248)\s*([;,]|$)'))"
+           Text="Android GameInteropVersion $(GameInteropVersion) must not define conflicting KTC_GAME_243 or KTC_GAME_248." />
     <Error Condition="'$(GameInteropVersion)' == '2.4.5' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_248\s*([;,]|$)'))"
            Text="Android GameInteropVersion 2.4.5 requires KTC_GAME_248 in DefineConstants." />
     <Error Condition="'$(GameInteropVersion)' == '2.4.5' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_(243|250)\s*([;,]|$)'))"
