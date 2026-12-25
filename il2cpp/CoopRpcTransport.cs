@@ -30,6 +30,7 @@ internal static class CoopRpcTransport
     internal const byte ChannelGiantification = 15;
     internal const byte ChannelGreedHurler = 16;
     internal const byte ChannelCitizenSettlement = 17;
+    internal const byte ChannelTradingPostCaravan = 18;
     internal const byte ChannelForeignMercenaries = 19;
 
     internal const int HeaderBytes = 9;

@@ -80,6 +80,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> FarmPastureEnabled;
     internal static MelonPreferences_Entry<bool> ForeignMercenariesEnabled;
     internal static MelonPreferences_Entry<bool> CitizenSettlementEnabled;
+    internal static MelonPreferences_Entry<bool> TradingPostCaravanEnabled;
     internal static MelonPreferences_Entry<bool> FastBuild;
     internal static MelonPreferences_Entry<bool> BoatCapacityEnabled;
     internal static MelonPreferences_Entry<float> MapSizeMultiplier;
@@ -225,6 +226,7 @@ internal static class ModConfig
         FarmCatsEnabled = category.CreateEntry<bool>("FarmCatsEnabled", false);
         FarmPastureEnabled = category.CreateEntry<bool>("FarmPastureEnabled", true);
         ForeignMercenariesEnabled = category.CreateEntry<bool>("ForeignMercenariesEnabled", true);
+        TradingPostCaravanEnabled = category.CreateEntry<bool>("TradingPostCaravanEnabled", true);
         CitizenSettlementEnabled = category.CreateEntry<bool>("CitizenSettlementEnabled", true);
         FastBuild = category.CreateEntry<bool>("FastBuild", false);
         BoatCapacityEnabled = category.CreateEntry<bool>("BoatCapacityEnabled", false);
@@ -738,6 +740,13 @@ internal static class ModConfig
     internal static void ToggleForeignMercenaries()
     {
         ForeignMercenariesEnabled.Value = !ForeignMercenariesEnabled.Value;
+        Save();
+    }
+
+    internal static void ToggleTradingPostCaravan()
+    {
+        TradingPostCaravanEnabled.Value = !TradingPostCaravanEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_TRADING_POST_CARAVAN enabled=" + TradingPostCaravanEnabled.Value);
         Save();
     }
 

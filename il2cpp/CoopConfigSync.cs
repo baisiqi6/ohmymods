@@ -166,6 +166,7 @@ internal static class CoopConfigSync
         s.TeleporterNetworkEnabled = codec.Field(nameof(s.TeleporterNetworkEnabled), s.TeleporterNetworkEnabled);
         s.CitizenSettlementEnabled = codec.Field(nameof(s.CitizenSettlementEnabled), s.CitizenSettlementEnabled);
         s.ForeignMercenariesEnabled = codec.Field(nameof(s.ForeignMercenariesEnabled), s.ForeignMercenariesEnabled);
+        s.TradingPostCaravanEnabled = codec.Field(nameof(s.TradingPostCaravanEnabled), s.TradingPostCaravanEnabled);
     }
 
     private enum CodecMode { Manifest, Read, Write }

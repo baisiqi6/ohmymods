@@ -402,6 +402,11 @@
     <Compile Include="../il2cpp/CitizenSettlementPolicy.cs" Link="Shared/CitizenSettlementPolicy.cs" />
     <Compile Include="../il2cpp/CitizenSettlementPersistence.cs" Link="Shared/CitizenSettlementPersistence.cs" />
     <Compile Include="../il2cpp/PatchWorld_CitizenSettlement.cs" Link="Shared/PatchWorld_CitizenSettlement.cs" />
+    <Compile Include="../il2cpp/TradingPostCaravanPolicy.cs" Link="Shared/TradingPostCaravanPolicy.cs" />
+    <Compile Include="../il2cpp/TradingPostCaravanPersistence.cs" Link="Shared/TradingPostCaravanPersistence.cs" />
+    <Compile Include="../il2cpp/TradingPostCaravanSync.cs" Link="Shared/TradingPostCaravanSync.cs" />
+    <Compile Include="../il2cpp/TradingPostCaravanVisuals.cs" Link="Shared/TradingPostCaravanVisuals.cs" />
+    <Compile Include="../il2cpp/PatchWorld_TradingPostCaravan.cs" Link="Shared/PatchWorld_TradingPostCaravan.cs" />
     <Compile Include="../il2cpp/FarmPasturePolicy.cs" Link="Shared/FarmPasturePolicy.cs" />
     <Compile Include="../il2cpp/FarmPasturePersistence.cs" Link="Shared/FarmPasturePersistence.cs" />
     <Compile Include="../il2cpp/FarmPastureVisuals.cs" Link="Shared/FarmPastureVisuals.cs" />
@@ -611,6 +616,10 @@
     <EmbeddedResource Include="../il2cpp/Assets/MercM4_EasternGeneralAtlas.png" LogicalName="KingdomEnhancedMod.MercM4_EasternGeneralAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MercM5_LineMusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MercM5_LineMusketeerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/CitizenSettlementAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/TradingPostAtlas.png" LogicalName="KingdomEnhancedMod.TradingPostAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/TradingChestAtlas.png" LogicalName="KingdomEnhancedMod.TradingChestAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/PortalMarketStallAtlas.png" LogicalName="KingdomEnhancedMod.PortalMarketStallAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/PortalMarketBannersAtlas.png" LogicalName="KingdomEnhancedMod.PortalMarketBannersAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureSignAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSignAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureCaretakerAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureCaretakerAtlas.png" />
