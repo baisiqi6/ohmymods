@@ -78,7 +78,7 @@ internal static class GiantificationPersistence
     {
         var global = GlobalSaveData.loaded;
         var campaign = CampaignSaveData.current;
-        if (!NetworkBigBoss.HasWorldAuth || global == null || global.currentChallenge != 0 || campaign == null
+        if (!GiantificationRuntime.HasWorldAuth || global == null || global.currentChallenge != 0 || campaign == null
             || !Bind(global)) return null;
         if (_campaigns.TryGetValue(campaign.Pointer, out var binding)) return binding;
         SyncSlots(global);

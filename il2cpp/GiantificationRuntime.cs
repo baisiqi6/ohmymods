@@ -331,7 +331,8 @@ internal static class GiantificationRuntime
     private static Il2CppReferenceArray<Collider2D> ChargeBuffer;
 #endif
 
-    internal static bool IsClient => NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth;
+    internal static bool HasWorldAuth => NetworkBigBoss.Instance == null || NetworkBigBoss.HasWorldAuth;
+    internal static bool IsClient => NetworkBigBoss.Instance != null && NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth;
     internal static bool ActiveEnabled => IsClient ? _remote?.State.Enabled == true
         : ModConfig.Enabled?.Value == true && ModConfig.GiantificationEnabled?.Value == true
             && GlobalSaveData.loaded?.currentChallenge == 0;
@@ -562,7 +563,7 @@ internal static class GiantificationRuntime
 #endif
         }
 
-        if (NetworkBigBoss.IsOnline && NetworkBigBoss.IsClientPresent && NetworkBigBoss.HasClientCaughtUp
+        if (NetworkBigBoss.Instance != null && NetworkBigBoss.IsOnline && NetworkBigBoss.IsClientPresent && NetworkBigBoss.HasClientCaughtUp
             && CoopRpcTransport.TryGetBindingGeneration(TransportOwner, out _generation))
             SendSnapshot(now);
     }
