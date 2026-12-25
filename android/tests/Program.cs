@@ -947,7 +947,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 101, "all other 101 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 102, "all other 102 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -981,7 +981,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 103, "Initialize creates 103 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 104, "Initialize creates 104 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -3446,7 +3446,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "22a26cf1b9f0675f2da57275b478d7d5bb506d20bd7f6dae91dae452db592668" },
+            { "android/MobileWorldMenu.cs", "7301e9e4ee40bee781998d1359eef2eb3503a804c39935a77e1c9bf52bc07385" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -3995,7 +3995,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 499 : isAndroid245 ? 538 : 537;
+        int expectedOwnerCount = !hasLurkerHooks ? 501 : isAndroid245 ? 540 : 539;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";

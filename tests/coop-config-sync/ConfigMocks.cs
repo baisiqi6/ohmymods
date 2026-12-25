@@ -179,6 +179,7 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<int> GreedGrowBossMaxChancePercent = null;
         internal static ConfigEntry<bool> GreedHurlerEnabled = null;
         internal static ConfigEntry<int> GreedHurlerStartDay = null;
+        internal static ConfigEntry<bool> UnifiedBiomeEnemiesEnabled = null;
         internal static ConfigEntry<float> StaffCooldownMultiplier = null;
         internal static ConfigEntry<float> FlailOfAnubisCooldownMultiplier = null;
         internal static ConfigEntry<bool> CrossWorldArtefactsEnabled = null;

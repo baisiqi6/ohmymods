@@ -19,6 +19,7 @@ internal static class MobileWorldMenu
     private static readonly Action CycleGreedGrowBossMaxChance = ModConfig.CycleGreedGrowBossMaxChance;
     private static readonly Action ToggleGreedHurler = ModConfig.ToggleGreedHurler;
     private static readonly Action CycleGreedHurlerStartDay = ModConfig.CycleGreedHurlerStartDay;
+    private static readonly Action ToggleUnifiedBiomeEnemies = ModConfig.ToggleUnifiedBiomeEnemies;
     private static readonly Action ToggleFastBuild = ModConfig.ToggleFastBuild;
     private static readonly Action ToggleFarmPasture = ModConfig.ToggleFarmPasture;
     private static readonly Action ToggleBoatCapacity = ModConfig.ToggleBoatCapacity;
@@ -51,6 +52,8 @@ internal static class MobileWorldMenu
             "普通夜晚与血月混编，能把身边的小贪婪抛过外墙。", ToggleGreedHurler);
         panel.Step("抛掷怪起始日", ModConfig.GreedHurlerStartDay.Value + "天",
             "常规夜晚从设定日开始出现，血月提前 5 天。", CycleGreedHurlerStartDay);
+        panel.Toggle("全生态统一怪物种类", ModConfig.UnifiedBiomeEnemiesEnabled.Value,
+            "所有世界统一出现螃蟹、贪婪骑士与弓手、背偷冠与铁拳大胖子（埃及爬树虫保持专属）。", ToggleUnifiedBiomeEnemies);
         panel.Toggle("快速建造", ModConfig.FastBuild.Value,
             "后续建造初始化生效；已写入的速率保持。", ToggleFastBuild);
         panel.Toggle("农牧渔饲养场", ModConfig.FarmPastureEnabled.Value,

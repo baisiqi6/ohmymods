@@ -162,6 +162,7 @@ internal static class CoopConfigSync
         payload.BottomlessPurseEnabled = codec.Field(nameof(payload.BottomlessPurseEnabled), payload.BottomlessPurseEnabled);
         s.GreedHurlerEnabled = codec.Field(nameof(s.GreedHurlerEnabled), s.GreedHurlerEnabled);
         s.GreedHurlerStartDay = codec.Field(nameof(s.GreedHurlerStartDay), s.GreedHurlerStartDay);
+        s.UnifiedBiomeEnemiesEnabled = codec.Field(nameof(s.UnifiedBiomeEnemiesEnabled), s.UnifiedBiomeEnemiesEnabled);
     }
 
     private enum CodecMode { Manifest, Read, Write }

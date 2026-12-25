@@ -13,7 +13,7 @@ var cases = new Action[]
     CfgMigrationTests.SpeedMultiplierMigration,
     CfgMigrationTests.LegacyInfiniteMoneyMigration,
     CrossWorldArtefactsOverlay, FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
-    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, GreedHurlerProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
+    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, GreedHurlerProfiles, UnifiedBiomeEnemiesProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -57,6 +57,7 @@ static WorldConfigSnapshot Universal() => new()
     EnemyTimelineSpeed = 1f,
     GreedHurlerEnabled = true,
     GreedHurlerStartDay = 15,
+    UnifiedBiomeEnemiesEnabled = true,
     GreedGrowBossStartDay = 10,
     GreedGrowBossMaxChancePercent = 5,
     StaffCooldownMultiplier = 1f,
@@ -307,7 +308,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(88, fields);
+        Equal(89, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -595,6 +596,29 @@ static void GreedHurlerProfiles() => WithPath(path =>
     Equal(false, persisted.GreedHurlerEnabled);
     Equal(1, persisted.GreedHurlerStartDay);
     Snapshot(egypt, reloaded.GetOrCreate(6, out _));
+});
+
+static void UnifiedBiomeEnemiesProfiles() => WithPath(path =>
+{
+    ModConfig.Init(new BepInEx.Configuration.ConfigFile(new()));
+    Equal(true, ModConfig.UnifiedBiomeEnemiesEnabled.Value);
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """{"version":1,"profiles":{"classic":{},"greece":{"UnifiedBiomeEnemiesEnabled":false},"egypt":{"UnifiedBiomeEnemiesEnabled":true}}}""");
+    var store = new WorldConfigProfileStore(path);
+    var greece = store.GetOrCreate(5, out _);
+    var egypt = store.GetOrCreate(6, out _);
+    Equal(false, greece.UnifiedBiomeEnemiesEnabled);
+    Equal(true, egypt.UnifiedBiomeEnemiesEnabled);
+    Equal(true, store.GetOrCreate(0, out _).UnifiedBiomeEnemiesEnabled);
+    Equal(false, store.Update(5, greece));
+    Equal(true, store.Save());
+    var reloaded = new WorldConfigProfileStore(path);
+    Equal(false, reloaded.GetOrCreate(5, out _).UnifiedBiomeEnemiesEnabled);
+    Snapshot(egypt, reloaded.GetOrCreate(6, out _));
+    greece.UnifiedBiomeEnemiesEnabled = true;
+    Equal(true, reloaded.Update(5, greece));
+    Equal(true, reloaded.Save());
+    Equal(true, new WorldConfigProfileStore(path).GetOrCreate(5, out _).UnifiedBiomeEnemiesEnabled);
 });
 
 static void EgyptMountConfigOverlay() => WithPath(path =>
@@ -951,7 +975,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(88, properties.Length);
+    Equal(89, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

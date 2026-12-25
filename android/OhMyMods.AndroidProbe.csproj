@@ -127,6 +127,8 @@
     <Compile Include="../il2cpp/PatchWorld_GreedGrowBoss.cs" Link="Production/PatchWorld_GreedGrowBoss.cs" />
     <Compile Include="../il2cpp/GreedHurlerPolicy.cs" Link="Production/GreedHurlerPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_GreedHurler.cs" Link="Production/PatchWorld_GreedHurler.cs" />
+    <Compile Include="../il2cpp/UnifiedBiomeEnemiesPolicy.cs" Link="Production/UnifiedBiomeEnemiesPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_UnifiedBiomeEnemies.cs" Link="Production/PatchWorld_UnifiedBiomeEnemies.cs" />
     <Compile Include="../il2cpp/DuskSafeAutosavePolicy.cs" Link="Production/DuskSafeAutosavePolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_DuskSafeAutosave.cs" Link="Production/PatchWorld_DuskSafeAutosave.cs" />
     <Compile Include="../il2cpp/PatchWorld_FarmCats.cs" Link="Production/PatchWorld_FarmCats.cs" />

@@ -59,6 +59,7 @@ internal struct WorldConfigSnapshot
     public int GreedGrowBossMaxChancePercent { get; set; }
     public bool GreedHurlerEnabled { get; set; }
     public int GreedHurlerStartDay { get; set; }
+    public bool UnifiedBiomeEnemiesEnabled { get; set; }
     public float StaffCooldownMultiplier { get; set; }
     public float FlailOfAnubisCooldownMultiplier { get; set; }
     public bool CrossWorldArtefactsEnabled { get; set; }
@@ -137,6 +138,7 @@ internal static class WorldConfigPresets
             GreedGrowBossMaxChancePercent = 5,
             GreedHurlerEnabled = true,
             GreedHurlerStartDay = 15,
+            UnifiedBiomeEnemiesEnabled = true,
             StaffCooldownMultiplier = 1f,
             FlailOfAnubisCooldownMultiplier = 1f,
             CrossWorldArtefactsEnabled = true,
@@ -1088,6 +1090,7 @@ internal static partial class WorldConfigProfiles
         GreedGrowBossMaxChancePercent = ModConfig.GreedGrowBossMaxChancePercent.Value,
         GreedHurlerEnabled = ModConfig.GreedHurlerEnabled.Value,
         GreedHurlerStartDay = ModConfig.GreedHurlerStartDay.Value,
+        UnifiedBiomeEnemiesEnabled = ModConfig.UnifiedBiomeEnemiesEnabled.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
         FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
         CrossWorldArtefactsEnabled = ModConfig.CrossWorldArtefactsEnabled.Value,
@@ -1192,6 +1195,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.GreedGrowBossMaxChancePercent.Value = profile.GreedGrowBossMaxChancePercent;
             ModConfig.GreedHurlerEnabled.Value = profile.GreedHurlerEnabled;
             ModConfig.GreedHurlerStartDay.Value = profile.GreedHurlerStartDay;
+            ModConfig.UnifiedBiomeEnemiesEnabled.Value = profile.UnifiedBiomeEnemiesEnabled;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
             ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
             ModConfig.CrossWorldArtefactsEnabled.Value = profile.CrossWorldArtefactsEnabled;
