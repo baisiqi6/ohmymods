@@ -41,6 +41,7 @@ public static class ModConfig
     public static ConfigEntry<float> SpeedMultiplier;
     public static ConfigEntry<bool> FastBuild;
     public static ConfigEntry<bool> ShowCalendarHud;
+    public static ConfigEntry<bool> PanelMoonlitTheme;
     public static ConfigEntry<bool> IslandMapEnabled;
     public static ConfigEntry<bool> IslandMapDetailedView;
     public static ConfigEntry<bool> ShowPopulationHud;
@@ -251,6 +252,7 @@ public static class ModConfig
 
         IslandMapEnabled = config.Bind("World", "IslandMapEnabled", true, "本岛详情舆图");
         IslandMapDetailedView = config.Bind("Display", "IslandMapDetailedView", true, "");
+        PanelMoonlitTheme = config.Bind("Display", "PanelMoonlitTheme", false, "面板配色：关闭为营火酒红，开启为月夜石青。");
         ShowCalendarHud = config.Bind("Display", "ShowCalendarHud", false,
             "常驻时间与银行：总天数、整点、季节图标、季内天数、下一季开始日、银行存款和本机君主随身钻石；只读显示");
 

@@ -216,6 +216,7 @@ internal static class Program
         if (seedWallEngineer) MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "WallEngineerEnabled", true);
         ConfigChecks(seededSpeed, seededEnemyCount, seededEnemyTimeline, oldCfg, seedFastBuild, seededCooldown, seedBoat, seededMap, seededStaffCooldown, seedForest, seedRoleScale);
         LanDirectConnectPreferenceChecks(oldCfg);
+        PanelThemePreferenceChecks();
         LanDirectConnectPolicyChecks();
         PlayerSpeedPolicyChecks();
         PetProtectionPreferenceChecks();
@@ -422,6 +423,19 @@ internal static class Program
         Checks.Check(!preference.Value && callbacks == 2 && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2,
             "LAN toggle OFF saves once and invokes its callback once");
         Config.SetLanDirectConnectCallback(null);
+    }
+
+    private static void PanelThemePreferenceChecks()
+    {
+        int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        bool campfireDefault = MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/PanelMoonlitTheme default=False")
+            && !Config.PanelMoonlitTheme.Value;
+        bool moonlit = Config.TogglePanelMoonlitTheme() && Config.PanelMoonlitTheme.Value
+            && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 1;
+        bool campfire = !Config.TogglePanelMoonlitTheme() && !Config.PanelMoonlitTheme.Value
+            && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2;
+        Checks.Check(campfireDefault && moonlit && campfire,
+            "panel theme defaults to campfire and both switches persist exactly once and return the new value");
     }
 
     private static void CheckLanDirectConnectOldConfig()
@@ -750,15 +764,21 @@ internal static class Program
         Checks.Check(!layout.Expanded, "panel starts collapsed");
         Checks.Check(!layout.RoleScalePage, "layout starts on the root page, with role scaling closed");
         layout.Expanded = true;
-        Checks.Check(layout.PanelWidth == 560f, "panel outer width is the fixed 560*scale");
+        Checks.Check(layout.PanelWidth == 640f, "panel outer width is the fixed 640*scale");
         Checks.Check(layout.PanelHeight == 620f, "panel outer height is the fixed 620*scale");
-        Checks.Check(layout.NavRows == 1 && layout.NavHeight == 48f, "wide panel reserves one 48px navigation row");
+        Checks.Check(layout.UseLeftRail && layout.RailWidth == 140f && layout.NavRows == 5 && layout.NavHeight == 0f,
+            "wide panel reserves a 140px left rail with five rows and no top navigation");
+        Checks.Check(layout.HeaderHeight == 42f && layout.FooterHeight == 42f
+            && layout.ContentX == layout.PanelX + layout.RailWidth + 16f
+            && layout.ContentWidth >= 340f && layout.ContentY == layout.PanelY + layout.HeaderHeight
+            && layout.ContentY + layout.ContentHeight + layout.FooterHeight <= layout.PanelY + layout.PanelHeight,
+            "wide panel reserves the category header and footer, with two-column content to the right of the rail");
         // 旧固定页高表已删除：页面 bool 只路由内容，不再改变外框。
         layout.PlayerPage = true; layout.WorldPage = true; layout.GenerationPage = true;
         layout.PopulationPage = true; layout.VegetationPage = true; layout.ProfessionPage = true; layout.EconomyPage = true;
         layout.RoleScalePage = true;
         Checks.Check(layout.RoleScalePage, "role scale page flag can be selected");
-        Checks.Check(layout.PanelWidth == 560f && layout.PanelHeight == 620f,
+        Checks.Check(layout.PanelWidth == 640f && layout.PanelHeight == 620f,
             "page flags never resize the fixed outer panel");
         Checks.Check(layout.HitPanel(layout.PanelX + 1f, layout.PanelY + layout.PanelHeight - 1f),
             "touch filter covers the fixed panel bottom edge");
@@ -778,12 +798,22 @@ internal static class Program
         Checks.Check(!layout.RoleScalePage, "role scale page flag can be cleared");
         layout.Resize(1280f, 720f, 0f, 0f, 420f, 720f);
         Checks.Check(layout.PanelWidth <= 420f, "narrow safe area caps the panel width");
-        Checks.Check(layout.NavRows == 2 && layout.NavHeight == 96f, "narrow panel reserves two 48px navigation rows");
-        Checks.Check(layout.ContentY == layout.PanelY + 148f
+        Checks.Check(!layout.UseLeftRail && layout.RailWidth == 0f && layout.HeaderHeight == 52f
+            && layout.NavRows == 2 && layout.NavHeight == 96f, "narrow panel reserves two 48px navigation rows");
+        Checks.Check(layout.ContentY == layout.PanelY + 160f
             && layout.ContentX > layout.PanelX && layout.ContentWidth > 0f && layout.ContentHeight > 0f
             && layout.ContentX + layout.ContentWidth < layout.PanelX + layout.PanelWidth
             && layout.ContentY + layout.ContentHeight < layout.PanelY + layout.PanelHeight,
             "narrow viewport starts below both navigation rows and stays strictly inside the panel");
+        layout.Resize(1280f, 720f, 0f, 0f, 468f, 720f);
+        Checks.Check(layout.UseLeftRail && layout.RailWidth == 115f && layout.ContentWidth < 340f,
+            "the rail starts at 460*scale and the content remains a single column until it reaches 340*scale");
+        layout.Resize(640f, 360f, 12f, 6f, 628f, 354f);
+        Checks.Check(layout.UseLeftRail && layout.PanelWidth == 320f && layout.RailWidth == 70f
+            && layout.ContentX >= layout.PanelX + layout.RailWidth
+            && layout.ContentX + layout.ContentWidth <= layout.PanelX + layout.PanelWidth
+            && layout.ContentY + layout.ContentHeight + layout.FooterHeight <= layout.PanelY + layout.PanelHeight,
+            "fractional-scale rail and reserved footer remain inside the panel");
         // 安全区（top-left 绝对边界，与 RootFloatInput 的 nativeScreen.safeArea 转换一致）：
         // 面板被夹进安全区，浮球拖动也夹进安全区。
         layout.Resize(1280f, 720f, 60f, 20f, 1200f, 680f);
@@ -813,7 +843,7 @@ internal static class Program
             && tiny.PanelY >= -1e-3f && tiny.PanelY + tiny.PanelHeight <= 40f + 1e-3f,
             "a tiny screen keeps the outer panel inside the screen bounds");
         Checks.Check(tiny.ContentWidth >= 0f && tiny.ContentHeight >= 0f, "degenerate screens yield non-negative content metrics");
-        Checks.Check(tiny.ContentHeight == 0f, "a screen too short for the chrome reports no content viewport");
+        Checks.Check(tiny.ContentHeight == 0f && tiny.FooterHeight == 0f, "a screen too short for the chrome reports no content viewport");
         tiny.Resize(100f, 40f, 2f, 2f, 98f, 38f);
         Checks.Check(tiny.PanelX >= 2f - 1e-3f && tiny.PanelX + tiny.PanelWidth <= 98f + 1e-3f
             && tiny.PanelY >= 2f - 1e-3f && tiny.PanelY + tiny.PanelHeight <= 38f + 1e-3f,
@@ -959,7 +989,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 106, "all other 106 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 107, "all other 107 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -993,7 +1023,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 108, "Initialize creates 108 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 109, "Initialize creates 109 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1929,8 +1959,15 @@ internal static class MenuChecks
 
         // 导航与页面路由在面板；卡片无 GUI.Button；手势/滚动走 PanelGesture 单点生产者。
         Checks.Check(panel.Contains("NavLabels = { \"主页\", \"玩家\", \"世界\", \"职业\", \"经济\", \"植被\", \"生成\", \"人口\", \"体型\" }")
-            && panel.Contains("int cols = rows == 2 ? (NavLabels.Length + 1) / 2 : NavLabels.Length;"),
-            "the panel carries nine Chinese tabs in order, with five columns on narrow screens");
+            && panel.Contains("layout.UseLeftRail") && panel.Contains("(i % 2)") && panel.Contains("(i / 2)")
+            && panel.Contains("NavLabels.Length + 1") && panel.Contains("ModPanelIcon.Back")
+            && panel.Contains("int cols = 5;") && panel.Contains("DrawThemeButton(")
+            && panel.Contains("ModConfig.TogglePanelMoonlitTheme()"),
+            "the panel carries nine Chinese tabs, a 2x5 icon rail with back, theme toggle and narrow five-column navigation");
+        Checks.Check(panel.Contains("layout.UseLeftRail && rowWidth >= 340f * rowScale") && panel.Contains("FlushToggle();")
+            && panel.Contains("DrawTouchTile(") && panel.Contains("DrawStepperFrame(")
+            && panel.Contains("DrawParchmentStrip(") && panel.Contains("styles.SetTheme("),
+            "the panel lays out toggle tiles, full-width steppers and the selected help in the shared theme");
         Checks.Check(!new[] { "OpenVegetation", "OpenProfession", "OpenEconomy", "CloseVegetation", "CloseProfession", "CloseEconomy" }
             .Any(action => panel.Contains(action)), "the panel has no old nested page actions");
         Checks.Check(panel.Contains("int pressed = TryHit(point);")
@@ -1992,6 +2029,7 @@ internal static class MenuChecks
 
         string csproj = File.ReadAllText(Path.Combine(androidRoot, "OhMyMods.AndroidProbe.csproj"));
         Checks.Check(csproj.Contains("Compile Include=\"MobileModPanel.cs\"") && csproj.Contains("Compile Include=\"PanelGesture.cs\"")
+            && csproj.Contains("Compile Include=\"../il2cpp/ModPanelTheme.cs\"")
             && csproj.Contains("Compile Include=\"../il2cpp/ModPanelStyles.cs\"") && csproj.Contains("Compile Include=\"../il2cpp/ModPanelControls.cs\"")
             && csproj.Contains("Compile Include=\"../il2cpp/ImGuiCompat.cs\""),
             "the Android csproj compiles the common panel, gesture and shared UI sources");
@@ -2034,21 +2072,19 @@ internal static class MenuChecks
         })
             Checks.Check(panel.Contains($"const string {name} = \"{label}\";"), "panel badge text: " + label);
 
-        int rowStart = panel.IndexOf("private void Row(", StringComparison.Ordinal);
-        int rowEnd = rowStart < 0 ? -1 : panel.IndexOf("private void ContentHit(", rowStart, StringComparison.Ordinal);
+        int rowStart = panel.IndexOf("private void DrawStepper(", StringComparison.Ordinal);
+        int rowEnd = rowStart < 0 ? -1 : panel.IndexOf("private void DrawArrow(", rowStart, StringComparison.Ordinal);
         string row = rowEnd < 0 ? "" : panel[rowStart..rowEnd];
-        int blockedStart = row.IndexOf("if (blocked)", StringComparison.Ordinal);
-        int blockedEnd = blockedStart < 0 ? -1 : row.IndexOf('}', blockedStart);
-        string blockedBranch = blockedEnd < 0 ? "" : row[blockedStart..blockedEnd];
-        Checks.Check(blockedBranch.Contains("value = string.IsNullOrEmpty(blockedBadge) ? GreeceOnlyBadge : blockedBadge;")
-            && blockedBranch.Contains("interactive = false;") && blockedBranch.Contains("valueOn = false;")
-            && blockedBranch.Contains("action = null;") && blockedBranch.Contains("decrease = null;")
-            && row.Contains("if (interactive && !quantity) ContentHit(")
-            && row.Contains("bool quantity = decrease != null;")
-            && row.Contains("if (quantity)") && CountOf(row, "ContentHit(") == 3,
-            "blocked rows show the badge and skip both the row and quantity tap regions");
-        Checks.Check(row.Contains("muted.a *= 0.62f;") && row.Contains("finally")
-            && row.Contains("if (blocked) GUI.color = previousColor;"), "blocked rows dim and restore the GUI color");
+        Checks.Check(panel.Contains("Action = blocked ? null : action;")
+            && panel.Contains("Badge = blocked ? LockBadge(badge) : null;")
+            && row.Contains("decrease = increase = reset = null;")
+            && row.Contains("ContentHit(row, null, description);")
+            && panel.Contains("draw.DrawToggleSquare(square, tile.Value, locked);")
+            && row.Contains("draw.DrawIcon(ModPanelIcon.Lock,"),
+            "blocked tiles and steppers display the lock and badge, and only register help without a mutation");
+        Checks.Check(panel.Contains("muted.a *= 0.62f;") && row.Contains("muted.a *= 0.62f;")
+            && panel.Contains("finally { GUI.color = previousColor; }") && row.Contains("finally { GUI.color = previousColor; }"),
+            "blocked controls dim and restore the GUI color");
     }
 
     private static int CountOf(string text, string needle)
@@ -3094,21 +3130,32 @@ internal static class ArtifactChecks
                 "MobileModPanel no longer carries a private Intersect copy (hit and visual share ImGuiCompat.IntersectRect)");
         }
 
-        // Correction round (Reviewer's V4 Box observation): on Android the value/tab text styles
-        // must derive from skin.label — clones of skin.box/skin.button keep the native black
-        // decoration background even without background setters — and the PC-only track/thumb
-        // palette textures must not be allocated on Android. Compiled proof: no GUISkin::get_button
-        // reference and exactly three Texture() allocation call sites in ModPanelStyles; source
-        // proof: the conditional base selection keeps the PC box/button branches byte-side by side.
-        var stylesDef = reader.GetTypeDefinition(styles);
+        // Android text styles must derive from skin.label. The shared pixel assets own the
+        // theme's textures, while desktop-only slider and transparent textures are excluded.
         Checks.Check(!HasMemberReference(reader, "UnityEngine.GUISkin", "get_button"),
             "Android value/tab no longer clone skin.button (native black decoration base is gone)");
-        Checks.Check(CountBodyCalls(pe, reader, stylesDef, "Texture") == 3,
-            "ModPanelStyles allocates only the three Android palette textures (track/thumb are PC-only)");
+        var pixelAssets = FindType(reader, "KingdomEnhancedMod", "ModPanelPixelAssets");
+        Checks.Check(!pixelAssets.IsNil, "artifact contains the shared theme pixel assets");
+        if (!pixelAssets.IsNil)
+        {
+            var assetsDef = reader.GetTypeDefinition(pixelAssets);
+            var fields = assetsDef.GetFields().Select(h => reader.GetString(reader.GetFieldDefinition(h).Name)).ToHashSet();
+            Checks.Check(fields.Contains("Panel") && fields.Contains("DashHorizontal") && fields.Contains("icons")
+                && !fields.Contains("FlagThumb") && !fields.Contains("Transparent"),
+                "Android allocates shared panel and icon assets without PC-only flag and transparent textures");
+            var members = BodyReferencedMembers(pe, reader, assetsDef);
+            members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(styles)));
+            Checks.Check(members.Contains("UnityEngine.Texture2D::SetPixel") && members.Contains("UnityEngine.Texture2D::Apply")
+                && !members.Contains("UnityEngine.Texture2D::GetPixels32") && !members.Contains("UnityEngine.Texture2D::ReadPixels"),
+                "shared styles and pixel assets build textures from supplied pixels without stripped readback");
+        }
+        Checks.Check(!HasMemberReference(reader, "UnityEngine.Texture2D", "GetPixels32")
+            && !HasMemberReference(reader, "UnityEngine.Texture2D", "ReadPixels"),
+            "artifact references no stripped Texture2D readback API");
         string stylesSource = File.ReadAllText(Path.Combine(SourceRoot,
             "il2cpp", "ModPanelStyles.cs"));
-        Checks.Check(stylesSource.Contains("Style(skin.label, ValueSize, Gold)") && stylesSource.Contains("Style(skin.box, ValueSize, Gold)")
-            && stylesSource.Contains("Style(skin.label, TabSize, Muted)") && stylesSource.Contains("Style(skin.button, TabSize, Muted)"),
+        Checks.Check(stylesSource.Contains("Style(skin.label, ValueSize, Text)") && stylesSource.Contains("Style(skin.box, ValueSize, Text)")
+            && stylesSource.Contains("Style(skin.label, TabSize, Text)") && stylesSource.Contains("Style(skin.button, TabSize, Text)"),
             "the value/tab base selection keeps ANDROID label and PC box/button branches side by side");
 
         CheckWorldLayoutArtifact(reader);
@@ -3476,12 +3523,12 @@ internal static class ArtifactChecks
             { "android/AssemblyInfo.cs", "b5a7ade914d9e157d175ae9f7d42f40bb92cb608722875de4cd025ad50e86a14" },
             { "android/CalendarSnapshot.cs", "0ece4765f9a5311707f1a9bf0d61c491846cd8e17327ac4d09773c37eb0fdb8e" },
             { "android/FloatInput.cs", "de1dfaf27d5d32334d9dc4a69b2f28523789f963698b23e3396a328e9d08d8e0" },
-            { "android/FloatLayout.cs", "4cfb4484d8c81d44bb765c7b57b0647298cd55beaa9d60b2ba5af97461fc4375" },
+            { "android/FloatLayout.cs", "b5b16687aedca34bb751a4603e72db813847c4a709a4c4aeeed948a7d941e1bc" },
             { "android/GlobalAliases.cs", "1285e209a5e659ba5a2358dba32113670e92a7eef11d7cf7aa9b69a323a7fee3" },
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "c6ea8e398df239c4caec62bcdb1ae1e0d6ba11bfbe0c202b7dcb258dd4b22901" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "528f420f7c391bccbe3743632234f2aa01b14b4505ed6af5f93650daaf0099c4" },
+            { "android/MobileModPanel.cs", "8b90cb718d6119d7f17656d2701a51639315e0e713d04d00c87ad75121d03896" },
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
@@ -3748,37 +3795,6 @@ internal static class ArtifactChecks
             }
         }
         return members;
-    }
-
-    // Counts call/callvirt sites of one same-assembly method (by name, within the given type) in a
-    // type's method bodies, decoded on the same real instruction boundaries as BodyCallsMethod.
-    // Used for exact call-count evidence (the palette texture allocation guard).
-    private static int CountBodyCalls(PEReader pe, MetadataReader reader, TypeDefinition definition, string calleeName)
-    {
-        int token = 0;
-        foreach (var handle in reader.MethodDefinitions)
-        {
-            var candidate = reader.GetMethodDefinition(handle);
-            if (reader.GetString(candidate.Name) != calleeName) continue;
-            if (TypeName(reader, candidate.GetDeclaringType()) != "KingdomEnhancedMod.ModPanelStyles") continue;
-            token = MetadataTokens.GetToken(handle);
-            break;
-        }
-        if (token == 0) return -1;
-        int count = 0;
-        foreach (var handle in definition.GetMethods())
-        {
-            var method = reader.GetMethodDefinition(handle);
-            if (method.RelativeVirtualAddress == 0) continue;
-            byte[] il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
-            string context = reader.GetString(definition.Name) + "::" + reader.GetString(method.Name);
-            foreach (IlInstruction instruction in IlInstructionReader.Read(il, context))
-            {
-                if (!IlInstructionReader.IsCallOrCallvirt(instruction)) continue;
-                if (instruction.OperandToken == token) count++;
-            }
-        }
-        return count;
     }
 
     private static void CheckDivineArtifact(MetadataReader reader)

@@ -53,6 +53,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> TowerLadderCleanup;
     internal static MelonPreferences_Entry<bool> WallSpotDiagnostics;
     internal static MelonPreferences_Entry<bool> DivineParametersEnabled;
+    internal static MelonPreferences_Entry<bool> PanelMoonlitTheme;
     internal static MelonPreferences_Entry<bool> CalendarEnabled;
     internal static MelonPreferences_Entry<bool> LanDirectConnectEnabled;
     internal static MelonPreferences_Entry<bool> ShowCalendarHud => CalendarEnabled;
@@ -198,6 +199,7 @@ internal static class ModConfig
         TowerLadderCleanup = category.CreateEntry<bool>("TowerLadderCleanup", false);
         WallSpotDiagnostics = category.CreateEntry<bool>("WallSpotDiagnostics", false);
         DivineParametersEnabled = category.CreateEntry<bool>("DivineParametersEnabled", false);
+        PanelMoonlitTheme = category.CreateEntry<bool>("PanelMoonlitTheme", false);
         CalendarEnabled = category.CreateEntry<bool>("CalendarEnabled", false);
         ShowPopulationHud = category.CreateEntry<bool>("ShowPopulationHud", true);
         EnemyCountMultiplier = category.CreateEntry<float>("EnemyCountMultiplier", 1f);
@@ -877,6 +879,13 @@ internal static class ModConfig
         MelonLogger.Msg("ANDROID_POPULATION_ENABLED enabled=" + PopulationEnabled.Value);
         Save();
         return PopulationEnabled.Value;
+    }
+
+    internal static bool TogglePanelMoonlitTheme()
+    {
+        PanelMoonlitTheme.Value = !PanelMoonlitTheme.Value;
+        Save();
+        return PanelMoonlitTheme.Value;
     }
 
     internal static void ToggleLanDirectConnect()

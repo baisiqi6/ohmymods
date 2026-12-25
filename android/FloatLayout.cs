@@ -9,7 +9,7 @@ namespace OhMyMods.AndroidProbe;
 /// （left/top = 安全区左上角坐标，right/bottom = 安全区右下角坐标），浮球与面板都被
 /// 限制在安全区内。
 ///
-/// 面板外框固定为 min(560*Scale, 可用宽) x min(620*Scale, 可用高)：页面内容只决定内容
+/// 面板外框固定为 min(640*Scale, 可用宽) x min(620*Scale, 可用高)：页面内容只决定内容
 /// 视口的 scrollMax（ScrollMax），不反向改变外框，因此不存在上一帧 panelRect 镜像/并集遮罩。
 /// </summary>
 internal sealed class FloatLayout
@@ -17,9 +17,9 @@ internal sealed class FloatLayout
     public float Scale => Math.Clamp(Math.Min(Width, Height) / 720f, .35f, 2f);
     public float Diameter => 48 * Scale;
     public float TouchSize => 72 * Scale;
-    // 固定外框上限 min(560*Scale, 可用宽) x min(620*Scale, 可用高)；可用量按安全区实际剩余，
+    // 固定外框上限 min(640*Scale, 可用宽) x min(620*Scale, 可用高)；可用量按安全区实际剩余，
     // 极小屏允许收缩到 0（不强行撑大越界）。
-    public float PanelWidth => Math.Min(560f * Scale, Math.Max(0f, SafeRight - SafeLeft - 8f * Scale));
+    public float PanelWidth => Math.Min(640f * Scale, Math.Max(0f, SafeRight - SafeLeft - 8f * Scale));
     public float PanelHeight => Math.Min(620f * Scale, Math.Max(0f, SafeBottom - SafeTop - 8f * Scale));
     public float X { get; private set; } = 36;
     public float Y { get; private set; }
@@ -45,13 +45,21 @@ internal sealed class FloatLayout
     // 面板固定 chrome 与内容视口（纯几何；公共面板据此裁剪与计算滚动范围）。
     // 退化尺寸下 origin 也不越过面板：偏移取 min(raw, 实际面板尺寸)，剩余宽高 >= 0，
     // 保证 viewport 是外框的子集（不承诺 tiny 屏可操作）。
-    public float HeaderHeight => 52 * Scale;
-    public int NavRows => PanelWidth < 460f * Scale ? 2 : 1;
-    public float NavHeight => (NavRows == 2 ? 96f : 48f) * Scale;
-    public float ContentX => PanelX + Math.Min(12 * Scale, PanelWidth);
-    public float ContentY => PanelY + Math.Min(HeaderHeight + NavHeight, PanelHeight);
-    public float ContentWidth => Math.Max(0, PanelWidth - 2 * Math.Min(12 * Scale, PanelWidth));
-    public float ContentHeight => Math.Max(0, PanelHeight - Math.Min(HeaderHeight + NavHeight, PanelHeight) - Math.Min(12 * Scale, PanelHeight));
+    public bool UseLeftRail => PanelWidth >= 460f * Scale;
+    public float RailWidth => UseLeftRail ? Math.Min(140f * Scale, PanelWidth * 0.25f) : 0f;
+    public float FooterHeight => PanelHeight >= 220f * Scale ? Math.Min(42f * Scale, PanelHeight * 0.12f) : 0f;
+    public float HeaderHeight => (UseLeftRail ? 42f : 52f) * Scale;
+    public int NavRows => UseLeftRail ? 5 : 2;
+    public float NavHeight => UseLeftRail ? 0f : 96f * Scale;
+    // Keep the physical 6px inset dashed frame clear even when Scale is fractional.
+    private float SideInset => Math.Max(16f * Scale, 4f * Scale + 10f);
+    private float BottomInset => Math.Max(16f * Scale, 6f * Scale + 10f);
+    private float ContentInsetX => Math.Min(RailWidth + SideInset, PanelWidth);
+    private float ContentInsetY => Math.Min(HeaderHeight + NavHeight + (UseLeftRail ? 0f : Math.Max(12f * Scale, 10f)), PanelHeight);
+    public float ContentX => PanelX + ContentInsetX;
+    public float ContentY => PanelY + ContentInsetY;
+    public float ContentWidth => Math.Max(0f, PanelWidth - ContentInsetX - SideInset);
+    public float ContentHeight => Math.Max(0f, PanelHeight - ContentInsetY - FooterHeight - BottomInset);
     public float ScrollMax(float contentHeight) => Math.Max(0, contentHeight - ContentHeight);
 
     private float startX, startY, downX, downY;

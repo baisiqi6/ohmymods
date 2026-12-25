@@ -63,3 +63,43 @@ Equal(81f, wrappedBadge.ControlTop);
 Equal(120f, wrappedBadge.HelpTop);
 Equal(154f, wrappedBadge.Height);
 Console.WriteLine("PASS 4 card row cases");
+
+static void CheckFrame(float width, float height)
+{
+    var frame = new ModPanelLayout.CampfireFrame(width, height);
+    foreach (var rect in new[] { frame.Navigation, frame.Main, frame.Header, frame.Viewport, frame.Footer })
+    {
+        if (rect.X < 0 || rect.Y < 0 || rect.Width < 0 || rect.Height < 0
+            || rect.X + rect.Width > Math.Max(0, width) + .001f
+            || rect.Y + rect.Height > Math.Max(0, height) + .001f)
+            throw new InvalidOperationException($"Campfire frame outside {width}x{height}: {rect}");
+    }
+    Equal(Math.Min(204f, Math.Max(0, width)), frame.Navigation.Width);
+    Equal(Math.Min(8f, Math.Max(0, width - 204f)), frame.Main.X - frame.Navigation.Width);
+    Equal(frame.Header.Y + frame.Header.Height, frame.Viewport.Y);
+    Equal(frame.Viewport.Y + frame.Viewport.Height, frame.Footer.Y);
+    if (width >= 212 && height >= 148)
+    {
+        Equal(width - 212, frame.Main.Width);
+        Equal(44, frame.Footer.Height);
+        Equal(90, frame.Viewport.Y);
+        Equal(height - 148, frame.Viewport.Height);
+    }
+}
+
+CheckFrame(1240, 940);
+CheckFrame(1072, 672);
+CheckFrame(220, 100);
+CheckFrame(100, 20);
+CheckFrame(0, 0);
+CheckFrame(-10, -20);
+Console.WriteLine("PASS 6 campfire frame cases");
+
+foreach (float rowWidth in new[] { 972f, 600f, 300f, 20f, 8f, 0f })
+{
+    float split = ModPanelLayout.CompositeSplitX(rowWidth);
+    float toggleWidth = ModPanelLayout.CompositeToggleWidth(rowWidth);
+    if (toggleWidth > 0f && 4f + toggleWidth > split - 3.999f)
+        throw new InvalidOperationException($"Composite toggle overlaps minus button at width {rowWidth}: {4f + toggleWidth} vs {split}");
+}
+Console.WriteLine("PASS 6 composite hit-rect disjoint cases");

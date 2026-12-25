@@ -12,7 +12,10 @@ public class ModPanel : MonoBehaviour
     internal static bool IsShown => _shown;
     private static ModPanelStyles _styles;
     private static GUISkin _skin;
-    private static GUIStyle _title, _label, _muted, _value, _tab, _activeTab, _button, _card;
+    private static GUIStyle _title, _label, _muted, _value, _activeTab, _button, _card;
+    private static bool _mouseInViewport;
+    private static string _rowHelp, _selectedHelp;
+    private static ModPanelPixelDraw Pixels => new ModPanelPixelDraw(_styles);
     private static Vector2 _scroll;
     private static float _measuredContentHeight; // DrawControls 上一帧实际累计高度（一帧收敛）
     private static int _category;
@@ -33,8 +36,15 @@ public class ModPanel : MonoBehaviour
     {
         "王国", "人口", "世界", "战斗", "神器", "自动补货", "便捷", "弓箭", "骑士", "MOD角色",
 #if !ANDROID
-        "缩放"
+        "体型缩放"
 #endif
+    };
+
+    private static readonly ModPanelIcon[] CategoryIcons =
+    {
+        ModPanelIcon.Castle, ModPanelIcon.Hat, ModPanelIcon.Island, ModPanelIcon.Swords,
+        ModPanelIcon.Gem, ModPanelIcon.Sack, ModPanelIcon.Hand, ModPanelIcon.Bow,
+        ModPanelIcon.Helmet, ModPanelIcon.Mask, ModPanelIcon.Ruler
     };
 
 #if IL2CPP
@@ -273,6 +283,9 @@ public class ModPanel : MonoBehaviour
         try { HeroShop.Clear("driver-destroyed"); } catch { }
         try { CoinCourierShop.Clear("driver-destroyed"); } catch { }
         try { PixelFxPlayer.Shutdown(); } catch { }
+        _styles?.Dispose();
+        _styles = null;
+        _skin = null;
     }
 
     private static bool _faultLogged;
@@ -448,17 +461,21 @@ public class ModPanel : MonoBehaviour
 
     private static void EnsureStyles()
     {
-        if (_styles != null) return;
+        ModPanelThemeMode mode = ModConfig.PanelMoonlitTheme.Value ? ModPanelThemeMode.Moonlit : ModPanelThemeMode.Campfire;
+        if (_styles != null)
+        {
+            _styles.SetTheme(mode);
+            return;
+        }
         // 共享工厂只创建自有资源；GUI.skin 的设置与恢复仍由本类的 OnGUI finally 负责。
         // Create 成功后才一次性提交字段引用，部分失败不会留下半成品缓存。
-        ModPanelStyles styles = ModPanelStyles.Create(GUI.skin);
+        ModPanelStyles styles = ModPanelStyles.Create(GUI.skin, mode);
         _styles = styles;
         _skin = styles.Skin;
         _label = styles.Label;
         _title = styles.Title;
         _muted = styles.MutedLabel;
         _value = styles.Value;
-        _tab = styles.Tab;
         _activeTab = styles.ActiveTab;
         _button = styles.Button;
         _card = styles.Card;
@@ -481,67 +498,89 @@ public class ModPanel : MonoBehaviour
         return ModPanelPermissionPolicy.IsOnlineClientReadOnly(hasHostOverride, isOnline, hasWorldAuth, isClient);
     }
 
+    private static Rect AsRect((float X, float Y, float Width, float Height) r)
+        => new Rect(r.X, r.Y, r.Width, r.Height);
+
     private static void DrawPanel(float width, float height)
     {
-        const float subtitleTop = 62f;
-        const string footer = "修改自动保存  ·  F5 / Ctrl+F10 开关面板  ·  Esc 关闭";
-        bool bankVisible = GreekBankScope.IsActive;
+        const string footer = "悬停或点击任意条目查看说明  ·  F5 / Ctrl+F10 开关  ·  Esc 关闭";
+        var frame = new ModPanelLayout.CampfireFrame(width, height);
+        Rect nav = AsRect(frame.Navigation), main = AsRect(frame.Main), header = AsRect(frame.Header);
+        Rect viewport = AsRect(frame.Viewport);
         bool hasHostOverride = ReadHasHostOverride();
         bool onlineReadOnly = IsOnlineClientReadOnly();
         string subtitle = ModPanelPermissionPolicy.FormatSubtitle(WorldConfigProfiles.PanelSubtitleText, hasHostOverride, onlineReadOnly);
-        float subtitleWidth = width - (bankVisible ? 370f : 120f);
-        float subtitleHeight = ModPanelLayout.MeasureTextHeight(_muted, subtitle, subtitleWidth, 28f);
-        float footerWidth = width - 52f;
-        float footerHeight = ModPanelLayout.MeasureTextHeight(_muted, footer, footerWidth, 28f);
-        float footerTop = height - 12f - footerHeight;
-        var tabs = new ModPanelLayout.TabGrid(width, subtitleTop + subtitleHeight + 20f, Categories.Length);
 
-        ModPanelControls.DrawPanelSurface(new Rect(0, 0, width, height), _styles);
-        GUI.Label(new Rect(24, 18, 520, 42), ModPanelControls.PanelTitle, _title);
-        GUI.Label(new Rect(26, subtitleTop, subtitleWidth, subtitleHeight), subtitle, _muted);
-        if (bankVisible)
-        {
-            int stashed = BankAssistantCoordinator.GetStashedCoinsForPanel();
-            GUI.Box(new Rect(width - 334, 27, 230, 44),
-                stashed < 0 ? "银行 · 未就绪" : "银行 · " + stashed + " 币", _value);
-        }
-        if (GUI.Button(new Rect(width - 84, 27, 58, 44), ModPanelControls.CloseLabel, _button)) _shown = false;
+        ModPanelControls.DrawPanelSurface(main, _styles);
+        Pixels.DrawSteppedPanel(nav, false);
+        Pixels.DrawPlank(new Rect(8, 8, nav.width - 16, 54), false);
+        Pixels.DrawIcon(ModPanelIcon.Crown, 14, 20, 2);
+        GUI.Label(new Rect(44, 10, nav.width - 54, 29), "营火账簿", _styles.CompactTitle);
+        GUI.Label(new Rect(44, 37, nav.width - 54, 20), "v" + MyPluginInfo.PLUGIN_VERSION, _styles.SmallMuted);
 
+        const float navTop = 68f, navGap = 4f, themeHeight = 34f, statusHeight = 84f;
+        float tabHeight = MathF.Floor(Math.Min(44f, Math.Max(0f,
+            (height - navTop - statusHeight - themeHeight - 18f - (Categories.Length - 1) * navGap) / Categories.Length)));
         for (int i = 0; i < Categories.Length; i++)
         {
-            var tab = tabs.TabRect(i);
-            if (GUI.Button(new Rect(tab.X, tab.Y, tab.Width, tab.Height),
-                    Categories[i], i == _category ? _activeTab : _tab) && _category != i)
+            bool active = i == _category;
+            Rect tab = new Rect(8, navTop + i * (tabHeight + navGap), nav.width - 16, tabHeight);
+            if (GUI.Button(tab, GUIContent.none, _styles.HitButton) && !active)
             {
                 _category = i;
-#if IL2CPP
                 _scroll = new Vector2(0f, 0f);
-#else
-                _scroll = Vector2.zero;
-#endif
                 _measuredContentHeight = 0f;
+                _selectedHelp = null;
             }
+            Pixels.DrawPlank(tab, active, main.x - tab.xMax + 9f);
+            Pixels.DrawIcon(CategoryIcons[i], tab.x + 8, tab.center.y - 12, 2, active);
+            GUI.Label(new Rect(tab.x + 40, tab.y, tab.width - 44, tab.height),
+                Categories[i], active ? _styles.ActivePlankLabel : _styles.PlankLabel);
         }
 
-        float viewHeight = Math.Max(0f, footerTop - 8f - tabs.ViewportTop);
-        // 内容高度以 DrawControls 的实测累计为准（估算只作首帧下限）：静态卡片数曾与实际控件
-        // 数脱节（弓箭页 5 控件被估成 4），最后一张卡被裁掉且永远滚不到（2026-09-23 玩家反馈）。
+        float themeY = height - themeHeight - 8f;
+        float statusY = themeY - statusHeight;
+        Pixels.DrawSectionHeader(new Rect(8, statusY, nav.width - 16, 22), "世界档案");
+        int stashed = BankAssistantCoordinator.GetStashedCoinsForPanel();
+        Pixels.DrawIcon(ModPanelIcon.Coin, 12, statusY + 29, 2);
+        GUI.Label(new Rect(38, statusY + 22, nav.width - 46, 34),
+            stashed >= 0 ? "主城金库 " + stashed + " 币" : "主城金库 · 未就绪", _styles.SmallMuted);
+        string world = WorldConfigProfiles.PanelSubtitleText.Replace("当前世界配置：", "");
+        GUI.Label(new Rect(8, statusY + 51, nav.width - 16, 32), world, _styles.SmallMuted);
+        Rect theme = new Rect(8, themeY, nav.width - 16, themeHeight);
+        bool moon = ModConfig.PanelMoonlitTheme.Value;
+        if (GUI.Button(theme, GUIContent.none, _styles.HitButton))
+        {
+            moon = !moon;
+            ModConfig.PanelMoonlitTheme.Value = moon;
+            _styles.SetTheme(moon ? ModPanelThemeMode.Moonlit : ModPanelThemeMode.Campfire);
+        }
+        Pixels.DrawPlank(theme, false);
+        Pixels.DrawIcon(moon ? ModPanelIcon.Moon : ModPanelIcon.Sun, theme.x + 8, theme.center.y - 12, 2);
+        GUI.Label(new Rect(theme.x + 38, theme.y, theme.width - 38, theme.height),
+            moon ? "月夜石青" : "营火酒红", _styles.PlankLabel);
+
+        Rect back = new Rect(header.xMax - 116, header.y + 8, 106, 38);
+        if (GUI.Button(back, GUIContent.none, _styles.HitButton)) _shown = false;
+        Pixels.DrawPlank(back, true);
+        Pixels.DrawIcon(ModPanelIcon.Back, back.x + 8, back.center.y - 12, 2, true);
+        GUI.Label(new Rect(back.x + 36, back.y, back.width - 36, back.height), "返回", _styles.ActivePlankLabel);
+        GUI.Label(new Rect(header.x + 6, header.y + 2, header.width - 126, 40), Categories[_category], _title);
+        GUI.Label(new Rect(header.x + 6, header.y + 41, header.width - 12, 29), subtitle, _muted);
+        Pixels.Solid(new Rect(header.x, header.yMax - 2, header.width, 2), _styles.Assets.PanelSh);
+
         float contentHeight = _measuredContentHeight > 0f ? _measuredContentHeight
             : EstimateCards() * (ModPanelLayout.MinCardHeight + ModPanelLayout.CardGap);
-        Rect viewport = new Rect(ModPanelLayout.PanelMargin, tabs.ViewportTop,
-            width - 2f * ModPanelLayout.PanelMargin, viewHeight);
-#if IL2CPP
-        Rect content = new Rect(0, 0, width - 74, Il2CppFastRead.MaxF(viewHeight, contentHeight));
-#else
-        Rect content = new Rect(0, 0, width - 74, Mathf.Max(viewHeight, contentHeight));
-#endif
+        Rect content = new Rect(0, 0, Math.Max(0, viewport.width - 20), Math.Max(viewport.height, contentHeight));
+        _rowHelp = null;
+        _mouseInViewport = viewport.Contains(Event.current.mousePosition);
         _scroll = GUI.BeginScrollView(viewport, _scroll, content, false, true);
-        KnightStylePanel.SetSectionVisible(_category == CategoryKnights); // 打开分区时刷新一次（不做实时跟随）
+        KnightStylePanel.SetSectionVisible(_category == CategoryKnights);
         float drawn;
         try { drawn = DrawControls(content.width); }
         finally { GUI.EndScrollView(); }
-        _measuredContentHeight = drawn + 16f;
-        GUI.Label(new Rect(26, footerTop, footerWidth, footerHeight), footer, _muted);
+        _measuredContentHeight = drawn + 8f;
+        Pixels.DrawParchmentStrip(AsRect(frame.Footer), _rowHelp ?? _selectedHelp ?? footer);
     }
 
     private static float DrawControls(float width)
@@ -587,11 +626,20 @@ public class ModPanel : MonoBehaviour
         const bool isLocalVisualCategory = false;
 #endif
         if (ModPanelPermissionPolicy.ShouldShowBanner(onlineReadOnly, isLocalVisualCategory))
-            DrawCard(ref y, width, "联机权限提示", ModPanelPermissionPolicy.HostReadOnlyBadge, ModPanelPermissionPolicy.HostReadOnlyBanner);
+        {
+            float h = ModPanelLayout.MeasureTextHeight(_styles.SmallMuted, ModPanelPermissionPolicy.HostReadOnlyBanner, width - 44, 38);
+            Rect banner = new Rect(0, y, width, h);
+            Pixels.Solid(banner, _styles.Assets.Slot);
+            Pixels.Solid(new Rect(0, y, 4, h), _styles.Assets.Orange);
+            Pixels.DrawIcon(ModPanelIcon.Lock, 10, y + (h - 24) / 2, 2);
+            GUI.Label(new Rect(38, y, width - 44, h), ModPanelPermissionPolicy.HostReadOnlyBanner, _styles.SmallMuted);
+            y += h + 6;
+        }
 
         switch (_category)
         {
             case CategoryKingdom:
+                Section(ref y, width, "王国治理");
                 Toggle(ref y, width, "启用增强 Mod", ModConfig.Enabled, "关闭玩法修改；面板本身与自动暂停不受此开关影响。");
 #if (IL2CPP || MONO) && !ANDROID && BIE && KTC_GAME_250
                 Toggle(ref y, width, "物理多线程加速", ModConfig.Physics2DMultithreadingEnabled,
@@ -603,6 +651,7 @@ public class ModPanel : MonoBehaviour
                     localOnly: true);
 #endif
                 Toggle(ref y, width, "钱袋无底洞", ModConfig.BottomlessPurseEnabled, "所有世界 · 取消袋内金币/宝石自碰撞，重叠沉底不顶满溢币并降低物理开销；关闭即时恢复原版堆叠。");
+                Section(ref y, width, "资源与建设");
                 IntegerSlider(ref y, width, "原生宝石箱加成", ModConfig.NativeGemChestBonus,
                     0, ModConfig.MaxNativeGemChestBonus, "颗",
                     "所有世界：开启未开原生宝石箱时额外掉落的钻石数（0关闭）；排除希腊坐骑岛自定义箱与金币箱。");
@@ -613,6 +662,7 @@ public class ModPanel : MonoBehaviour
                     "10名工匠×2，20名及以上×3；新增耐久需维修填满。");
                 break;
             case CategoryPopulation:
+                Section(ref y, width, "人口与职业");
                 Toggle(ref y, width, "常驻职业与骑士人数", ModConfig.ShowPopulationHud,
                     "单机/主机左上角显示本岛存活人数、六世界骑士和两类弹药数量；客机暂无可靠统计。", localOnly: true);
                 IntegerSlider(ref y, width, "乞丐刷新间隔", ModConfig.BeggarSpawnIntervalSeconds, 1, 120, "秒",
@@ -627,12 +677,14 @@ public class ModPanel : MonoBehaviour
 #endif
                 break;
             case CategoryWorld:
+                Section(ref y, width, "岛屿经营");
                 Toggle(ref y, width, "商站与商队", ModConfig.TradingPostCaravanEnabled,
                     "重建商站、派遣商队赚取金币，并在原址传送门开设集市。");
                 Toggle(ref y, width, "国民厅三阶段聚落进化", ModConfig.CitizenSettlementEnabled,
                     "国民厅可升级为村庄与城镇，增加招募容量并开放水井。");
                 Toggle(ref y, width, "农牧渔饲养场", ModConfig.FarmPastureEnabled,
                     "单机二级农舍可花费 12 金币建造饲养场和围网鱼塘。");
+                Section(ref y, width, "地图与界面");
                 Toggle(ref y, width, "本岛详情舆图", ModConfig.IslandMapEnabled,
                     "局内按 Tab，或点击暂停菜单右上角的卷轴。", localOnly: true);
                 Toggle(ref y, width, "常驻时间与银行", ModConfig.ShowCalendarHud,
@@ -644,6 +696,7 @@ public class ModPanel : MonoBehaviour
                 FloatSlider(ref y, width, "墙基密度", ModConfig.WallSpotMultiplier, 1, 4, false,
                     "重载地图或边界扩张后生效 · 1 倍为原生密度 · 受墙位间距限制可能低于设定值。");
 #if KTC_GAME_248 || KTC_GAME_250
+                Section(ref y, width, "世界专属能力");
                 Toggle(ref y, width, "埃及舰队小船", ModConfig.EgyptFleetBoatsEnabled,
                     "仅埃及单机/主机 · 解锁石/铁城墙科技自动配给 2/4 艘希腊战船，单侧通关自动集结威胁侧，举旗可随队协同推进。",
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
@@ -654,6 +707,7 @@ public class ModPanel : MonoBehaviour
                     "希腊与埃及单机普通战役 · 在大地图下方的探索岛寻找跨世界坐骑。获取彩虹小马需活动资格。",
                     blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: EgyptOrGreeceOnlyBadge);
 #else
+                Section(ref y, width, "世界专属能力");
                 Toggle(ref y, width, "跨世界坐骑", ModConfig.CrossWorldMountsEnabled,
                     "实验 · 希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加，彩虹小马新获取需活动资格。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
@@ -664,12 +718,14 @@ public class ModPanel : MonoBehaviour
                     "已配对传送门可左右切选全岛任意活跃传送门落地，并显示码头锚标与彩色像素灯笼；未配对门保持原版建门。");
                 break;
             case CategoryCombat:
+                Section(ref y, width, "敌军与战事");
                 FloatSlider(ref y, width, "每波怪物数量", ModConfig.EnemyCountMultiplier, 1, 5, false,
                     "后续怪物波次生成时生效。");
                 FloatSlider(ref y, width, "怪物时间线推进", ModConfig.EnemyTimelineSpeed, 1, 5, false,
                     "后续进攻计算时生效 · 倍率越高，敌军成长越快。");
                 Toggle(ref y, width, "怪物血量两倍", ModConfig.EnemyDoubleHealth,
                     "即时生效 · 敌方怪物等效两倍耐久，不影响普通小怪面具与巨人阶位。");
+                Section(ref y, width, "怪物强化");
                 Toggle(ref y, width, "普通贪婪狂化膨胀", ModConfig.GreedGrowBossEnabled,
                     "敌方普通贪婪破面具或受到致命伤时，有概率原地变身为巨人。");
                 IntegerSlider(ref y, width, "狂化起始日", ModConfig.GreedGrowBossStartDay, 1, 50, "天",
@@ -682,10 +738,12 @@ public class ModPanel : MonoBehaviour
                     "常规夜晚从设定日开始出现，血月提前 5 天。");
                 Toggle(ref y, width, "全生态统一怪物种类", ModConfig.UnifiedBiomeEnemiesEnabled,
                     "所有世界统一出现螃蟹、贪婪骑士与弓手、背偷冠与铁拳大胖子（埃及爬树虫保持专属）。");
+                Section(ref y, width, "坐骑");
                 FloatSlider(ref y, width, "坐骑技能冷却", ModConfig.SteedCooldownMultiplier, 0.2f, 1, true,
                     "使用时生效 · 原生冷却因坐骑而异。");
                 break;
             case CategoryArtefacts:
+                Section(ref y, width, "神器能力");
                 Toggle(ref y, width, "跨世界神器", ModConfig.CrossWorldArtefactsEnabled, CrossWorldArtefactsRuntime.Status);
                 FloatSlider(ref y, width, "其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier, 0.2f, 1f, percent: true,
                     "所有世界 · 统一作用于拉神法杖、亡灵书、阿耳忒弥斯之弓、铁匠锤、美杜莎之盾、雷神之锤与海拉之首；使用时生效。");
@@ -693,6 +751,7 @@ public class ModPanel : MonoBehaviour
                     0.2f, 1f, percent: true,
                     "当前 " + (60f * ModConfig.FlailOfAnubisCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 60 秒 · 使用时生效。",
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
+                Section(ref y, width, "亡灵召唤");
                 string summonPrefix = WorldConfigProfiles.IsGreeceActive ? "三头犬 · " : "连枷 · ";
                 IntegerSlider(ref y, width, summonPrefix + "阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount, 0, 16, "名",
                     "埃及连枷与希腊三头犬共用，持续 25 秒。希腊召唤需要含埃及 DLC 的版本，设为 0 关闭。",
@@ -705,6 +764,7 @@ public class ModPanel : MonoBehaviour
                     "每队 1 队长 + 4 弓手（当前 " + (ModConfig.FlailOfAnubisNorseSquadCount.Value * 5)
                     + " 人），跟随君主 30 秒。设为 0 关闭。",
                     blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: EgyptOrGreeceOnlyBadge);
+                Section(ref y, width, "赫尔墨斯法杖");
                 FloatSlider(ref y, width, "法杖神器冷却", ModConfig.StaffCooldownMultiplier, 0.2f, 1, true,
                     "当前 " + (30f * ModConfig.StaffCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 30 秒 · 使用时生效。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
@@ -714,6 +774,7 @@ public class ModPanel : MonoBehaviour
                 DrawHermesPurseRefill(ref y, width);
                 break;
             case CategoryAutoRestock:
+                Section(ref y, width, "常备职业");
                 RestockControl(ref y, width, "工匠", 0, ModConfig.AutoRestockWorkersEnabled, ModConfig.AutoRestockWorkersTarget);
                 RestockControl(ref y, width, "弓箭手", 1, ModConfig.AutoRestockArchersEnabled, ModConfig.AutoRestockArchersTarget);
                 RestockControl(ref y, width, "火枪手 · 火枪", 8, ModConfig.AutoRestockMusketeersEnabled, ModConfig.AutoRestockMusketeersTarget);
@@ -723,6 +784,7 @@ public class ModPanel : MonoBehaviour
                     ModConfig.AutoRestockBerserkersLeftTarget, ModConfig.AutoRestockBerserkersRightTarget);
                 RestockControl(ref y, width, "无业村民 · 面包", 4, ModConfig.AutoRestockPeasantsEnabled, ModConfig.AutoRestockPeasantsTarget);
                 RestockControl(ref y, width, "农民 · 镰刀", 5, ModConfig.AutoRestockFarmersEnabled, ModConfig.AutoRestockFarmersTarget);
+                Section(ref y, width, "装备与弹药");
                 RestockControl(ref y, width, "埃及卷轴 · 书铺", 9, ModConfig.AutoRestockPapyrusScrollsEnabled, ModConfig.AutoRestockPapyrusScrollsTarget,
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge, minTarget: 1, maxTarget: 10, unitOverride: " 本");
                 RestockControl(ref y, width, "铁匠铺 · 大铁剑", 10, ModConfig.AutoRestockForgeSwordsEnabled, ModConfig.AutoRestockForgeSwordsTarget,
@@ -731,16 +793,19 @@ public class ModPanel : MonoBehaviour
                     ModConfig.AutoRestockCatapultBarrelsLeftTarget, ModConfig.AutoRestockCatapultBarrelsRightTarget);
                 SidedRestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
                     ModConfig.AutoRestockFireTowerAmmoLeftTarget, ModConfig.AutoRestockFireTowerAmmoRightTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
+                Section(ref y, width, "隐士塔");
                 TowerRestockToggle(ref y, width, "狂战士隐士塔自动补货", PatchEconomy_AutoRestock.RoleBerserkerTower,
                     ModConfig.AutoRestockBerserkerTowersEnabled);
                 TowerRestockToggle(ref y, width, "骑士隐士塔自动补货", PatchEconomy_AutoRestock.RoleKnightTower,
                     ModConfig.AutoRestockKnightTowersEnabled);
                 break;
             case CategoryConvenience:
+                Section(ref y, width, "日常便利");
                 Toggle(ref y, width, "坐骑无限体力", ModConfig.InfiniteSteedStamina,
                     "所有世界 · 本机控制的坐骑奔跑与滑翔不耗体力；关闭恢复自然消耗，技能冷却不变。");
                 Toggle(ref y, width, "长按连续购买", ModConfig.HoldPurchaseEnabled,
                     "所有世界 · 长按后加速；工具店（含标枪店）、火枪店、火药桶、火塔弹药与造船零件可续买，其余≥7金币仅加速当前一笔，松开即停。");
+                Section(ref y, width, "森林与保护");
                 DenseThicketControl(ref y, width);
                 Toggle(ref y, width, "森林快速消退", ModConfig.FastForestRecedeEnabled,
                     "所有世界 · 砍树后的森林消退等待缩至三分之一；关闭后的新消退使用原版速度。");
@@ -750,6 +815,7 @@ public class ModPanel : MonoBehaviour
                     "所有世界·单机：猎人、农夫持币达到容量的75%（向上取整）时，金币变动会触发收税。最多3位税收官上门逐枚收取并顺路连收；白天可去墙外安全区，不收长矛兵/渔夫与骑士护盾币。");
                 break;
             case CategoryArchers:
+                Section(ref y, width, "弓箭强化");
                 bool archerReadOnly = IsOnlineClientReadOnly();
                 int volleyCount = (int)ArcherControl(ref y, width, "中世纪随从散射", ModConfig.ArcherScatterEnabled,
 #if IL2CPP
@@ -772,10 +838,11 @@ public class ModPanel : MonoBehaviour
             case CategoryKnights:
                 KnightStylePanel.DrawSection(ref y, width, _card, _label, _muted, _value, _button, _activeTab);
                 // 临时诊断（issue-79 第一切片）：只 Arm 一次 8 秒只读记录，不修改配置、不改玩法。
-                float captureY = DrawCard(ref y, width, "记录附近死地随从（临时）",
+                DrawCard(ref y, width, "记录附近死地随从（临时）",
                     DeadlandsFollowerCapture.StatusText, DeadlandsFollowerCapture.HelpText);
-                if (GUI.Button(new Rect(22, captureY, 220, 31), "开始记录（8秒）", _button))
+                if (GUI.Button(new Rect(8, y, 220, 31), "开始记录（8秒）", _button))
                     DeadlandsFollowerCapture.ArmFromPanel();
+                y += 36;
                 break;
 #if !ANDROID
             case CategoryRoleScales:
@@ -783,6 +850,7 @@ public class ModPanel : MonoBehaviour
                 break;
 #endif
             case CategoryModRoles:
+                Section(ref y, width, "角色招募");
                 Toggle(ref y, width, "外国雇佣兵", ModConfig.ForeignMercenariesEnabled, "招募五种独立作战佣兵，每种最多两名随船。");
                 CrossbowRatioSlider(ref y, width);
                 Toggle(ref y, width, "火铳铺", ModConfig.MusketeerEnabled,
@@ -802,6 +870,7 @@ public class ModPanel : MonoBehaviour
                 float courierStatusHeight = ModPanelLayout.MeasureTextHeight(_muted, courierStatus, courierStatusWidth, 44f);
                 GUI.Label(new Rect(24, y, courierStatusWidth, courierStatusHeight), courierStatus, _muted);
                 y += courierStatusHeight + 6f;
+                Section(ref y, width, "哥布林参数");
                 IntegerSlider(ref y, width, "哥布林招募价", ModConfig.CoinCourierRecruitPrice, 1, 20, "币",
                     "付款开始即冻结当次价格；改配置不影响进行中的交易。");
                 IntegerSlider(ref y, width, "哥布林钱袋容量", ModConfig.CoinCourierPurseCapacity, 1, 40, "币",
@@ -818,36 +887,15 @@ public class ModPanel : MonoBehaviour
         float value, float min, float max, float step, string display, string help)
     {
         bool onlineReadOnly = IsOnlineClientReadOnly();
+        string badge = ModPanelPermissionPolicy.ResolveBlockedBadge(false, null, onlineReadOnly, false, display);
+        Rect row = BeginRow(ref y, width, 44, help);
         using var disabled = new BlockedControlScope(onlineReadOnly);
-        float controlY = DrawCard(ref y, width, title, onlineReadOnly ? ModPanelPermissionPolicy.HostReadOnlyBadge : display, help);
-        if (GUI.Button(new Rect(22, controlY, 104, 31), enabled.Value ? "已开启" : "已关闭",
-                enabled.Value ? _activeTab : _button) && !onlineReadOnly) enabled.Value = !enabled.Value;
-#if IL2CPP
-        if (GUI.Button(new Rect(138, controlY, 34, 31), "−", _button) && !onlineReadOnly) value = Il2CppFastRead.MaxF(min, value - step);
-        if (GUI.Button(new Rect(width - 52, controlY, 34, 31), "+", _button) && !onlineReadOnly) value = Il2CppFastRead.MinF(max, value + step);
-        EventType type = Il2CppFastRead.EventTypeOf(Event.current);
-#else
-        if (GUI.Button(new Rect(138, controlY, 34, 31), "−", _button) && !onlineReadOnly) value = Mathf.Max(min, value - step);
-        if (GUI.Button(new Rect(width - 52, controlY, 34, 31), "+", _button) && !onlineReadOnly) value = Mathf.Min(max, value + step);
-        EventType type = Event.current.type;
-#endif
-        bool input = type == EventType.MouseDown || type == EventType.MouseDrag || type == EventType.KeyDown;
-#if IL2CPP
-        bool changed = Il2CppFastRead.GuiChanged;
-        Il2CppFastRead.GuiChanged = false;
-#else
-        bool changed = GUI.changed;
-        GUI.changed = false;
-#endif
-        float raw = GUI.HorizontalSlider(new Rect(188, controlY + 8, width - 258, 28), value, min, max);
-#if IL2CPP
-        if (!onlineReadOnly && input && Il2CppFastRead.GuiChanged) value = Il2CppFastRead.ClampF((int)MathF.Round(raw / step) * step, min, max);
-        Il2CppFastRead.GuiChanged |= changed;
-#else
-        if (!onlineReadOnly && input && GUI.changed) value = Mathf.Clamp(Mathf.RoundToInt(raw / step) * step, min, max);
-        GUI.changed |= changed;
-#endif
-        return value;
+        CompositeTitle(row, title, enabled.Value, onlineReadOnly, badge);
+        if (ToggleHit(new Rect(row.x + 4, row.y, ModPanelLayout.CompositeToggleWidth(row.width), row.height), onlineReadOnly))
+            enabled.Value = !enabled.Value;
+        float raw = StepSlider(row, value, min, max, step, onlineReadOnly, out bool interacted, out bool dragged);
+        if (!interacted || onlineReadOnly) return value;
+        return dragged ? Math.Clamp(MathF.Round(raw / step) * step, min, max) : raw;
     }
 
     private static void DenseThicketControl(ref float y, float width)
@@ -855,30 +903,11 @@ public class ModPanel : MonoBehaviour
         bool onlineReadOnly = IsOnlineClientReadOnly();
         bool cleaning = PatchWorld_OptionalVegetation.IsCleaning;
         bool enabled = ModConfig.DenseThicketsEnabled.Value;
-        string status = cleaning ? "额外灌木枯萎中" : (enabled ? "已开启" : "已关闭");
-        float controlY = DrawCard(ref y, width, "灌木双倍密度", onlineReadOnly ? ModPanelPermissionPolicy.HostReadOnlyBadge : status,
-            "所有世界 · 关闭只清理额外生长的灌木，全部枯萎后才能再次开启。");
-#if IL2CPP
-        bool wasEnabled = Il2CppFastRead.GuiEnabled;
-#else
-        bool wasEnabled = GUI.enabled;
-#endif
-        try
-        {
-#if IL2CPP
-            Il2CppFastRead.GuiEnabled = wasEnabled && !cleaning && !onlineReadOnly;
-#else
-            GUI.enabled = wasEnabled && !cleaning && !onlineReadOnly;
-#endif
-            if (GUI.Button(new Rect(22, controlY, 145, 31), cleaning ? "等待枯萎完成" : (enabled ? "关闭" : "开启"),
-                    enabled ? _activeTab : _button) && !cleaning && !onlineReadOnly)
-                PatchWorld_OptionalVegetation.TrySetDenseThickets(!enabled);
-        }
-#if IL2CPP
-        finally { Il2CppFastRead.GuiEnabled = wasEnabled; }
-#else
-        finally { GUI.enabled = wasEnabled; }
-#endif
+        bool blocked = ModPanelPermissionPolicy.IsControlBlocked(cleaning, onlineReadOnly, false);
+        string badge = ModPanelPermissionPolicy.ResolveBlockedBadge(cleaning, "额外灌木枯萎中", onlineReadOnly, false);
+        if (DrawToggleRow(ref y, width, "灌木双倍密度", enabled, blocked, badge,
+            "所有世界 · 关闭只清理额外生长的灌木，全部枯萎后才能再次开启。"))
+            PatchWorld_OptionalVegetation.TrySetDenseThickets(!enabled);
     }
 
     private static void TowerRestockToggle(ref float y, float width, string title, int role, ConfigEntry<bool> config)
@@ -893,165 +922,153 @@ public class ModPanel : MonoBehaviour
     {
         bool onlineReadOnly = IsOnlineClientReadOnly();
         bool effectiveBlocked = ModPanelPermissionPolicy.IsControlBlocked(blocked, onlineReadOnly, localOnly: false);
+        string summary = "双倍金库付款 · " + PatchEconomy_AutoRestock.GetSummary(role);
         string effectiveBadge = ModPanelPermissionPolicy.ResolveBlockedBadge(blocked, blockedBadge, onlineReadOnly, localOnly: false);
+        string unit = unitOverride ?? (role == 6 || role == 7 ? " 份" : " 人");
+        Rect row = BeginRow(ref y, width, 58, summary);
+        var controls = new Rect(row.x, row.y, row.width, 38);
         using var disabled = new BlockedControlScope(effectiveBlocked);
-        float controlY = DrawCard(ref y, width, title + "自动补货", effectiveBadge ?? ("目标 " + target.Value + (unitOverride ?? (role == 6 || role == 7 ? " 份" : " 人"))),
-            "双倍金库付款 · " + PatchEconomy_AutoRestock.GetSummary(role));
-        if (GUI.Button(new Rect(22, controlY, 104, 31), enabled.Value ? "已开启" : "已关闭",
-                enabled.Value ? _activeTab : _button) && !effectiveBlocked) enabled.Value = !enabled.Value;
-        if (GUI.Button(new Rect(138, controlY, 34, 31), "−", _button) && !effectiveBlocked) target.Value = Math.Max(minTarget, target.Value - 1);
-        if (GUI.Button(new Rect(width - 52, controlY, 34, 31), "+", _button) && !effectiveBlocked) target.Value = Math.Min(maxTarget, target.Value + 1);
-#if IL2CPP
-        EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
-#else
-        EventType eventType = Event.current.type;
-#endif
-        bool input = eventType == EventType.MouseDown || eventType == EventType.MouseDrag || eventType == EventType.KeyDown;
-#if IL2CPP
-        bool previousChanged = Il2CppFastRead.GuiChanged;
-        Il2CppFastRead.GuiChanged = false;
-#else
-        bool previousChanged = GUI.changed;
-        GUI.changed = false;
-#endif
-        float raw = GUI.HorizontalSlider(new Rect(188, controlY + 8, width - 258, 28), target.Value, minTarget, maxTarget);
-#if IL2CPP
-        bool interacted = input && Il2CppFastRead.GuiChanged;
-        Il2CppFastRead.GuiChanged |= previousChanged;
-#else
-        bool interacted = input && GUI.changed;
-        GUI.changed |= previousChanged;
-#endif
+        CompositeTitle(controls, title + "自动补货", enabled.Value, effectiveBlocked, effectiveBadge ?? target.Value + unit);
+        if (ToggleHit(new Rect(row.x + 4, row.y, ModPanelLayout.CompositeToggleWidth(row.width), 38), effectiveBlocked)) enabled.Value = !enabled.Value;
+        float raw = StepSlider(controls, target.Value, minTarget, maxTarget, 1, effectiveBlocked, out bool interacted, out _);
         if (interacted && !effectiveBlocked)
         {
-#if IL2CPP
-            int value = Math.Clamp((int)MathF.Round(raw), minTarget, maxTarget);
-#else
-            int value = Mathf.Clamp(Mathf.RoundToInt(raw), minTarget, maxTarget);
-#endif
-            if (value != target.Value) target.Value = value;
+            int next = Math.Clamp((int)MathF.Round(raw), minTarget, maxTarget);
+            if (next != target.Value) target.Value = next;
         }
+        GUI.Label(new Rect(10, row.y + 37, width - 20, 20), summary, _styles.SmallMuted);
     }
-
-    private static GUIStyle _wrappedSidedBadge;
 
     private static void SidedRestockControl(ref float y, float width, string title, int role,
         ConfigEntry<bool> enabled, ConfigEntry<int> leftTarget, ConfigEntry<int> rightTarget, bool blocked = false)
     {
         bool onlineReadOnly = IsOnlineClientReadOnly();
         bool effectiveBlocked = ModPanelPermissionPolicy.IsControlBlocked(blocked, onlineReadOnly, localOnly: false);
-        using var disabled = new BlockedControlScope(effectiveBlocked);
-        const float pad = 16f, gap = 12f;
-        float inner = width - 2f * pad;
-
-        title += "自动补货";
         string badge = ModPanelPermissionPolicy.ResolveBlockedBadge(blocked, GreeceOnlyBadge, onlineReadOnly,
             localOnly: false, defaultBadge: "双倍金库付款");
-        Vector2 badgeSize = ModPanelLayout.MeasureTextSize(_styles.Value, badge);
-        float badgeWidth = ModPanelLayout.BadgeWidth(width, badgeSize.x);
-        float titleNaturalWidth = ModPanelLayout.MeasureTextSize(_styles.NarrowLabel, title).x;
-        bool inlineBadge = titleNaturalWidth + badgeWidth + gap <= inner && badgeSize.x <= badgeWidth;
-        if (!inlineBadge) badgeWidth = Math.Min(inner, Math.Max(badgeWidth, badgeSize.x + gap));
-        float titleWidth = inlineBadge ? inner - badgeWidth - gap : inner;
-        float titleHeight = ModPanelLayout.MeasureTextHeight(_styles.NarrowLabel, title, titleWidth, 34f);
-        GUIStyle badgeStyle = _styles.Value;
-        if (badgeSize.x > badgeWidth)
-            badgeStyle = _wrappedSidedBadge ??= new GUIStyle(badgeStyle) { wordWrap = true };
-        float badgeHeight = ModPanelLayout.MeasureTextHeight(badgeStyle, badge, badgeWidth, 32f);
-        float badgeY = y + 10f + (inlineBadge ? 0f : titleHeight + 4f);
-        float headerBottom = Math.Max(y + 10f + titleHeight, badgeY + badgeHeight);
-
-        string toggle = enabled.Value ? "已开启" : "已关闭";
-        GUIStyle toggleStyle = enabled.Value ? _activeTab : _button;
-        float toggleWidth = Math.Min(inner, Math.Max(104f, ModPanelLayout.MeasureTextSize(toggleStyle, toggle).x + gap));
-        float toggleHeight = ModPanelLayout.MeasureTextHeight(toggleStyle, toggle, toggleWidth, 31f);
-        float toggleY = headerBottom + 7f;
-        float wingY = toggleY + toggleHeight + 8f;
-
-        float buttonWidth = Math.Max(34f, Math.Max(ModPanelLayout.MeasureTextSize(_button, "−").x,
-            ModPanelLayout.MeasureTextSize(_button, "+").x) + 8f);
-        float buttonHeight = Math.Max(ModPanelLayout.MeasureTextHeight(_button, "−", buttonWidth, 31f),
-            ModPanelLayout.MeasureTextHeight(_button, "+", buttonWidth, 31f));
-        bool columns = inner >= 2f * (2f * buttonWidth + 120f) + gap;
-        float wingWidth = columns ? (inner - gap) / 2f : inner;
-        string unit = role == 6 || role == 7 ? " 份" : " 人";
-        var left = new RestockWing("左翼目标 " + leftTarget.Value + unit,
-            PatchEconomy_AutoRestock.GetSummary(role, 0), wingWidth, buttonHeight);
-        var right = new RestockWing("右翼目标 " + rightTarget.Value + unit,
-            PatchEconomy_AutoRestock.GetSummary(role, 1), wingWidth, buttonHeight);
-        float rightY = columns ? wingY : wingY + left.Height + gap;
-        float height = Math.Max(wingY + left.Height, rightY + right.Height) - y + 10f;
-
-        GUI.Box(new Rect(0f, y, width, height), GUIContent.none, _card);
-        GUI.Label(new Rect(pad, y + 10f, titleWidth, titleHeight), title, _styles.NarrowLabel);
-        GUI.Box(new Rect(inlineBadge ? width - pad - badgeWidth : pad, badgeY, badgeWidth, badgeHeight),
-            badge, badgeStyle);
-        if (GUI.Button(new Rect(pad, toggleY, toggleWidth, toggleHeight), toggle, toggleStyle) && !effectiveBlocked)
+        string leftSummary = PatchEconomy_AutoRestock.GetSummary(role, 0);
+        string rightSummary = PatchEconomy_AutoRestock.GetSummary(role, 1);
+        if (DrawToggleRow(ref y, width, title + "自动补货", enabled.Value, effectiveBlocked, badge,
+            badge + " · " + leftSummary + " / " + rightSummary))
             enabled.Value = !enabled.Value;
-        DrawRestockWing(pad, wingY, wingWidth, left, leftTarget, buttonWidth, buttonHeight, effectiveBlocked);
-        DrawRestockWing(columns ? pad + wingWidth + gap : pad, rightY,
-            wingWidth, right, rightTarget, buttonWidth, buttonHeight, effectiveBlocked);
-        y += height + ModPanelLayout.CardGap;
+        using var disabled = new BlockedControlScope(effectiveBlocked);
+        string unit = role == 6 || role == 7 ? " 份" : " 人";
+        DrawRestockWing(ref y, width, "左翼目标", leftSummary, unit, leftTarget, effectiveBlocked);
+        DrawRestockWing(ref y, width, "右翼目标", rightSummary, unit, rightTarget, effectiveBlocked);
     }
 
-    private readonly struct RestockWing
+    private static void DrawRestockWing(ref float y, float width, string title, string summary, string unit,
+        ConfigEntry<int> target, bool blocked)
     {
-        internal readonly string Title, Summary;
-        internal readonly float TitleHeight, SummaryTop, SummaryHeight;
-        internal float Height => SummaryTop + SummaryHeight;
-
-        internal RestockWing(string title, string summary, float width, float buttonHeight)
+        Rect row = BeginRow(ref y, width, 44, summary);
+        GUI.Label(new Rect(22, row.y, width * .46f - 22, 22), title, blocked ? _muted : _label);
+        GUI.Label(new Rect(22, row.y + 22, width * .46f - 22, 20), summary, _styles.SmallMuted);
+        DrawBadge(row, target.Value + unit, blocked);
+        float raw = StepSlider(row, target.Value, 0, 200, 1, blocked, out bool interacted, out _);
+        if (interacted && !blocked)
         {
-            Title = title;
-            Summary = summary;
-            TitleHeight = ModPanelLayout.MeasureTextHeight(_styles.NarrowLabel, title, width, 26f);
-            SummaryTop = TitleHeight + Math.Max(buttonHeight + 8f, 40f);
-            SummaryHeight = ModPanelLayout.MeasureTextHeight(_muted, summary, width, 28f);
-        }
-    }
-
-    private static void DrawRestockWing(float x, float y, float width, RestockWing wing,
-        ConfigEntry<int> target, float buttonWidth, float buttonHeight, bool blocked)
-    {
-        const float gap = 8f;
-        GUI.Label(new Rect(x, y, width, wing.TitleHeight), wing.Title, _styles.NarrowLabel);
-        float rowY = y + wing.TitleHeight + 2f;
-        buttonWidth = Math.Min(buttonWidth, (width - 2f * gap) / 3f);
-        if (GUI.Button(new Rect(x, rowY, buttonWidth, buttonHeight), "−", _button) && !blocked)
-            target.Value = Math.Max(0, target.Value - 1);
-        if (GUI.Button(new Rect(x + width - buttonWidth, rowY, buttonWidth, buttonHeight), "+", _button) && !blocked)
-            target.Value = Math.Min(200, target.Value + 1);
-
-#if IL2CPP
-        EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
-        bool previous = Il2CppFastRead.GuiChanged;
-        Il2CppFastRead.GuiChanged = false;
-#else
-        EventType eventType = Event.current.type;
-        bool previous = GUI.changed;
-        GUI.changed = false;
-#endif
-        float sliderWidth = width - 2f * (buttonWidth + gap);
-        float value = GUI.HorizontalSlider(new Rect(x + buttonWidth + gap, rowY + 8f, sliderWidth, 28f),
-            target.Value, 0f, 200f);
-#if IL2CPP
-        bool changed = Il2CppFastRead.GuiChanged;
-        Il2CppFastRead.GuiChanged |= previous;
-#else
-        bool changed = GUI.changed;
-        GUI.changed |= previous;
-#endif
-        if (changed && !blocked && (eventType == EventType.MouseDown || eventType == EventType.MouseDrag
-            || eventType == EventType.KeyDown))
-        {
-            int next = Math.Clamp((int)MathF.Round(value), 0, 200);
+            int next = Math.Clamp((int)MathF.Round(raw), 0, 200);
             if (next != target.Value) target.Value = next;
         }
-        GUI.Label(new Rect(x, y + wing.SummaryTop, width, wing.SummaryHeight), wing.Summary, _muted);
+    }
+
+    private static void Section(ref float y, float width, string title)
+    {
+        Pixels.DrawSectionHeader(new Rect(6, y, width - 12, 28), title);
+        y += 30;
+    }
+
+    private static Rect BeginRow(ref float y, float width, float height, string help)
+    {
+        Rect row = new Rect(0, y, width, height);
+        bool hovered = _mouseInViewport && row.Contains(Event.current.mousePosition);
+        // Keep the passive paint controls in the same order across IMGUI events.
+        Pixels.Solid(row, hovered ? _styles.Assets.RowHover : _styles.Assets.Panel);
+        Pixels.Solid(new Rect(0, y, 4, height), hovered ? _styles.Assets.Orange : _styles.Assets.Panel);
+        Pixels.Solid(new Rect(8, row.yMax - 1, width - 16, 1), _styles.Assets.PanelSh);
+        if (hovered)
+        {
+            _rowHelp = help;
+#if IL2CPP
+            if (Il2CppFastRead.EventTypeOf(Event.current) == EventType.MouseDown) _selectedHelp = help;
+#else
+            if (Event.current.type == EventType.MouseDown) _selectedHelp = help;
+#endif
+        }
+        y += height;
+        return row;
+    }
+
+    private static void DrawBadge(Rect row, string value, bool blocked)
+    {
+        float width = Math.Min(150, row.width * .23f);
+        Rect badge = new Rect(row.xMax - width - 8, row.center.y - 15, width, 30);
+        Pixels.Solid(badge, blocked ? _styles.Assets.Disabled : _styles.Assets.Slot);
+        GUI.Label(badge, value, blocked ? _styles.LockedBadge : _value);
+    }
+
+    private static bool ToggleHit(Rect rect, bool blocked)
+        => GUI.Button(rect, GUIContent.none, _styles.HitButton) && !blocked;
+
+    private static bool DrawToggleRow(ref float y, float width, string title, bool enabled, bool blocked,
+        string badge, string help, string inlineStatus = null)
+    {
+        bool hasStatus = !string.IsNullOrEmpty(inlineStatus);
+        Rect row = BeginRow(ref y, width, hasStatus ? 54 : 42, hasStatus ? help + " · " + inlineStatus : help);
+        float badgeWidth = string.IsNullOrEmpty(badge) ? 0 : Math.Min(200, width * .32f);
+        float textWidth = width - 60 - badgeWidth;
+        GUI.Label(new Rect(8, row.y + (hasStatus ? 3 : 0), textWidth, hasStatus ? 28 : 42), title, blocked ? _muted : _label);
+        if (hasStatus)
+            GUI.Label(new Rect(12, row.y + 30, textWidth - 4, 21), inlineStatus, _styles.SmallMuted);
+        if (badgeWidth > 0)
+        {
+            Rect status = new Rect(width - badgeWidth - 44, row.center.y - 15, badgeWidth, 30);
+            Pixels.Solid(status, blocked ? _styles.Assets.Disabled : _styles.Assets.Slot);
+            GUI.Label(status, badge, _styles.LockedBadge);
+        }
+        Pixels.DrawToggleSquare(new Rect(width - 34, row.center.y - 12, 24, 24), enabled, blocked);
+        using var disabled = new BlockedControlScope(blocked);
+        return ToggleHit(row, blocked);
+    }
+
+    private static void CompositeTitle(Rect row, string title, bool enabled, bool blocked, string badge)
+    {
+        Pixels.DrawToggleSquare(new Rect(10, row.center.y - 12, 24, 24), enabled, blocked);
+        GUI.Label(new Rect(38, row.y, Math.Max(0f, ModPanelLayout.CompositeSplitX(row.width) - 42f), row.height), title, blocked ? _muted : _label);
+        DrawBadge(row, badge, blocked);
+    }
+
+    private static float StepSlider(Rect row, float value, float min, float max, float step, bool blocked, out bool interacted, out bool dragged)
+    {
+        float x = ModPanelLayout.CompositeSplitX(row.width), right = row.xMax - Math.Min(150, row.width * .23f) - 16;
+        Rect minus = new Rect(x, row.center.y - 14, 30, 28);
+        Rect plus = new Rect(right - 30, minus.y, 30, 28);
+        bool dec = GUI.Button(minus, "−", _button) && !blocked;
+        bool inc = GUI.Button(plus, "+", _button) && !blocked;
+        if (dec) value = Math.Max(min, value - step);
+        if (inc) value = Math.Min(max, value + step);
+        float raw = ReadFlagSlider(new Rect(minus.xMax + 5, row.center.y - 12, Math.Max(1, plus.x - minus.xMax - 10), 24),
+            value, min, max, out dragged);
+        interacted = dec || inc || dragged;
+        return dragged ? raw : value;
     }
 
     private static float DrawCard(ref float y, float width, string title, string value, string help, string inlineStatus = null)
-        => ModPanelLayout.DrawWideCard(ref y, width, title, value, help, _styles, inlineStatus);
+    {
+        Rect row = BeginRow(ref y, width, 44, help);
+        float valueWidth = Math.Min(width * .53f, Math.Max(150, ModPanelLayout.MeasureTextSize(_value, value).x + 8));
+        GUI.Label(new Rect(8, row.y, width - valueWidth - 20, row.height), title, _label);
+        GUI.Label(new Rect(width - valueWidth - 8, row.y + 5, valueWidth, row.height - 10), value, _styles.Value);
+        return row.y;
+    }
+
+    private static float DrawSliderRow(ref float y, float width, string title, string value, string help, bool blocked)
+    {
+        Rect row = BeginRow(ref y, width, 44, help);
+        GUI.Label(new Rect(8, row.y, width * .46f - 8, row.height), title, blocked ? _muted : _label);
+        DrawBadge(row, value, blocked);
+        return row.center.y;
+    }
 
     private const string GreeceOnlyBadge = "仅希腊可用";
     private const string EgyptOnlyBadge = "仅埃及可用";
@@ -1093,10 +1110,11 @@ public class ModPanel : MonoBehaviour
         bool effectiveBlocked = ModPanelPermissionPolicy.IsControlBlocked(blocked, onlineReadOnly, localOnly: false);
         string effectiveBadge = ModPanelPermissionPolicy.ResolveBlockedBadge(blocked, GreeceOnlyBadge, onlineReadOnly, localOnly: false);
         using var disabled = new BlockedControlScope(effectiveBlocked);
-        float controlY = DrawCard(ref y, width, "补齐赫尔墨斯灵魂",
-            effectiveBadge ?? PatchWorld_HermesShadeFallback.GetPurseRefillLabel(),
+        Rect row = BeginRow(ref y, width, 44,
             "仅希腊单机/主机 · 交付前一键将钱袋内灵魂补齐至所需数量（最多7颗），防丢失卡关。");
-        if (GUI.Button(new Rect(22, controlY, 156, 31), "点击补齐灵魂", _button) && !effectiveBlocked)
+        GUI.Label(new Rect(8, row.y, width * .46f, row.height), "补齐赫尔墨斯灵魂", effectiveBlocked ? _muted : _label);
+        DrawBadge(row, effectiveBadge ?? PatchWorld_HermesShadeFallback.GetPurseRefillLabel(), effectiveBlocked);
+        if (GUI.Button(new Rect(width * .46f, row.center.y - 15, 150, 30), "点击补齐灵魂", _button) && !effectiveBlocked)
             PatchWorld_HermesShadeFallback.RefillPurseShades();
     }
 
@@ -1107,10 +1125,7 @@ public class ModPanel : MonoBehaviour
         bool onlineReadOnly = IsOnlineClientReadOnly();
         bool effectiveBlocked = ModPanelPermissionPolicy.IsControlBlocked(blocked, onlineReadOnly, localOnly);
         string effectiveBadge = ModPanelPermissionPolicy.ResolveBlockedBadge(blocked, blockedBadge, onlineReadOnly, localOnly, badge);
-        using var disabled = new BlockedControlScope(effectiveBlocked);
-        float controlY = DrawCard(ref y, width, title, effectiveBadge ?? (config.Value ? "已开启" : "已关闭"), help, inlineStatus);
-        if (GUI.Button(new Rect(22, controlY, 156, 31), config.Value ? "点击关闭" : "点击开启",
-                config.Value ? _activeTab : _button) && !effectiveBlocked)
+        if (DrawToggleRow(ref y, width, title, config.Value, effectiveBlocked, effectiveBadge, help, inlineStatus))
             config.Value = !config.Value;
     }
 
@@ -1122,7 +1137,7 @@ public class ModPanel : MonoBehaviour
         bool effectiveBlocked = ModPanelPermissionPolicy.IsControlBlocked(blocked, onlineReadOnly, localOnly);
         string effectiveBadge = ModPanelPermissionPolicy.ResolveBlockedBadge(blocked, blockedBadge, onlineReadOnly, localOnly);
         using var disabled = new BlockedControlScope(effectiveBlocked);
-        float controlY = DrawCard(ref y, width, title, effectiveBadge ?? (config.Value + " " + unit), help);
+        float controlY = DrawSliderRow(ref y, width, title, effectiveBadge ?? (config.Value + " " + unit), help, effectiveBlocked);
         float raw = Slider(controlY, width, config.Value, min, max, min + unit, max + unit, out bool interacted);
 #if IL2CPP
         if (!effectiveBlocked && interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
@@ -1145,9 +1160,9 @@ public class ModPanel : MonoBehaviour
         using var disabled = new BlockedControlScope(onlineReadOnly);
         ConfigEntry<float> config = ModConfig.CrossbowRecruitmentRatio;
         float current = CrossbowRatioPolicy.Normalize(config.Value);
-        float controlY = DrawCard(ref y, width, "普通弩手招募比例",
+        float controlY = DrawSliderRow(ref y, width, "普通弩手招募比例",
             onlineReadOnly ? ModPanelPermissionPolicy.HostReadOnlyBadge : CrossbowRatioPolicy.Percent(current) + "%",
-            "新捡弓立即生效；已有单位下次读档重算。弩手不参与骑士/举旗补员，已有队员不改；联机双方请使用相同比例。");
+            "新捡弓立即生效；已有单位下次读档重算。弩手不参与骑士/举旗补员，已有队员不改；联机双方请使用相同比例。", onlineReadOnly);
         float raw = Slider(controlY, width, current, .25f, 1f, "25%", "100%", out bool interacted);
         if (!onlineReadOnly && interacted)
         {
@@ -1165,7 +1180,7 @@ public class ModPanel : MonoBehaviour
         string effectiveBadge = ModPanelPermissionPolicy.ResolveBlockedBadge(blocked, blockedBadge, onlineReadOnly, localOnly);
         using var disabled = new BlockedControlScope(effectiveBlocked);
         string value = percent ? PercentText(config.Value) : config.Value.ToString("0.##") + " 倍";
-        float controlY = DrawCard(ref y, width, title, effectiveBadge ?? value, help);
+        float controlY = DrawSliderRow(ref y, width, title, effectiveBadge ?? value, help, effectiveBlocked);
         float raw = Slider(controlY, width, config.Value, min, max,
             percent ? PercentText(min) : min + "倍", percent ? PercentText(max) : max + "倍", out bool interacted);
         // In particular, the existing 0.375 CD remains untouched on open/Layout/Repaint.
@@ -1193,8 +1208,8 @@ public class ModPanel : MonoBehaviour
     {
         bool onlineReadOnly = IsOnlineClientReadOnly();
         using var disabled = new BlockedControlScope(onlineReadOnly);
-        float controlY = DrawCard(ref y, width, title,
-            onlineReadOnly ? ModPanelPermissionPolicy.HostReadOnlyBadge : config.Value.ToString("0.#") + " 秒", help);
+        float controlY = DrawSliderRow(ref y, width, title,
+            onlineReadOnly ? ModPanelPermissionPolicy.HostReadOnlyBadge : config.Value.ToString("0.#") + " 秒", help, onlineReadOnly);
         float raw = Slider(controlY, width, config.Value, min, max,
             min.ToString("0.#") + "秒", max.ToString("0.#") + "秒", out bool interacted);
 #if IL2CPP
@@ -1222,9 +1237,9 @@ public class ModPanel : MonoBehaviour
         using var disabled = new BlockedControlScope(onlineReadOnly);
         ConfigEntry<float> config = ModConfig.SpeedMultiplier;
         float current = PlayerSpeedPolicy.Sanitize(config.Value);
-        float controlY = DrawCard(ref y, width, "君主移动速度",
+        float controlY = DrawSliderRow(ref y, width, "君主移动速度",
             onlineReadOnly ? ModPanelPermissionPolicy.HostReadOnlyBadge : PlayerSpeedPolicy.FormatDisplay(current),
-            "移动时生效（0.5 倍步进）。");
+            "移动时生效（0.5 倍步进）。", onlineReadOnly);
         float raw = Slider(controlY, width, current,
             PlayerSpeedPolicy.MinMultiplier, PlayerSpeedPolicy.MaxMultiplier,
             "1.0倍", "5.0倍", out bool interacted);
@@ -1238,10 +1253,14 @@ public class ModPanel : MonoBehaviour
     private static float Slider(float controlY, float width, float value, float min, float max,
         string minText, string maxText, out bool interacted)
     {
-        float minWidth = Math.Max(76f, MathF.Ceiling(ModPanelLayout.MeasureTextSize(_muted, minText).x + 4f));
-        float maxWidth = Math.Max(76f, MathF.Ceiling(ModPanelLayout.MeasureTextSize(_muted, maxText).x + 4f));
-        GUI.Label(new Rect(18, controlY - 1, minWidth, 30), minText, _muted);
-        GUI.Label(new Rect(width - 9 - maxWidth, controlY - 1, maxWidth, 30), maxText, _muted);
+        if (_mouseInViewport && new Rect(0, controlY - 22, width, 44).Contains(Event.current.mousePosition))
+            _rowHelp += "  ·  范围 " + minText + " – " + maxText;
+        float left = width * .46f, right = width - Math.Min(150, width * .23f) - 16;
+        return ReadFlagSlider(new Rect(left, controlY - 12, Math.Max(1, right - left), 24), value, min, max, out interacted);
+    }
+
+    private static float ReadFlagSlider(Rect rect, float value, float min, float max, out bool interacted)
+    {
 #if IL2CPP
         EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
 #else
@@ -1256,8 +1275,7 @@ public class ModPanel : MonoBehaviour
         bool previousChanged = GUI.changed;
         GUI.changed = false;
 #endif
-        float sliderX = 20f + minWidth;
-        float result = GUI.HorizontalSlider(new Rect(sliderX, controlY + 8, width - 24f - maxWidth - sliderX, 28), value, min, max);
+        float result = Pixels.DrawFlagSlider(rect, value, min, max);
 #if IL2CPP
         interacted = input && Il2CppFastRead.GuiChanged;
         Il2CppFastRead.GuiChanged |= previousChanged;
