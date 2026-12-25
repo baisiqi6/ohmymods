@@ -292,6 +292,29 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.16.0.0`）与 `AssemblyInformationalVersion`（`11.16.0+<最终合入SHA>`）、Git 标签 `v11.16.0`、三份发布包名、`RELEASE_MANIFEST_v11.16.0*.json`、`release/MOD_V11.16.0版本更新说明.txt` 与 `release/MOD_V11.16.0功能与玩法说明.md` 统一使用 `11.16.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.9` 封包回执、Windows 镜像同步及 Windows 2.5.1 双副本空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.16.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。真·巨大化圣殿与首批 3 兵种跨岛长局、巨臂抛掷怪高密度夜战与双人联机、桑基鱼塘双款农舍各世界观感，连同 Steam 双人联机、Android 局域网直连、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及既定仅单机边界，均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端 11.17.0 批次（2026-12-25）
+
+- 用户已授权基于 `v11.16.0`（`6a06d25e`）至 `origin/release/v9.5.13 @ aac1bdd2` 已合入的全部 3 笔主线合并（PR `#753` / `#754` / `#755`），按三端最新发版矩阵同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）** 与 **Android 2.5.3 纯 Mod（产物 A）** 三端正式版（桌面按世界独立配置档由 `88` 项扩至 **`89`** 项，另保持桌面全局 `KingdomEnhancedMod.cfg` 含 2 项 `[Giantification]` 设置；Android 端设备配置由 `105` 项扩至 **`106`** 项，含 104 项跨平台配置 + 2 项 `#if ANDROID` 专属配置；内置资源保持桌面 **`346`** / Android **`100`**，原地替换重绘 1 张 `GreedHurlerAtlas.png`；Android 2.5.3 Harmony Hook owners 由 `536` 扩至 **`539`** + 5 条 ARM64 NativeDetour；共享联机总线 `CoopRpcTransport` 保持 **`Channel 1..16`**；完全兼容旧存档，无重开档要求）：
+  1. **全生态统一怪物种类 & 跨生态原生对象池补全（Issue `#752` / PR `#755`）**：
+     - 桌面 F5「战斗」页与 Android「世界」页新增「全生态统一怪物种类（`UnifiedBiomeEnemiesEnabled`）」开关（默认开启，纳入按世界独立配置档并经 `CoopConfigSync` 通道 1 同步至联机客机），所有 6 大生态按有效天数（联动怪物时间线推进倍率）与每波怪物数量倍率补充缺失怪种：常规夜袭（`Regular`）与血月（`BloodMoon`）按曲线补齐螃蟹（`Crusher`）、贪婪骑士 + 5× 贪婪弓手（`GreedKnight` + `GreedArcher`）、背偷冠大胖子（`BossWithStealer`）与铁拳大胖子（`GauntletBoss`），复仇波次（`Retaliation`）按曲线补齐螃蟹与贪婪骑士 + 5× 贪婪弓手编队（不补两类大胖子）；原生已有对应怪种时绝不重复叠加；
+     - 埃及爬树虫（`Lurker`）经 `IsExcludedEnemyName` 显式保持埃及专属，不跨生态投放；
+     - 在 `PoolManager.{InitPools,Init,ResetPools,OnLevelLoaded}` 统一按 `syncID` 零预热（`preload=0`）补齐缺失的 8 类原生池（`GreedProjectile` / `CrownStealer` / `DroppableBossGauntlet` / `DroppableBossMask` / `Crusher` / `GreedKnight` / `GreedArcher` / `BossWithCrownstealer` 及 `GreedArcher` 箭矢依赖池），即便开关关闭也保留池注册以保障旧档重入与联机追帧安全；
+  2. **巨臂抛掷怪 5 项实机体验修复与重击强化（Issue `#751` / PR `#754`）**：
+     - 渲染层与材质对齐：动态继承原生 `SpriteRenderer` 所在 `layer`、`sortingLayerID`、`sortingOrder` 与洁净原生 `sharedMaterial`（清除 `_Overlay`/`_Flash` 的共享克隆），根治雪地与夜晚光照发黑及前景遮挡异常，并同步修复 `PatchWorld_GreedGrowBoss` 叠加层与材质；
+     - 体型与图集校准：主图集缩放至 `MainPixelsPerUnit = 21f`（对标原版大胖子/螃蟹高大体型），被抓小贪婪维持 `VictimPixelsPerUnit = 32f` 并改用双 PPU 精确手部抓握偏移；重制 `GreedHurlerAtlas.png` 实现 48 帧水平居中且死亡黑紫烟雾紧贴地面；
+     - 近战交互与伤害升级：遭遇士兵或君主时主动停步挥拳而非穿身而过（`IsMeleeAhead` / `IsMeleeUnitInRange`），出生时强制启用碰撞体与 `CollideWithObstacles` 物理层，死亡瞬间冻结刚体并禁用全部碰撞体消除尸体挡路与惊马；近战拆墙伤害强化至 **`10–12`** 伤（原 `3–4` 伤，含 `MeleeCameraShake = 0.25f` 镜头震动），士兵与君主近战伤害 `4` 伤附击退；
+  3. **宽地图与超长外墙领地背景墙动态延伸修复（Issue `#750` / PR `#753`）**：
+     - 突破原版背景墙 `±350.7`（421 段）硬上限，按当前岛屿真实边界（`DefaultSegmentSpace = 1.67f`、`DefaultSafetyMargin = 10f`、`DefaultMaxSegmentsPerSide = 2000`，覆盖 `1×–5×` 宽地图）动态克隆并延伸左右 `bgWallSegments`，老档重进自动补齐且与天朝宫廷原生背景零冲突；
+     - 修复 `AddWall` 新增最外层城墙后漏刷背景墙及 `SetBGBorderPoint` 跨原点延伸边界误判（`IsSegmentInsideExtent` / `IsEdgeSegment`），消除外扩墙后背景墙断裂。
+  整批包含向后兼容的新增核心玩法开关与跨生态波次/对象池能力，且无旧存档或既有配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.16.0` → **`11.17.0`**。
+- 本批在单一 GitHub Public Release `v11.17.0` 提供三份 **100% 独立纯 Mod 正式包**与全量中文更新/玩法说明（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.17.0_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.17.0_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.17.0_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）。
+  一体化私测 APK `android-253-beta.10`（沿用原版 `versionCode=25978` 与同私钥签名支持覆盖升级）严格仅保留本机 `.local/releases/android-253-beta.10/`，不入仓亦不公开上传。已停更历史基线保留归档：`Android 2.4.5` 封版于 `v11.15.1 / android-245-beta.18`，Mac 2.4.0 IL2CPP 为 `v11.0.0`，Windows 2.4.3 为 `v11.1.0`，Windows 2.4.0 为 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.17.0.0`）与 `AssemblyInformationalVersion`（`11.17.0+<最终合入SHA>`）、Git 标签 `v11.17.0`、三份发布包名、`RELEASE_MANIFEST_v11.17.0*.json`、`release/MOD_V11.17.0版本更新说明.txt` 与 `release/MOD_V11.17.0功能与玩法说明.md` 统一使用 `11.17.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.10` 封包回执、Windows 镜像同步及 Windows 2.5.1 双副本空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.17.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。全生态统一怪物种类跨世界血月/复仇长局、巨臂抛掷怪重击与碰撞修复在高密度夜战及联机下的表现、5× 宽地图超长外墙延伸与老档补齐，连同 Steam 双人联机、Android 局域网直连、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及既定仅单机边界，均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
