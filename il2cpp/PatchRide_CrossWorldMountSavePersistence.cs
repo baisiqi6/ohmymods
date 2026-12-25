@@ -257,6 +257,187 @@ internal static class CrossWorldMountSavePersistenceRuntime
     }
 
 #if KTC_GAME_248 || KTC_GAME_250
+    internal static bool ShouldAllowSteedSpawnTrigger(SteedSpawnTrigger trigger)
+    {
+        try
+        {
+            if (trigger == null || trigger.hasSpawned) return true;
+            SteedSpawn spawn = trigger.steedSpawn;
+            bool modEnabled = ModConfig.Enabled != null && ModConfig.Enabled.Value;
+            if (!modEnabled || spawn == null) return true;
+
+            bool hasWorldAuth = NetworkBigBoss.HasWorldAuth;
+            bool hasClientCaughtUp = NetworkBigBoss.HasClientCaughtUp;
+            InspectSteedSpawnState(spawn, hasWorldAuth, hasClientCaughtUp, out bool spawnHasSpawned, out bool requiresCoinRebuy);
+            bool hasLiveMatching = !spawnHasSpawned && !requiresCoinRebuy && HasAnyLiveSteedMatching(spawn);
+            if (!ShouldSuppressSteedSpawnTrigger(modEnabled, true, hasWorldAuth, hasClientCaughtUp,
+                    spawnHasSpawned, hasLiveMatching, requiresCoinRebuy)) return true;
+
+            if (spawnHasSpawned || hasLiveMatching || requiresCoinRebuy) trigger.hasSpawned = true;
+            if (trigger.gameObject.activeSelf) trigger.gameObject.SetActive(false);
+            if (spawnHasSpawned && spawn.steedPool != null && spawn.steedPool.Count > 0)
+                spawn.steedPool.Clear();
+            Log($"Suppressed SteedSpawnTrigger (spawned={spawnHasSpawned}, coinRebuy={requiresCoinRebuy}, live={hasLiveMatching}, authority={hasWorldAuth}, caughtUp={hasClientCaughtUp}).");
+            return false;
+        }
+        catch (Exception e)
+        {
+            LogError("ShouldAllowSteedSpawnTrigger failed: " + e.GetType().Name + " " + e.Message);
+            return true;
+        }
+    }
+
+    private static void InspectSteedSpawnState(SteedSpawn spawn, bool hasWorldAuth, bool hasClientCaughtUp,
+        out bool spawnHasSpawned, out bool requiresCoinRebuy)
+    {
+        spawnHasSpawned = false;
+        requiresCoinRebuy = false;
+        if (spawn.steeds == null) return;
+
+        if (!hasWorldAuth)
+        {
+            spawnHasSpawned = spawn.HasSpawned;
+            requiresCoinRebuy = hasClientCaughtUp && !spawnHasSpawned && spawn.price > 0
+                && spawn._currency == CurrencyType.Coins;
+            return;
+        }
+
+        CampaignSaveData campaign = CampaignSaveData.current;
+        if (campaign == null) return;
+
+        bool hasGemLocked = false;
+        bool hasCoinLocked = false;
+        foreach (Steed steed in spawn.steeds)
+        {
+            if (steed == null) continue;
+            SteedPosition position = campaign.GetSteedStatus(steed.steedType).position;
+            if (position == SteedPosition.GemLocked) hasGemLocked = true;
+            if (position == SteedPosition.CoinLocked) hasCoinLocked = true;
+        }
+        spawnHasSpawned = !hasGemLocked && !hasCoinLocked;
+        requiresCoinRebuy = hasCoinLocked && !hasGemLocked;
+    }
+
+    private static bool HasAnyLiveSteedMatching(SteedSpawn spawn)
+    {
+        Managers managers = Managers.Inst;
+        Kingdom kingdom = managers?.kingdom;
+        var registeredSteeds = kingdom?.spawnedSteeds;
+        if (registeredSteeds != null)
+        {
+            foreach (Steed steed in registeredSteeds)
+                if (IsLiveMatchingSteed(steed, spawn)) return true;
+        }
+
+        GameObject gameLayer = managers?.world?.gameLayer?.gameObject;
+        if (gameLayer != null)
+        {
+            foreach (Steed steed in gameLayer.GetComponentsInChildren<Steed>(false))
+                if (IsLiveMatchingSteed(steed, spawn)) return true;
+        }
+
+        return IsLiveMatchingSteed(kingdom?.playerOne?._steed, spawn)
+            || IsLiveMatchingSteed(kingdom?.playerTwo?._steed, spawn);
+    }
+
+    private static bool IsLiveMatchingSteed(Steed steed, SteedSpawn spawn)
+        => steed != null && steed.gameObject != null && steed.gameObject.activeInHierarchy
+            && SpawnsSteed(spawn, (int)steed.steedType);
+
+    internal static void CleanupDuplicateSkeletonHorsesOnLoad(Level level, bool fromSave)
+    {
+        try
+        {
+            if (!fromSave || ModConfig.Enabled == null || !ModConfig.Enabled.Value
+                || !NetworkBigBoss.HasWorldAuth || IslandSaveData.isSavingGame) return;
+
+            CampaignSaveData campaign = CampaignSaveData.current;
+            bool riddenInCampaign = campaign != null
+                && ((int)campaign.GetPlayerSteedType(0) == SkeletonHorseSteedTypeId
+                    || (int)campaign.GetPlayerSteedType(1) == SkeletonHorseSteedTypeId);
+
+            Managers managers = Managers.Inst;
+            Kingdom kingdom = managers?.kingdom;
+            GameObject gameLayer = level?.GetLayer("GameLayer") ?? managers?.world?.gameLayer?.gameObject;
+            Steed p1Steed = kingdom?.playerOne?._steed;
+            Steed p2Steed = kingdom?.playerTwo?._steed;
+            var found = new List<Steed>();
+            var seen = new HashSet<int>();
+
+            void Add(Steed steed)
+            {
+                if (steed == null || (int)steed.steedType != SkeletonHorseSteedTypeId) return;
+                GameObject go = steed.gameObject;
+                if (go != null && go.activeInHierarchy && seen.Add(go.GetInstanceID()))
+                    found.Add(steed);
+            }
+
+            if (gameLayer != null)
+            {
+                foreach (Steed steed in gameLayer.GetComponentsInChildren<Steed>(false)) Add(steed);
+            }
+            var registeredSteeds = kingdom?.spawnedSteeds;
+            if (registeredSteeds != null)
+            {
+                foreach (Steed steed in registeredSteeds) Add(steed);
+            }
+            Add(p1Steed);
+            Add(p2Steed);
+            if (found.Count == 0 || (!riddenInCampaign && found.Count <= 1)) return;
+
+            var candidates = new List<SteedDedupCandidate>(found.Count);
+            foreach (Steed steed in found)
+            {
+                SteedMode mode = steed.CurrentMode;
+                bool isRidden = mode == SteedMode.Player || SameSteed(steed, p1Steed) || SameSteed(steed, p2Steed);
+                candidates.Add(new SteedDedupCandidate(isRidden, mode == SteedMode.Stabled));
+            }
+            int keepIndex = SelectSteedToKeep(candidates, riddenInCampaign);
+            if (keepIndex < 0 && !riddenInCampaign) return;
+
+            Steed keeper = keepIndex >= 0 ? found[keepIndex] : null;
+            var postbox = NetworkPostbox.Instance;
+            int removed = 0;
+            for (int i = 0; i < found.Count; i++)
+            {
+                if (i == keepIndex || candidates[i].IsRidden) continue;
+                Steed dup = found[i];
+                GameObject go = dup.gameObject;
+                dup.GetComponent<Persistent>()?.DontPersistInstance(false);
+
+                // Duplicate steeds can share a NetID. Only remove the dynamic entry owned by this object.
+                if (postbox != null && postbox.MasterDynCRPCHLookup != null
+                    && postbox.MasterDynCRPCHLookup.TryGetValue(go, out var dupHeader))
+                {
+                    postbox.MasterDynCRPCHLookup.Remove(go);
+                    if (dupHeader != null && postbox.DynamicObjects != null
+                        && postbox.DynamicObjects.TryGetValue(dupHeader.NetID, out var current)
+                        && current != null && current.referencedGO == go)
+                        postbox.DynamicObjects.Remove(dupHeader.NetID);
+                }
+
+                go.SetActive(false);
+                UnityEngine.Object.Destroy(go);
+                removed++;
+            }
+
+            if (keeper != null && postbox != null && postbox.MasterDynCRPCHLookup != null && postbox.DynamicObjects != null
+                && postbox.MasterDynCRPCHLookup.TryGetValue(keeper.gameObject, out var keptHeader)
+                && keptHeader != null)
+                postbox.DynamicObjects[keptHeader.NetID] = keptHeader;
+
+            if (removed > 0)
+                Log($"Cleaned {removed} duplicate SkeletonHorse instance(s) on load (kept={(keeper != null ? keeper.CurrentMode.ToString() : "CampaignRidden")}).");
+        }
+        catch (Exception e)
+        {
+            LogError("CleanupDuplicateSkeletonHorsesOnLoad failed: " + e.GetType().Name + " " + e.Message);
+        }
+    }
+
+    private static bool SameSteed(Steed steed, Steed other)
+        => steed != null && other != null && steed == other;
+
     internal static bool ConfigureEgyptGreekMountBlock(GameObject template, CrossWorldMountDefinition definition)
     {
         foreach (Persistent facility in template.GetComponentsInChildren<Persistent>(true))
@@ -609,6 +790,17 @@ internal static class PatchRide_CrossWorldMount_SwampEggRecovery
         CrossWorldMountSavePersistenceRuntime.EnsureLand14SkeletonHorseReady(__instance);
 #if KTC_GAME_248 || KTC_GAME_250
         CrossWorldMountSavePersistenceRuntime.RestoreEgyptGreekMountFacilities(__instance);
+        CrossWorldMountSavePersistenceRuntime.CleanupDuplicateSkeletonHorsesOnLoad(__instance, __0);
 #endif
     }
 }
+
+#if KTC_GAME_248 || KTC_GAME_250
+[HarmonyPatch(typeof(SteedSpawnTrigger), "OnEnable")]
+internal static class PatchRide_SteedSpawnTrigger_Guard
+{
+    [HarmonyPrefix]
+    private static bool Prefix(SteedSpawnTrigger __instance)
+        => CrossWorldMountSavePersistenceRuntime.ShouldAllowSteedSpawnTrigger(__instance);
+}
+#endif

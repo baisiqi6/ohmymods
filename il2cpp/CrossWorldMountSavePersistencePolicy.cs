@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace KingdomEnhancedMod;
 
@@ -7,6 +8,15 @@ internal enum SwampEggRecoveryDecision
     None,
     SpawnGemLocked,
     SpawnCoinLocked,
+}
+
+internal readonly struct SteedDedupCandidate
+{
+    internal readonly bool IsRidden;
+    internal readonly bool IsStabled;
+
+    internal SteedDedupCandidate(bool isRidden, bool isStabled)
+        => (IsRidden, IsStabled) = (isRidden, isStabled);
 }
 
 internal static class CrossWorldMountSavePersistencePolicy
@@ -36,6 +46,33 @@ internal static class CrossWorldMountSavePersistencePolicy
     internal static string NormalizePrefabPath(string path) => path?.Trim().Replace('\\', '/');
 
     internal static bool ShouldUpdateSkeletonHorsePrice(bool currencyIsGems, int price) => currencyIsGems && price == 0;
+
+    internal static bool ShouldSuppressSteedSpawnTrigger(bool modEnabled, bool hasSteedSpawn,
+        bool hasWorldAuth, bool hasClientCaughtUp, bool steedSpawnHasSpawned, bool hasLiveMatchingSteed,
+        bool requiresCoinRebuy = false)
+    {
+        if (!modEnabled || !hasSteedSpawn) return false;
+        if (!hasWorldAuth && !hasClientCaughtUp) return true;
+        return steedSpawnHasSpawned || hasLiveMatchingSteed || requiresCoinRebuy;
+    }
+
+    internal static int SelectSteedToKeep(IReadOnlyList<SteedDedupCandidate> candidates,
+        bool playerRidesMatchingSteedInSave = false)
+    {
+        if (candidates == null || candidates.Count == 0) return -1;
+        int bestIndex = -1;
+        int bestRank = -1;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            SteedDedupCandidate candidate = candidates[i];
+            if (playerRidesMatchingSteedInSave && !candidate.IsRidden) continue;
+            int rank = candidate.IsRidden ? 2 : candidate.IsStabled ? 1 : 0;
+            if (rank <= bestRank) continue;
+            bestIndex = i;
+            bestRank = rank;
+        }
+        return bestIndex;
+    }
 
     internal static bool IsSkeletonHorseFacilityName(string name)
     {
