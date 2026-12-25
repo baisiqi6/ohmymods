@@ -1,0 +1,46 @@
+Kingdom Enhanced Mod 11.17.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端正式版（全生态统一怪物种类 + 巨臂抛掷怪实机 5 连修复与重击强化 + 宽地图超长外墙背景墙延伸）
+
+本批基于 v11.16.0（6a06d25e）之后合入的 3 笔主线合并（PR #753 / #754 / #755，至 aac1bdd2），按三端最新发版矩阵同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）与 Android 2.5.3 纯 Mod（产物 A）三份全端正式包。完全兼容旧存档与既有配置，无重开档要求（桌面按世界独立配置档由 88 项扩至 89 项，另保持 2 项桌面全局巨大化配置；Android 端设备配置由 105 项扩至 106 项，Harmony Hook owners 扩至 539；原地替换重绘 GreedHurlerAtlas.png，内置资源保持桌面 346 份 / Android 100 份；共享联机总线 CoopRpcTransport 保持 Channel 1..16）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.16.0 → v11.17.0。
+
+【发布矩阵与合规红线】
+- Windows 2.5.1–2.5.3 x64 / Mac 2.4.7 Mono / Android 2.5.3 三端统一仅维护并发布各自最新游戏版本；Android 2.4.5 已于 v11.15.1 / android-245-beta.18 封版停更（2.4.5 老玩家直接覆盖安装同签名且更高 versionCode 的 android-253-beta.10 即可保留存档与配置无缝升级）。
+- 全部三份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。历史旧基线保留归档：Android 2.4.5 封版于 v11.15.1 / beta.18，Mac 2.4.0 IL2CPP 为 v11.0.0，Windows 2.4.3 为 v11.1.0，Windows 2.4.0 为 v10.8.35。
+
+一、本批三大核心更新内容（PR #753 / #754 / #755）
+1. 全生态统一怪物种类与跨生态原生对象池补全（Issue #752 · PR #755）：
+   - 桌面 F5「战斗」页与 Android「世界」页新增「全生态统一怪物种类」开关（默认开启，按世界独立记忆，并经 CoopConfigSync 通道 1 自动同步至联机客机）；
+   - 开启后，欧洲经典、幕府、死地、北欧、希腊、埃及全部 6 大世界按有效天数（自动联动「怪物时间线推进」倍率）与「每波怪物数量」倍率补齐缺失怪种：常规夜袭（Regular）与血月（BloodMoon）补齐螃蟹（Crusher）、贪婪骑士 + 5× 贪婪弓手（GreedKnight + GreedArcher）、背偷冠大胖子（BossWithStealer）与铁拳大胖子（GauntletBoss），复仇波次（Retaliation）补齐螃蟹与贪婪骑士 + 5× 贪婪弓手编队（不补两类大胖子）；原生本就包含的怪种绝不重复叠加；
+   - 埃及爬树虫（Lurker）显式保持埃及专属，不会跨生态投放；
+   - 在 PoolManager 初始化/重载/切岛全生命周期自动按 syncID 零预热（preload=0）注册缺失的 8 类跨生态原生池及贪婪弓手箭矢依赖池（即便开关关闭亦保留池注册，防止旧档或联机追帧缺池异常）。
+2. 巨臂抛掷怪 5 项实机体验修复与重击强化（Issue #751 · PR #754）：
+   - 材质光照与渲染层修复：动态继承原生 SpriteRenderer 的图层（layer）、sortingLayerID、sortingOrder 与洁净原生 sharedMaterial，根治雪地/夜间画面发黑与前景遮挡异常，并同步修复普通贪婪狂化（GreedGrowBoss）叠加材质与渲染层；
+   - 体型与图集重制：主图集缩放调至 21 PPU（对齐原版大胖子/螃蟹威压体型），被抓小贪婪维持 32 PPU 并采用双 PPU 精确手部抓握偏移；重制 GreedHurlerAtlas.png 实现 48 帧水平居中且死亡黑紫浓烟紧贴地面；
+   - 近战主动挥拳与尸体防挡路：遭遇前方士兵或君主时主动停步挥拳攻击而非穿身而过，出生时强制启用碰撞体与 CollideWithObstacles 物理层；死亡时立即冻结刚体并关闭碰撞体，彻底消除死后尸体阻挡单位与惊吓坐骑；
+   - 重击伤害强化：近战拆墙伤害由 3–4 强化至 10–12 伤（带 0.25 强度镜头震动），近战拍击士兵/君主造成 4 伤并附击退。
+3. 宽地图与超长外墙背景墙动态延伸修复（Issue #750 · PR #753）：
+   - 突破原版背景墙 ±350.7（421 段）长度上限，按当前岛屿真实边界（1.67 间距 + 10 格安全余量，单侧上限 2000 段，完整覆盖 1×–5× 宽地图）动态克隆并延伸左右 bgWallSegments，老档重进自动补齐且与天朝宫廷原生背景零冲突；
+   - 修复 AddWall 新增最外层城墙后漏刷背景墙及 SetBGBorderPoint 跨原点延伸边界误判，外扩超长城墙时背景墙严丝合缝不断裂。
+
+二、三端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.17.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.16.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置平滑兼容无损继承；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.17.0 build=11.17.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.17.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.17.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.17.0 build=11.17.0 loading...。
+
+【C. Android 2.5.3 纯 Mod 包（产物 A：KingdomEnhancedMod_v11.17.0_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）；Android 2.4.5 已于 v11.15.1 / android-245-beta.18 封版停更，2.4.5 老玩家直接覆盖安装同签名 android-253-beta.10 即可保留存档无缝升级。
+- 本公开包仅含 2.5.3 纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口要求通过三端最新 Release 构建（win251 / mac247-mono / android253 全 0W/0E）、全量 62 套自动化回归（含新增 tests/background-wall-extend、tests/unified-biome-enemies 与更新后的 tests/greed-hurler、tests/world-config-profiles、tests/coop-config-sync、MonoCompatTests、Android AdapterTests 2.5.3 --strict 及全部既有核心与联机套件）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部三份公开纯 Mod ZIP 与本机私有 android-253-beta.10 APK，逐包核验 DLL 元数据精确匹配 11.17.0+<最终合入SHA>、内置资源数（桌面 346 / 安卓 100）、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并经 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启冒烟（diff -qr 无损还原沙盒）通过后方可打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.17.0 与 RELEASE_MANIFEST_v11.17.0_*.json 为准。
+- 持续观察与既定边界：全生态统一怪物种类跨世界血月/复仇长局、巨臂抛掷怪重击与碰撞修复在高密度夜战及联机中的表现、5× 宽地图超长外墙延伸与老档自动补齐、Steam 双人联机跨岛长局实玩、Android 双机局域网 UDP 37200 实战互联、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop；十金币天朝宫廷（Patch_Palace*）、自动上门收税与普通弩手/英雄弓手举旗后排在线扩编保持仅单机边界。
