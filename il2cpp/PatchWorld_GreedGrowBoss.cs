@@ -204,17 +204,19 @@ internal static class PatchWorld_GreedGrowBoss
             var nativeRenderer = boss._spriteRenderer;
             if (nativeRenderer != null)
             {
+                entry.Overlay.layer = nativeRenderer.gameObject.layer;
                 entry.Renderer.sortingLayerID = nativeRenderer.sortingLayerID;
                 entry.Renderer.sortingOrder = nativeRenderer.sortingOrder;
+                var baseMaterial = PatchWorld_GreedHurler.ResolveSharedMaterial(nativeRenderer);
+                if (baseMaterial != null) entry.Renderer.sharedMaterial = baseMaterial;
             }
             entry.NormalMaterial = entry.Renderer.sharedMaterial;
             if (_flashMaterial == null)
             {
-                var source = nativeRenderer != null ? nativeRenderer.sharedMaterial : null;
-                if (source == null) source = entry.NormalMaterial;
+                var source = entry.NormalMaterial ?? nativeRenderer?.sharedMaterial;
                 if (source != null && source.HasProperty("_Overlay"))
                 {
-                    _flashMaterial = new Material(source);
+                    _flashMaterial = new Material(source) { hideFlags = HideFlags.DontUnloadUnusedAsset };
                     _flashMaterial.SetColor("_Overlay", Color.white);
                     if (_flashMaterial.HasProperty("_Flash")) _flashMaterial.SetFloat("_Flash", 1f);
                 }

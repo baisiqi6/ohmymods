@@ -7,7 +7,7 @@ using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using static KingdomEnhancedMod.GreedHurlerPolicy;
 
-Action[] cases = [WaveMix, CellsAndSampling, PalmAlignment, WallAndMonarchClearance, VictimPriority,
+Action[] cases = [WaveMix, CellsAndSampling, PalmAlignment, WallAndMonarchClearance, MeleeBounds, VictimPriority,
     ThrowBudgetAndAbort, CarrierWeight, FlightAndRecovery, Codec, FlightRejoin, RejectBadRejoin, RejectBadPackets, PngHeaders];
 int passed = 0;
 foreach (var test in cases)
@@ -66,16 +66,32 @@ static void CellsAndSampling()
 
 static void PalmAlignment()
 {
+    Equal(21f, MainPixelsPerUnit);
+    Equal(32f, VictimPixelsPerUnit);
+    Equal(10, WallDamageMin);
+    Equal(12, WallDamageMax);
+    Equal(11, WallDamageNominal);
+    Equal(4, UnitMeleeDamage);
+    Equal(0.25f, MeleeCameraShake);
+    Equal(true, MathF.Abs(36f / MainPixelsPerUnit - 1.75f) < 0.05f);
+
     int[] victimFrames = [0, 0, 1, 2, 1, 3];
-    (int X, int Y)[] relativePixels = [(11, 2), (14, 0), (14, 4), (4, 22), (0, 24), (20, 19)];
-    for (int i = 0; i < relativePixels.Length; i++)
+    (int X, int Y)[] hands = [(45, 38), (48, 40), (48, 28), (38, 10), (34, 8), (54, 13)];
+    int[] gripY = [24, 16, 16, 16];
+    for (int i = 0; i < hands.Length; i++)
     {
         int frame = 32 + i;
         int victim = victimFrames[i];
         if (frame < ReleaseFrame) Equal(victim, HeldFrame(frame));
-        var (x, y) = relativePixels[i];
-        Equal((x / 32f, y / 32f), GripOffset(frame, victim, 1));
-        Equal((-x / 32f, y / 32f), GripOffset(frame, victim, -1));
+        var (hx, hy) = hands[i];
+        float x = (hx - 32f) / 21f;
+        float y = (48f - hy) / 21f - (32f - gripY[victim]) / 32f;
+        var (rightX, rightY) = GripOffset(frame, victim, 1);
+        var (leftX, leftY) = GripOffset(frame, victim, -1);
+        Near(x, rightX);
+        Near(y, rightY);
+        Near(-x, leftX);
+        Near(y, leftY);
     }
 }
 
@@ -239,6 +255,33 @@ static void RejectBadPackets()
     Equal(false, Decode((byte)Event.ActionState, bytes[..5], out _));
     bytes[3] = 2;
     Equal(false, Decode((byte)Event.ActionState, bytes[..4], out _));
+}
+
+static void MeleeBounds()
+{
+    Equal(false, IsMeleeAhead(10f, 9.75f, 1));
+    Equal(false, IsMeleeAhead(10f, 9.99f, 1));
+    Equal(true, IsMeleeAhead(10f, 10f, 1));
+    Equal(true, IsMeleeAhead(10f, 10.5f, 1));
+    Equal(false, IsMeleeUnitInRange(10f, 9.85f, 1, float.PositiveInfinity));
+    Equal(false, IsMeleeUnitInRange(10f, 9.85f, 1, 11f));
+    Equal(true, IsMeleeUnitInRange(10f, 10f, 1, 11f));
+    Equal(true, IsMeleeUnitInRange(10f, 10.5f, 1, 11f));
+    Equal(false, IsMeleeUnitInRange(10f, 11f, 1, 11f));
+    Equal(false, IsMeleeUnitInRange(10f, 11.2f, 1, 11f));
+    Equal(true, IsMeleeUnitInRange(10f, 11.2f, 1, float.PositiveInfinity));
+
+    Equal(false, IsMeleeAhead(-10f, -9.75f, -1));
+    Equal(false, IsMeleeAhead(-10f, -9.99f, -1));
+    Equal(true, IsMeleeAhead(-10f, -10f, -1));
+    Equal(true, IsMeleeAhead(-10f, -10.5f, -1));
+    Equal(false, IsMeleeUnitInRange(-10f, -9.85f, -1, float.PositiveInfinity));
+    Equal(false, IsMeleeUnitInRange(-10f, -9.85f, -1, 11f));
+    Equal(true, IsMeleeUnitInRange(-10f, -10f, -1, 11f));
+    Equal(true, IsMeleeUnitInRange(-10f, -10.5f, -1, 11f));
+    Equal(false, IsMeleeUnitInRange(-10f, -11f, -1, 11f));
+    Equal(false, IsMeleeUnitInRange(-10f, -11.2f, -1, 11f));
+    Equal(true, IsMeleeUnitInRange(-10f, -11.2f, -1, float.PositiveInfinity));
 }
 
 static void PngHeaders()
