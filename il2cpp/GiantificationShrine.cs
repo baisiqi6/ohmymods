@@ -413,6 +413,7 @@ internal static class GiantificationShrine
             && CurrentPrice(point, fresh: true) == price;
         bool accepted = valid && (_client ? BeginRemote(point, player, price) : Execute(point, price));
         if (!accepted) RefundFloating(player);
+        else if (point.Payable != null && point.Payable.interactingPlayer == player) point.Payable.interactingPlayer = null;
         point.Payer = null;
         point.PaidPrice = 0;
         point.ArmId = 0;

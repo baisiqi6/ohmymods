@@ -40,7 +40,10 @@ internal static class GiantificationRuntime
         private readonly Damageable _health;
         private readonly Rect _hit, _leap;
         private readonly int _targets, _initialHp;
-        private readonly float _pushRange, _mass;
+        private readonly float _pushRange;
+#if !ANDROID
+        private readonly float _mass;
+#endif
         private readonly Vector2 _pushForce;
         private readonly FloatRange _bump;
         private readonly Rigidbody2D _body;
@@ -58,7 +61,9 @@ internal static class GiantificationRuntime
             _pushRange = unit.leapPushRange;
             _pushForce = unit.leapPushForce;
             _initialHp = health.initialHitPoints;
+#if !ANDROID
             _mass = _body.mass;
+#endif
             _bump = _character.originalBumpForce;
         }
 
@@ -69,7 +74,9 @@ internal static class GiantificationRuntime
             _unit.maxNumHitEnemys = Math.Max(_targets, 8);
             _unit.leapPushRange = _pushRange * 1.65f;
             _unit.leapPushForce = _pushForce * 1.7f;
+#if !ANDROID
             _body.mass = _mass * 3.5f;
+#endif
             if (_character.bumpForce.max != 0f) MaintainBump();
             _health.initialHitPoints = Math.Max(1, _initialHp * 2);
             if (promote) _health.hitPoints = Math.Min(_health.initialHitPoints, _health.hitPoints + _initialHp);
@@ -95,7 +102,9 @@ internal static class GiantificationRuntime
             _unit.maxNumHitEnemys = _targets;
             _unit.leapPushRange = _pushRange;
             _unit.leapPushForce = _pushForce;
+#if !ANDROID
             _body.mass = _mass;
+#endif
             _resistanceFrom = null;
             _character.SetBumpForce(_bump);
             _health.initialHitPoints = _initialHp;
