@@ -30,6 +30,7 @@ internal static class MobileWorldMenu
     private static readonly Action ToggleWallEngineer = ModConfig.ToggleWallEngineer;
     private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;
     private static readonly Action ToggleZhugeKongming = ModConfig.ToggleZhugeKongming;
+    private static readonly Action ToggleTeleporterNetwork = ModConfig.ToggleTeleporterNetwork;
     private static readonly Action ToggleIslandMap = ModConfig.ToggleIslandMap;
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
@@ -90,5 +91,7 @@ internal static class MobileWorldMenu
         panel.Toggle("诸葛亮 · 木牛流马", ModConfig.ZhugeKongmingEnabled.Value,
             "所有原版世界（单机 · 挑战除外）：非主岛草庐三顾茅庐解锁诸葛亮、木牛专田、流马辎重与借东风。关闭仅停用功能，已解锁保留。",
             ToggleZhugeKongming);
+        panel.Toggle("传送门网络与灯标", ModConfig.TeleporterNetworkEnabled.Value,
+            "已配对传送门可左右切选全岛任意活跃门落地，显示码头锚标与彩色灯笼；未配对门保持原版建门。", ToggleTeleporterNetwork);
     }
 }

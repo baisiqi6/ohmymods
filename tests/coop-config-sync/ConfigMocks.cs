@@ -94,6 +94,12 @@ namespace KingdomEnhancedMod
         internal static void ClearAll() { }
     }
 
+    internal static class PatchWorld_TeleporterNetwork
+    {
+        internal static void Tick() { }
+        internal static void ClearAll() { }
+    }
+
     internal static class CrossWorldMountDependencies
     {
         internal static void Tick() { }
@@ -224,6 +230,7 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<int> AutoRestockFireTowerAmmoLeftTarget = null;
         internal static ConfigEntry<int> AutoRestockFireTowerAmmoRightTarget = null;
         internal static ConfigEntry<bool> ZhugeKongmingEnabled = null;
+        internal static ConfigEntry<bool> TeleporterNetworkEnabled = null;
         internal static ConfigEntry<bool> NonNorseWorkerSpeedEnabled = null;
         internal static ConfigEntry<bool> NorsePeasantSpeedEnabled = null;
         internal static ConfigEntry<bool> BottomlessPurseEnabled = null;

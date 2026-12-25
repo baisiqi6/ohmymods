@@ -163,6 +163,7 @@ internal static class CoopConfigSync
         s.GreedHurlerEnabled = codec.Field(nameof(s.GreedHurlerEnabled), s.GreedHurlerEnabled);
         s.GreedHurlerStartDay = codec.Field(nameof(s.GreedHurlerStartDay), s.GreedHurlerStartDay);
         s.UnifiedBiomeEnemiesEnabled = codec.Field(nameof(s.UnifiedBiomeEnemiesEnabled), s.UnifiedBiomeEnemiesEnabled);
+        s.TeleporterNetworkEnabled = codec.Field(nameof(s.TeleporterNetworkEnabled), s.TeleporterNetworkEnabled);
     }
 
     private enum CodecMode { Manifest, Read, Write }

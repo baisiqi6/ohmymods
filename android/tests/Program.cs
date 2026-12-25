@@ -235,6 +235,18 @@ internal static class Program
         Config.ToggleIslandMap();
         Checks.Check(Config.IslandMapEnabled.Value == islandMap && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2,
             "island map second toggle restores the prior choice and saves once");
+        Checks.Check(Config.TeleporterNetworkEnabled.Value
+            && MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/TeleporterNetworkEnabled default=True"),
+            "teleporter network preference defaults ON");
+        saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        Config.ToggleTeleporterNetwork();
+        Checks.Check(!Config.TeleporterNetworkEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 1
+            && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_TELEPORTER_NETWORK enabled=False",
+            "teleporter network OFF logs and saves once");
+        Config.ToggleTeleporterNetwork();
+        Checks.Check(Config.TeleporterNetworkEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2
+            && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_TELEPORTER_NETWORK enabled=True",
+            "teleporter network ON logs and saves once");
         EnemyMathChecks.Run();
         MapLandUnlock245PolicyChecks();
         HermesShadePolicyChecks();
@@ -947,7 +959,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 102, "all other 102 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 103, "all other 103 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -981,7 +993,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 104, "Initialize creates 104 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 105, "Initialize creates 105 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -3446,7 +3458,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "7301e9e4ee40bee781998d1359eef2eb3503a804c39935a77e1c9bf52bc07385" },
+            { "android/MobileWorldMenu.cs", "58c0ce6dc85f549854b7038d89037baaff8d5c9959927d424f7bdda084407785" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -3995,7 +4007,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 501 : isAndroid245 ? 540 : 539;
+        int expectedOwnerCount = !hasLurkerHooks ? 504 : isAndroid245 ? 543 : 542;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -4016,6 +4028,9 @@ internal static class ArtifactChecks
             ("WorldConfigProfiles_Managers_PrepareUnload_Patch", 1, false),
             ("GhostHintTrigger_ApplyData_SubdirRestore_Patch", 1, false),
             ("PatchWorld_DuskSafeAutosave", 6, false),
+            ("PatchWorld_TeleporterNetwork+CanPayPatch", 1, false),
+            ("PatchWorld_TeleporterNetwork+PayPatch", 1, false),
+            ("PatchWorld_TeleporterNetwork+NetworkHooks", 7, false),
             ("PatchWorld_BackgroundWallExtend+Hooks", 3, false),
             ("PatchWorld_EnemyHealth", 3, false),
             ("PatchWorld_EnemyHealth+AddEnemyResetPatch", 1, false),
@@ -4680,6 +4695,12 @@ internal static class ArtifactChecks
     {
         foreach (var (owner, stripped) in new[]
         {
+            ("PatchWorld_TeleporterNetwork", new[] { "UnityEngine.Shader::Find", "AudioEmitter::FadeOut",
+                "UnityEngine.Renderer::get_forceRenderingOff", "UnityEngine.Renderer::set_forceRenderingOff",
+                "UnityEngine.SpriteRenderer::get_flipY", "UnityEngine.SpriteRenderer::set_flipY",
+                "UnityEngine.SpriteRenderer::get_maskInteraction", "UnityEngine.SpriteRenderer::set_maskInteraction",
+                "UnityEngine.Texture2D::GetPixels32", "UnityEngine.Texture2D::ReadPixels",
+                "UnityEngine.Graphics::Blit", "UnityEngine.Time::get_unscaledTimeAsDouble" }),
             ("PatchRoles_DeadlandsPowers", new[] { "UnityEngine.Animator::get_speed" }),
             ("PatchRoles_MedievalNorsePowers", new[] { "UnityEngine.Shader::Find",
                 "UnityEngine.LineRenderer::set_useWorldSpace", "UnityEngine.LineRenderer::set_loop",
