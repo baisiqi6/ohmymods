@@ -33,14 +33,16 @@ C:/Users/ADMIN/dotnet8/dotnet.exe build -c Debug
 只做编译验证时应覆盖/清空 `BepInExPluginsPath`，部署则只复制到独立测试副本。
 日志在 `<测试副本>/BepInEx/LogOutput.log`。首次启动可能只生成 interop；退出后第二次启动再确认插件加载。
 
-### Windows 2.5.1 双副本蓝绿滚动部署（A/B Rolling Deploy，2026-12-10 定案）
+### Windows 2.5.5 双副本蓝绿滚动部署（A/B Rolling Deploy，2026-12-25 升级，原 2026-12-10 定案）
 
-现役 Windows 2.5.1 实测使用两份**物理、进程、存档与配置完全隔离**的独立副本（绝不触碰 Steam 正式目录 `D:/Steam/steamapps/common/Kingdom Two Crowns`）：
+现役 Windows 2.5.5（`Build 26092`，Unity `6000.3.8f1` / `twocrowns/egypt/development`）实测使用两份**物理、进程、存档与配置完全隔离**的独立副本（绝不触碰 Steam 正式目录 `D:/Steam/steamapps/common/Kingdom Two Crowns`；旧 `E:\ohmymods-251-pharaoh` 与 `E:\ohmymods-251-greece` 暂保留待确认清理，变更前备份位于 `E:\ohmymods-backups\win-pre-255-20261225-233313`）：
 
 | 槽位 | 路径 | 独立隔离边界 |
 |---|---|---|
-| **埃及槽（pharaoh）** | `E:\ohmymods-251-pharaoh` | 独立 `BepInEx\plugins\KingdomEnhancedMod.dll`、`ohmymods-local-saves.txt → UserSaves`、`BepInEx\config\`、`BepInEx\LogOutput.log` |
-| **希腊槽（greece）** | `E:\ohmymods-251-greece` | 同上，与埃及槽完全隔离，互不共享锁、配置或存档 |
+| **埃及槽（pharaoh）** | `E:\ohmymods-255-pharaoh` | 独立 `BepInEx\plugins\KingdomEnhancedMod.dll`、`ohmymods-local-saves.txt → UserSaves`、`BepInEx\config\`、`BepInEx\LogOutput.log` |
+| **希腊槽（greece）** | `E:\ohmymods-255-greece` | 同上，与埃及槽完全隔离，互不共享锁、配置或存档 |
+
+Mac 开发机同步的 Windows 2.5.5 Interop 与 BepInEx core 引用位于 `.local/refs/win-255/{interop,core}/`（142 个 Interop DLL、37 个 core DLL，`Assembly-CSharp.dll` SHA-256 `97f7e0738e67f148513f5a2c59911ce95ed1d244c01fb08c25beebaa50086032`）；编译时传 `-p:GameInteropVersion=2.5.0 -p:GameInteropDir=<repo>/.local/refs/win-255/interop -p:KTCModDevLibsDir=<repo>/.local/refs/win-255`。
 
 **无感滚动部署规则（不打断玩家在玩局）**：
 1. **按进程路径精确判活（严禁用全局 `tasklist` 一刀切拦双槽）**：
@@ -54,7 +56,7 @@ C:/Users/ADMIN/dotnet8/dotnet.exe build -c Debug
 3. **显式报账，切局补齐**：
    - 每次滚动部署必须明确汇报双槽状态（例：`greece = 已更至 SHA xxx`，`pharaoh = 运行中暂留 SHA yyy，待退出后补齐`），杜绝测试版本混淆；
    - 玩家退出在玩槽或切换到另一槽后，立刻 2 秒补齐滞后槽到同一 SHA。
-4. **串行归口**：Windows 2.5.1 部署（含滚动单槽更新）仍由 `ohmymods-总控` 或经总控协调的单一部署入口串行执行，防止多个并行专项会话同时写同一空闲槽。
+4. **串行归口**：Windows 2.5.5 部署（含滚动单槽更新）仍由 `ohmymods-总控` 或经总控协调的单一部署入口串行执行，防止多个并行专项会话同时写同一空闲槽。
 5. **远端通道**：优先直连 SSH `ssh -T -o ConnectTimeout=15 -o IPQoS=none personal-win-pc`；直连受阻时自动回退已授权跳板 `-J kook-hermes-admin`；Windows 远端 Python 路径 `C:\Users\ADMIN\scoop\apps\python\current\python.exe`（输出务必 `sys.stdout.reconfigure(encoding="utf-8", errors="replace")`）。
 
 ### Mac 2.4.7 Mono 零分叉适配线（Issue #574）
@@ -73,7 +75,7 @@ C:/Users/ADMIN/dotnet8/dotnet.exe build -c Debug
   -p:BepInExCoreDir=/Applications/ohmymods-247-mono/BepInEx/core
 ```
 
-多端编译回归与发布矩阵现精简为 **3 端最新 Release（2026-12-23 定案）**：Windows IL2CPP（`win251`，覆盖 2.5.1–2.5.3）、Mac Mono（`mac247-mono`）与 Android IL2CPP（`android-2.5.3`）；已停发旧游戏版本（`mac240 / win243 / win248 / android-2.4.0 / android-2.4.5`）不再作为日常强制回归与发版目标（`android-2.4.5` 于 `v11.15.1 / beta.18` 封版归档）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
+多端编译回归与发布矩阵现精简为 **3 端最新 Release（2026-12-23 定案）**：Windows IL2CPP（`win255`，覆盖 2.5.5）、Mac Mono（`mac247-mono`）与 Android IL2CPP（`android-2.5.3`）；已停发旧游戏版本（`mac240 / win243 / win248 / android-2.4.0 / android-2.4.5`）不再作为日常强制回归与发版目标（`android-2.4.5` 于 `v11.15.1 / beta.18` 封版归档）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
 
 ### Mono 自用线
 
