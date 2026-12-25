@@ -599,6 +599,8 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedHurler+BossHooks", throwOnError: true), expectedTargets: 4),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedHurler+DamageHooks", throwOnError: true), expectedTargets: 3),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedHurler+TrollHooks", throwOnError: true), expectedTargets: 4),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_UnifiedBiomeEnemies+PoolHooks", throwOnError: true), expectedTargets: 4),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_UnifiedBiomeEnemies+WavePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+AddArcherPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+RemoveArcherPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+KnightReusePatch", throwOnError: true), expectedTargets: 1),

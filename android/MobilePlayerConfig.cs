@@ -64,6 +64,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> GreedGrowBossMaxChancePercent;
     internal static MelonPreferences_Entry<bool> GreedHurlerEnabled;
     internal static MelonPreferences_Entry<int> GreedHurlerStartDay;
+    internal static MelonPreferences_Entry<bool> UnifiedBiomeEnemiesEnabled;
     internal static MelonPreferences_Entry<float> SteedCooldownMultiplier;
     internal static MelonPreferences_Entry<float> StaffCooldownMultiplier;
     internal static MelonPreferences_Entry<float> FlailOfAnubisCooldownMultiplier;
@@ -206,6 +207,7 @@ internal static class ModConfig
         GreedHurlerEnabled = category.CreateEntry<bool>("GreedHurlerEnabled", true);
         GreedHurlerStartDay = category.CreateEntry<int>("GreedHurlerStartDay", 15);
         GreedHurlerStartDay.Value = Math.Clamp(GreedHurlerStartDay.Value, 1, 50);
+        UnifiedBiomeEnemiesEnabled = category.CreateEntry<bool>("UnifiedBiomeEnemiesEnabled", true);
         SteedCooldownMultiplier = category.CreateEntry<float>("SteedCooldownMultiplier", 1f);
         StaffCooldownMultiplier = category.CreateEntry<float>("StaffCooldownMultiplier", 1f);
         FlailOfAnubisCooldownMultiplier = category.CreateEntry<float>("FlailOfAnubisCooldownMultiplier", 1f);
@@ -680,6 +682,13 @@ internal static class ModConfig
         int current = Math.Clamp(GreedHurlerStartDay.Value, 1, 50);
         GreedHurlerStartDay.Value = current == 50 ? 1 : Math.Min(50, (current / 5 + 1) * 5);
         MelonLogger.Msg("ANDROID_WORLD_GREED_HURLER_START_DAY day=" + GreedHurlerStartDay.Value);
+        Save();
+    }
+
+    internal static void ToggleUnifiedBiomeEnemies()
+    {
+        UnifiedBiomeEnemiesEnabled.Value = !UnifiedBiomeEnemiesEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_UNIFIED_BIOME_ENEMIES enabled=" + UnifiedBiomeEnemiesEnabled.Value);
         Save();
     }
 

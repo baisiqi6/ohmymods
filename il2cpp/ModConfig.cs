@@ -82,6 +82,7 @@ public static class ModConfig
     public static ConfigEntry<int> GreedGrowBossMaxChancePercent;
     public static ConfigEntry<bool> GreedHurlerEnabled;
     public static ConfigEntry<int> GreedHurlerStartDay;
+    public static ConfigEntry<bool> UnifiedBiomeEnemiesEnabled;
     public static ConfigEntry<float> StaffCooldownMultiplier;
     public static ConfigEntry<float> FlailOfAnubisCooldownMultiplier;
     public static ConfigEntry<bool> CrossWorldArtefactsEnabled;
@@ -317,6 +318,8 @@ public static class ModConfig
             new ConfigDescription("巨臂抛掷怪在常规夜晚开始出现的天数", new AcceptableValueRange<int>(1, 50)));
         int greedHurlerStartDay = Math.Clamp(GreedHurlerStartDay.Value, 1, 50);
         if (GreedHurlerStartDay.Value != greedHurlerStartDay) GreedHurlerStartDay.Value = greedHurlerStartDay;
+        UnifiedBiomeEnemiesEnabled = config.Bind("Enemy", "UnifiedBiomeEnemiesEnabled", true,
+            "全生态统一出现螃蟹、贪婪骑士与弓手、背偷冠与铁拳大胖子，埃及爬树虫保持专属。");
 
         // ---- Cooldown（2026-08-24 需求：神器/坐骑 CD 各一个面板滑块，最多缩到原版 1/5）----
         // 神器默认 0.375 = 现行强化值 11.25/30：装上即维持既有手感；1.0 = 原版 30 秒。
