@@ -1,0 +1,48 @@
+Kingdom Enhanced Mod 11.19.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端正式版（「营火账簿」三端设置面板视觉重构 + 营火酒红/月夜石青双色一键切换 + 移动端防误触升级）
+
+本批基于 v11.18.0（1161f902）之后合入的 PR #767（关闭 Issue #766，至 c8660742），按三端最新发版矩阵同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）与 Android 2.5.3 纯 Mod（产物 A）三份全端正式包，并同步提供升级版《MOD V11.19.0 玩法图鉴》（HTML / PDF）。完全兼容旧存档与既有配置，无重开档要求（桌面按世界独立配置档保持 93 项，桌面本地全局配置 [Display] 新增不联机同步的 PanelMoonlitTheme；Android 设备配置由 110 项扩至 111 项，Harmony Hook owners 保持 592；全部 21 枚 12×12 像素图标与双主题材质由代码程序化生成，内置 PNG 资源保持桌面 356 份 / Android 110 份；共享联机总线 CoopRpcTransport 保持 Channel 1..19）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.18.0 → v11.19.0。
+
+【发布矩阵与合规红线】
+- Windows 2.5.1–2.5.3 x64 / Mac 2.4.7 Mono / Android 2.5.3 三端统一仅维护并发布各自最新游戏版本；Android 2.4.5 已于 v11.15.1 / android-245-beta.18 封版停更（2.4.5 老玩家直接覆盖安装同签名 android-253-beta.12 即可保留存档与配置无缝升级）。
+- 全部三份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。历史旧基线保留归档：Android 2.4.5 封版于 v11.15.1 / beta.18，Mac 2.4.0 IL2CPP 为 v11.0.0，Windows 2.4.3 为 v11.1.0，Windows 2.4.0 为 v10.8.35。
+
+一、本批核心更新内容（Issue #766 · PR #767）
+1. 三端设置面板重构为「营火账簿（Campfire Ledger）」：
+   - 脱胎于原版《王国》暖像素美术语言，新增共享程序化像素主题引擎 ModPanelTheme.cs（8×8 台阶像素角块、64×2 橙色虚线内框 #C8622A、21 枚 12×12 像素分类/功能图标、12×18 小旗滑块游标与羊皮纸说明带 #E6D5B4），彻底告别嵌套黑框与密集文字堆叠；
+   - 桌面端（PC / Mac F5 面板，CampfireFrame）：
+     * 左侧固定 204px 木牌导航栏：顶部王冠与「营火账簿」版本标牌、11 大分类木牌带 2× 像素图标与选中态连接桥、底部「世界档案」实时展示主城金库余币与当前世界档位、最下方一键双色主题切换按钮；
+     * 右侧主画板：扁平化无框套娃列表（悬停高亮行、小旗滑块、顶栏分区标题/联机只读提示/返回键）+ 底部固定 44px 羊皮纸说明栏（鼠标悬停或点击任意条目即实时展示详细说明）；
+   - 移动端（Android 9 页悬浮面板，FloatLayout + MobileModPanel）：
+     * 宽屏横屏（PanelWidth >= 460 * Scale）采用左侧 2×5 拇指区像素图标导航格（9 个分类页 + 返回格）与底部一键主题切换按钮，右侧为清爽内容区与底部羊皮纸说明栏；窄屏自动回退顶部双行导航网格。
+2. 营火酒红 ↔ 月夜石青双色主题一键切换：
+   - 桌面左栏底部与 Android 导栏底部均提供一键主题按钮，即时在「营火酒红（Campfire，主底色 #4A2B28）」与「月夜石青（Moonlit，主底色 #2B2433）」之间无感切换（主题纹理按需懒加载）；
+   - 通过本地配置项 PanelMoonlitTheme（默认 false 即营火酒红）持久化保存于桌面 KingdomEnhancedMod.cfg（[Display]，仅本机生效不随联机覆写客机配色）与 Android MelonPreferences.cfg。
+3. 移动端防误触交互升级：
+   - 开关行（双列/单列瓦片）将点按热区清晰分离：点按左侧标题区域仅在底部羊皮纸说明栏展示条目说明而不会误改开关，仅点按右侧勾选方块区域才触发开关切换；
+   - 步进、数量与缩放行点按左侧标题区仅看说明，仅点按 ◀ / ▶（或双箭头数值槽重置）触发调整；继续保留 14px 滚动/点按分离手势阈值与缩放页按放一致性校验。
+4. 完整继承 v11.18.0 全部玩法：
+   - 全岛传送门网络与像素灯标、国民厅三阶段聚落进化（Channel 17）、林间商站/陆运+传送门商队与原址传送门集市（Channel 18）、五位外国雇佣兵与独立随船带队（Channel 19），以及既有的全生态统一怪物、巨臂抛掷怪、真·巨大化圣殿、桑基鱼塘双款农舍与全 19 通道联机能力。
+
+二、三端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.19.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.18.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置平滑兼容无损继承；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.19.0 build=11.19.0（启用物理多线程时输出 [Physics2D] applied P1_FULL），按 F5 即可打开全新「营火账簿」面板。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.19.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.19.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.19.0 build=11.19.0 loading...。
+
+【C. Android 2.5.3 纯 Mod 包（产物 A：KingdomEnhancedMod_v11.19.0_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）；Android 2.4.5 已于 v11.15.1 / android-245-beta.18 封版停更，2.4.5 老玩家直接覆盖安装同签名 android-253-beta.12 即可保留存档无缝升级。
+- 本公开包仅含 2.5.3 纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口要求通过三端最新 Release 构建（win251 / mac247-mono / android253 全 0W/0E）、全量 67 套自动化回归（含更新后的 tests/mod-panel-layout、tests/coop-panel-parity、tests/coop-config-sync、tests/world-config-profiles、MonoCompatTests、Android AdapterTests 2.5.3 --strict 及全部既有核心与联机套件）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部三份公开纯 Mod ZIP、升级版《MOD V11.19.0 玩法图鉴》（HTML / PDF）与本机私有 android-253-beta.12 APK，逐包核验 DLL 元数据精确匹配 11.19.0+<最终合入SHA>、内置资源保持桌面 356 / 安卓 110、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中；最终包体积、SHA-256 与实测回执以 GitHub Release v11.19.0 与 RELEASE_MANIFEST_v11.19.0_*.json 为准。
+- 持续观察与既定边界：Windows 2.5.1 / 2.5.3 与 Android 真机现场体验营火账簿 UI 排版、双色主题切换与防误触手感，连同 v11.18.0 传送门网络/三阶段聚落/商队/雇佣兵长局实玩、Steam 双人联机跨岛长局、Android 局域网 UDP 37200 互联、Intel x86_64 实体 Mac；十金币天朝宫廷（Patch_Palace*）、自动上门收税与普通弩手/英雄弓手举旗后排在线扩编保持仅单机边界。
