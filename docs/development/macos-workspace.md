@@ -117,10 +117,15 @@ python3 scripts/sync_mac_embedded_assets.py .local/build/Integration.complete.cs
 
 Mac 与 Windows 维护者地位平等。任何一端推进修改前在 GitHub Issue 对齐目标、基线、分支和修改范围，并由接收需求方负责汇报；共享目标和验收标准，但 Mac ARM64、Mac x64/Rosetta、Windows 各自记录测试，不用一端通过替代另一端结果。
 
-## Mac 2.4.7 Mono 独立实验目录（Issue #574）
+## Mac 2.5.3 Mono 独立运行与构建目录（Issue #574 / #782）
 
-Mac 2.4.7（Unity `6000.3.8f1`、Mono `6.13.0`、Mach-O Universal 2 ARM64/x86_64，含全 DLC 与埃及世界）与现役 Mac 2.4.0 IL2CPP（`/Applications/ohmymods/`）运行时和引擎版本完全不同，固定使用独立目录 **`/Applications/ohmymods-247-mono/`**，严禁写入 `/Applications/ohmymods/` 或 Steam 正式目录。
+Mac 2.5.3（`BuildInfo = 2.5.3 rev 25987 hash 26172db67c`，Unity `6000.3.8f1`、Mono `6.13.0`、Mach-O Universal 2 ARM64/x86_64，含全 DLC 与埃及世界）与现役 Mac 2.4.0 IL2CPP（`/Applications/ohmymods/`）运行时和引擎版本完全不同，固定使用以下独立隔离目录，严禁写入 `/Applications/ohmymods/` 或 Steam 正式目录：
 
+- **目录职责**：
+  - `/Applications/ohmymods-253-mono/`：干净构建参考基准与自动化烟测沙箱（独立 `UserSaves/`，不存放玩家真档）；
+  - `/Applications/ohmymods-253-pharaoh/`：埃及游玩隔离副本（含迁移的 `UserSaves/`、`BepInEx/config/`、`ohmymods-local-saves.txt` 与 `启动埃及副本.command`）；
+  - `/Applications/ohmymods-253-greece/`：希腊游玩隔离副本（含迁移的 `UserSaves/`、`BepInEx/config/`、`ohmymods-local-saves.txt` 与 `启动希腊副本.command`）；
+  - 原 `/Applications/ohmymods-247-{mono,pharaoh,greece}/` 旧副本暂予保留用于零风险回滚，确认稳定前不删除。
 - **加载器与必备配置**：使用 BepInEx `6.0.0-be.793`（`BepInEx-Unity.Mono-macos-universal`）+ Doorstop `4.6.0`，根目录保留符号链接 `KingdomTwoCrowns_Data -> KingdomTwoCrowns.app/Contents/Resources/Data`，`BepInEx/config/BepInEx.cfg` 必须开启 `ForceBepInExTTYDriver = true`（见 [BepInEx.mac247.cfg.example](../../mono/BepInEx.mac247.cfg.example)），否则非 TTY / Finder 启动会在 `UnityPreloader.Run()` 触发 Mono `CStreamWriter` 强转异常。
-- **存档与偏好零交集隔离**：启动脚本覆写 `HOME` / `CFFIXED_USER_HOME` / `XDG_DATA_HOME` 到 `/Applications/ohmymods-247-mono/isolated-home` 隔离存档与 `Player.log`；因 macOS `cfprefsd` 忽略 `HOME`，隔离 `.app` 的 `Info.plist` 须使用独立 `CFBundleIdentifier`（如 `nl.noio.kingdom-two-crowns.ohmymods-247-mono`）并重新 adhoc 签名，避免污染现役 Mac 2.4.0 的 `~/Library/Preferences/nl.noio.kingdom-two-crowns.plist`。
-- **构建与部署入口**：通过 [mono/build-mac247.sh](../../mono/build-mac247.sh)（详述见 [mono/README.md](../../mono/README.md)）以零分叉通配方式编译全部 416 个 `il2cpp/` 共享源与 295 项内嵌资源；脚本内置路径保护，拒绝向 `/Applications/ohmymods/` 或 Steam 目录安装。
+- **存档与偏好零交集隔离**：启动脚本覆写 `HOME` / `CFFIXED_USER_HOME` / `XDG_DATA_HOME` 到各自副本的 `isolated-home/` 隔离 `persistentDataPath`、`GSE Saves` 与 `Player.log`；因 macOS `cfprefsd` 忽略 `HOME`，各隔离 `.app` 的 `Info.plist` 须使用独立 `CFBundleIdentifier`（`nl.noio.kingdom-two-crowns.ohmymods-253-{mono,pharaoh,greece}`）并清理 quarantine 后重新 adhoc 签名（`codesign --force --deep --sign -`），避免污染现役 Mac 2.4.0 的 `~/Library/Preferences/nl.noio.kingdom-two-crowns.plist`。
+- **构建与部署入口**：主入口为 [mono/build-mac253.sh](../../mono/build-mac253.sh)（[mono/build-mac247.sh](../../mono/build-mac247.sh) 保留为向后兼容包装入口，详述见 [mono/README.md](../../mono/README.md)），以零分叉通配方式编译全部 `il2cpp/` 共享源与内嵌资源；脚本内置路径保护，拒绝向 `/Applications/ohmymods/` 或 Steam 目录安装；[mono/launcher.command](../../mono/launcher.command) 同时支持 Mac `2.5.3` 与 `2.4.7` Mono。

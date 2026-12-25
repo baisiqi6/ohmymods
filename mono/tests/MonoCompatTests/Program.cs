@@ -418,16 +418,21 @@ internal static class Program
 
     private static string ResolveMacMonoManagedDir()
     {
-        string root = Environment.GetEnvironmentVariable("OHMYMODS_MAC247_ROOT");
-        if (string.IsNullOrWhiteSpace(root)) root = "/Applications/ohmymods-247-mono";
-        return Path.Combine(root, "KingdomTwoCrowns.app/Contents/Resources/Data/Managed");
+        const string ManagedRel = "KingdomTwoCrowns.app/Contents/Resources/Data/Managed";
+        string root = Environment.GetEnvironmentVariable("OHMYMODS_MAC253_ROOT");
+        if (!string.IsNullOrWhiteSpace(root)) return Path.Combine(root, ManagedRel);
+        root = Environment.GetEnvironmentVariable("OHMYMODS_MAC247_ROOT");
+        if (!string.IsNullOrWhiteSpace(root)) return Path.Combine(root, ManagedRel);
+        string preferred = Path.Combine("/Applications/ohmymods-253-mono", ManagedRel);
+        if (File.Exists(Path.Combine(preferred, "Assembly-CSharp.dll"))) return preferred;
+        return Path.Combine("/Applications/ohmymods-247-mono", ManagedRel);
     }
 
     private static void MacMonoHotPathMatchesGame()
     {
         using var resolver = new DefaultAssemblyResolver();
         using var game = TryReadMacMonoGame(resolver);
-        if (game == null) { Console.WriteLine("SKIP (Mac 2.4.7 Assembly-CSharp.dll not present)"); return; }
+        if (game == null) { Console.WriteLine("SKIP (Mac 2.5.3/2.4.7 Assembly-CSharp.dll not present)"); return; }
         Check(AssemblyVisibility.Apply(game), "Run the visibility pass before the hot path pass");
         var before = WriteAssembly(game);
         var disabled = MacMonoHotPath.Apply(game, enabled: false);
@@ -436,7 +441,7 @@ internal static class Program
 
         var results = MacMonoHotPath.Apply(game);
         Console.WriteLine(string.Join(", ", results.Select(x => x.Key + "=" + (x.Value ? "applied" : "skipped"))));
-        Check(results.Count == 5 && results.Values.All(x => x), "All five rules should match Mac 2.4.7");
+        Check(results.Count == 5 && results.Values.All(x => x), "All five rules should match Mac 2.5.3/2.4.7");
 
         using var patchedStream = new MemoryStream(WriteAssembly(game));
         using var patched = AssemblyDefinition.ReadAssembly(patchedStream, new ReaderParameters { AssemblyResolver = resolver });
@@ -580,7 +585,7 @@ internal static class Program
     {
         using var resolver = new DefaultAssemblyResolver();
         using var game = TryReadMacMonoGame(resolver);
-        if (game == null) { Console.WriteLine("SKIP (Mac 2.4.7 Assembly-CSharp.dll not present)"); return; }
+        if (game == null) { Console.WriteLine("SKIP (Mac 2.5.3/2.4.7 Assembly-CSharp.dll not present)"); return; }
         var pipeline = game.MainModule.GetType("KingdomRenderPipeline");
         var clear = pipeline.Methods.Single(m => m.Name == "ClearTexture");
         clear.Body.Instructions[5].Operand = "Different name";

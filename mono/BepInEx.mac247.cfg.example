@@ -1,4 +1,4 @@
-# Recommended BepInEx.cfg overrides for Kingdom Two Crowns Mac 2.4.7 (Unity 6000.3.8f1 Mono).
+# Recommended BepInEx.cfg overrides for Kingdom Two Crowns Mac 2.5.3 / 2.4.7 (Unity 6000.3.8f1 Mono).
 #
 # CRITICAL:
 #   ForceBepInExTTYDriver = true
