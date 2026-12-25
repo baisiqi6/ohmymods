@@ -484,7 +484,7 @@ internal static class MacMonoHotPath
         }
     }
 
-    // The patterns below were checked against the shipped Mac 2.4.7 Mono assemblies.
+    // The patterns below were checked against the shipped Mac 2.4.7 & 2.5.3 Mono assemblies.
     private const string ClearTextureIL = """
         ldarg.0
         ldfld UnityEngine.Rendering.CommandBuffer KingdomRenderPipeline::clearToBGColorCmdBuf

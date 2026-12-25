@@ -1,11 +1,11 @@
 #!/bin/bash
-# OhMyMods Mac 2.4.7 Mono 启动器（Kingdom Two Crowns 2.4.7 / Unity 6000.3.8f1 / Mono Universal 2 / BepInEx 6 Mono）
+# OhMyMods Mac 2.5.3 Mono 启动器（Kingdom Two Crowns 2.5.3 / 兼容 2.4.7 / Unity 6000.3.8f1 / Mono Universal 2 / BepInEx 6 Mono）
 #
 # 设计边界：
 #   - 绝不修改玩家的 KingdomTwoCrowns.app；唯一包外操作是在 .app 所在目录按需创建相对符号链接
 #     KingdomTwoCrowns_Data -> KingdomTwoCrowns.app/Contents/Resources/Data（BepInEx 探测所需）。
 #   - 若目标位置已存在未知目录/文件/非预期链接，拒绝覆盖并提示人工处理。
-#   - 仅支持 Mac 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）；
+#   - 仅支持 Mac 2.5.3 / 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）；
 #     不适用于 Mac 2.4.0 IL2CPP 或 Steam IL2CPP。
 #   - Bash 3.2 兼容（macOS 默认 /bin/bash）。
 #
@@ -23,11 +23,11 @@ MANAGED_DLL_REL="Contents/Resources/Data/Managed/Assembly-CSharp.dll"
 IL2CPP_DYLIB_REL="Contents/Frameworks/GameAssembly.dylib"
 DATA_REL="Contents/Resources/Data"
 DATA_ALIAS="KingdomTwoCrowns_Data"
-EXPECTED_VERSION="2.4.7"
+SUPPORTED_VERSIONS="2.5.3 / 2.4.7"
 
 usage() {
     cat <<'EOF'
-OhMyMods Mac 2.4.7 Mono 启动器
+OhMyMods Mac 2.5.3 Mono 启动器（兼容 2.4.7 Mono）
 
 用法:
   ./launcher.command [--game <KingdomTwoCrowns.app 路径>] [--check-only] [--help] [游戏参数...]
@@ -194,19 +194,22 @@ fi
 APP_DIR="$(dirname "$APP_PATH")"
 APP_BASENAME="$(basename "$APP_PATH")"
 
-# 5. 核验目标 .app 为 Mac 2.4.7 Mono（绝不修改 .app）
+# 5. 核验目标 .app 为 Mac 2.5.3 / 2.4.7 Mono（绝不修改 .app）
 [ -x "$APP_PATH/$EXE_REL" ] || die "游戏可执行文件不存在或不可执行：${APP_PATH}/${EXE_REL}"
 if [ -e "$APP_PATH/$IL2CPP_DYLIB_REL" ]; then
-    die "检测到 IL2CPP 版游戏（含 ${IL2CPP_DYLIB_REL}）。本包（Mac 2.4.7 Mono）仅适用于 Mac 2.4.7 Mono，不适用于 Mac 2.4.0 IL2CPP 或 Steam IL2CPP 版本。"
+    die "检测到 IL2CPP 版游戏（含 ${IL2CPP_DYLIB_REL}）。本包（Mac 2.5.3 Mono）仅适用于 Mac ${SUPPORTED_VERSIONS} Mono，不适用于 Mac 2.4.0 IL2CPP 或 Steam IL2CPP 版本。"
 fi
-[ -f "$APP_PATH/$MONO_DYLIB_REL" ] || die "未检测到 Mono 运行时（缺少 ${MONO_DYLIB_REL}）。本包仅适用于 Mac 2.4.7 Mono 版本。"
+[ -f "$APP_PATH/$MONO_DYLIB_REL" ] || die "未检测到 Mono 运行时（缺少 ${MONO_DYLIB_REL}）。本包仅适用于 Mac ${SUPPORTED_VERSIONS} Mono 版本。"
 [ -f "$APP_PATH/$MANAGED_DLL_REL" ] || die "未检测到 Managed 程序集（缺少 ${MANAGED_DLL_REL}），游戏目录可能不完整或非 Mono 版本。"
 [ -f "$APP_PATH/$PLIST_REL" ] || die "缺少游戏 Info.plist：${APP_PATH}/${PLIST_REL}"
 
 GAME_SHORT_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/$PLIST_REL" 2>/dev/null || /usr/bin/defaults read "$APP_PATH/Contents/Info" CFBundleShortVersionString 2>/dev/null || true)"
-if [ "$GAME_SHORT_VER" != "$EXPECTED_VERSION" ]; then
-    die "游戏版本不匹配：检测到 CFBundleShortVersionString='${GAME_SHORT_VER:-未知}'，本包仅支持 Mac ${EXPECTED_VERSION} Mono。"
-fi
+case "$GAME_SHORT_VER" in
+    2.5.3|2.4.7) ;;
+    *)
+        die "游戏版本不匹配：检测到 CFBundleShortVersionString='${GAME_SHORT_VER:-未知}'，本包仅支持 Mac ${SUPPORTED_VERSIONS} Mono。"
+        ;;
+esac
 
 # 6. 核验或按需创建 KingdomTwoCrowns_Data 相对符号链接（位于 .app 所在目录）
 ALIAS_PATH="${APP_DIR}/${DATA_ALIAS}"
@@ -232,7 +235,7 @@ else
 fi
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    info "[CHECK-ONLY PASS] OhMyMods Mac 2.4.7 Mono 启动预检通过"
+    info "[CHECK-ONLY PASS] OhMyMods Mac ${GAME_SHORT_VER} Mono 启动预检通过"
     info "  Mod 目录   : ${SCRIPT_DIR}"
     info "  游戏目标   : ${APP_PATH} (v${GAME_SHORT_VER} Mono)"
     info "  Data 链接  : ${ALIAS_STATUS}"
