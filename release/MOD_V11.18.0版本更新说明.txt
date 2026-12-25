@@ -1,0 +1,55 @@
+Kingdom Enhanced Mod 11.18.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端正式版（传送门网络 + 三阶段聚落进化 + 商队商路与原址集市 + 五位外国雇佣兵）
+
+本批基于 v11.17.0（7de97b23）之后合入的 4 笔主线合并（PR #758 / #760 / #763 / #764，至 c24824bc），按三端最新发版矩阵同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）与 Android 2.5.3 纯 Mod（产物 A）三份全端正式包。完全兼容旧存档与既有配置，无重开档要求（桌面按世界独立配置档由 89 项扩至 93 项，另保持 2 项桌面全局巨大化配置；Android 端设备配置由 106 项扩至 110 项，Harmony Hook owners 由 539 扩至 592；新增 10 张 32 PPU PNG 图集，内置资源由桌面 346 / Android 100 扩至桌面 356 / Android 110；共享联机总线 CoopRpcTransport 扩至 Channel 1..19）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.17.0 → v11.18.0。
+
+【发布矩阵与合规红线】
+- Windows 2.5.1–2.5.3 x64 / Mac 2.4.7 Mono / Android 2.5.3 三端统一仅维护并发布各自最新游戏版本；Android 2.4.5 已于 v11.15.1 / android-245-beta.18 封版停更（2.4.5 老玩家直接覆盖安装同签名 android-253-beta.11 即可保留存档与配置无缝升级）。
+- 全部三份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。历史旧基线保留归档：Android 2.4.5 封版于 v11.15.1 / beta.18，Mac 2.4.0 IL2CPP 为 v11.0.0，Windows 2.4.3 为 v11.1.0，Windows 2.4.0 为 v10.8.35。
+
+一、本批四阶段大型扩展内容（PR #758 / #760 / #763 / #764）
+1. Phase 1 — 全岛传送门网络与像素灯标（Issue #757 · PR #758）：
+   - 桌面 F5「世界」页与 Android「世界」页新增「传送门网络与灯标」开关（默认开启，经 CoopConfigSync 通道 1 同步）；
+   - 未配对传送门保留原版定向建门；已配对传送门自动接入全岛活跃传送门网络，按 X 坐标排序，进入原生传送视角后支持左右循环切站选落点（默认指向原配对站，切换自动续期至少 5s，跨 18 格自动吸附镜头，兼容 PC / 手柄 / 分屏 / Android 短按与长按连发）；
+   - 新增 32 PPU 彩色像素灯标：距码头 <=28 格最近活跃门亮起天蓝码头锚标，其余自动分配 6 色像素灯笼，并联动显示原址集市徽章。
+2. Phase 2 — 国民厅三阶段聚落进化（Issue #759 · PR #760，Channel 17）：
+   - 桌面 F5「世界」页与 Android「世界」页新增「国民厅三阶段聚落进化」开关（默认开启，经通道 1 同步）；
+   - 定居点（Lv1，1 人）→ 村庄（Lv2，解锁石科技后 12 金币升级：容量 4 人、刷新加速至原生与 120s 折中值、中央水井 2.2 格半径为坐骑每秒回耐 0.40 且 >=0.40 解除力竭、危急避难不丢刷新进度）→ 城镇（Lv3，解锁铁科技后 16 金币升级：容量 6 人、刷新与难民营同速 120s、保留水井回耐并开放左右双货摊白昼休闲）；
+   - 接入 32 PPU 欧陆石砖暖瓦建筑图集 CitizenSettlementAtlas.png（576×384，8 帧），支持 KEM_CitizenSettlement_v1 持久化与 Channel 17 房主权威双人联机（含客机预授权付费仲裁）。
+3. Phase 3B — 五位外国雇佣兵 48 帧实体、专属机制与独立随船带队（Issue #762 · PR #763，Channel 19）：
+   - 桌面 F5「MOD角色」页与 Android「世界」页新增「外国雇佣兵」开关（默认开启，经通道 1 同步）；
+   - 新增 5 位独立作战外国雇佣兵与 5×48 帧 8 态 32 PPU 图集（Idle/Walk/Attack/Special/Hit/Run/Leisure/Alert）：
+     * M1 苏丹炮兵（6 币，岛上限 4，随船上限 2）：5 HP，8.5 射程重炮主伤 5 + 2.6 半径溅射 3 伤与强击退（冷却 3.2s）；
+     * M3 重装弩手（5 币，岛上限 6，随船上限 2）：4 HP + 2 层脱战自回重甲（脱战 8s 后每 4s 回 1 层），11.5 射程 3 伤破甲贯通 3 目标（冷却 2.5s）；
+     * M4 东方将军（8 币，岛上限 2，随船上限 2）：10 HP + 1 护盾，2.6 近战 / 3.0 半径阔剑横扫 5 伤（冷却 1.7s）+ 6s 战吼光环（12s 冷却、6.0 半径：攻速 ×1.35、受伤与击退 ×0.65）；
+     * M5 欧陆火枪兵（5 币，岛上限 6，随船上限 2）：4 HP，11.0 射程精准 4 伤强击退（冷却 2.1s）；
+     * M10 战国武士（7 币，岛上限 4，随船上限 2）：7 HP，2.4 近战 6 伤（冷却 1.5s），日常露面/临战自动切换玄铁面甲，受近战攻击触发看破弹反（3.5s 冷却、金白火花免伤并击退 6.0）后接 6 伤破甲居合反斩；
+   - 自动平衡左右外墙防线站位，支持独立 Mod 随船带队（不占原版船位、每兵种最多带 2 位、起航即从原岛扣除绝不翻倍、登新岛自动落位）、KEM_ForeignMercenaries_v1 持久化与 Channel 19 联机同步。
+4. Phase 3A — 林间商站、陆运+传送门商队与原址传送门集市（Issue #761 · PR #764，Channel 18）：
+   - 桌面 F5「世界」页与 Android「世界」页新增「商站与商队」开关（默认开启，经通道 1 同步）；
+   - 砍倒林间原生商人营地保留原址废墟，无原生商人营地的岛屿（如 3–5 岛）自动按净空规则生成保底废墟；投入 10 金币重建固定商站与三态金币宝箱（上限 500 币，靠近平滑取币，兼容钱袋无底洞）；
+   - 投入 5 金币发车 5 单位商队（3 商人 + 2 驮驴）：陆路依次巡游主城营火、国民厅聚落与安全码头，全岛活跃传送门 >=2 且存在原址门时自动经最近传送门跃迁遍历原址门集市并跃迁返航；在聚落/码头/原址门停驻 2.6s 与平民互动摆摊掉落 2–3 枚金币，安全返站按 14 + 5×有效节点数 + 4×已建集市站数 将利润入箱（遇险中途撤回获半数利润，0 站撤回无利润）；
+   - 仅原址传送门（!createdByTeleportation）可投入 12 金币建造异域商棚与五兵种主题旗帜、点亮传送门网络集市徽章并接通对应外国雇佣兵招募，玩家新建定点门保持纯交通灯标；接入 4 张新图集、KEM_TradingPostCaravan_v1 持久化与 Channel 18 房主权威联机同步。
+
+二、三端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.18.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.17.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置平滑兼容无损继承（桌面按世界配置平滑扩至 93 项）；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.18.0 build=11.18.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.18.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.18.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.18.0 build=11.18.0 loading...。
+
+【C. Android 2.5.3 纯 Mod 包（产物 A：KingdomEnhancedMod_v11.18.0_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）；Android 2.4.5 已于 v11.15.1 / android-245-beta.18 封版停更，2.4.5 老玩家直接覆盖安装同签名 android-253-beta.11 即可保留存档无缝升级。
+- 本公开包仅含 2.5.3 纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口要求通过三端最新 Release 构建（win251 / mac247-mono / android253 全 0W/0E）、全量 66 套自动化回归（含新增 tests/teleporter-network、tests/citizen-settlement、tests/foreign-mercenaries、tests/trading-post-caravan 与更新后的 tests/world-config-profiles、tests/coop-config-sync、MonoCompatTests、Android AdapterTests 2.5.3 --strict 及全部既有核心与联机套件）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部三份公开纯 Mod ZIP 与本机私有 android-253-beta.11 APK，逐包核验 DLL 元数据精确匹配 11.18.0+<最终合入SHA>、新增 10 张图集打入三端 DLL（桌面 356 / 安卓 110）、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并经 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启冒烟（diff -qr 无损还原沙盒）通过后方可打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.18.0 与 RELEASE_MANIFEST_v11.18.0_*.json 为准。
+- 持续观察与既定边界：传送门网络多站切点与分屏/触控手感、国民厅村庄/城镇水井与双人联机、商队陆运+传送门跃迁与宝箱取币、五位外国雇佣兵 48 帧高密度夜战与独立随船跨岛、Windows 2.5.1 / 2.5.3 现场长局实玩、Steam 双人联机跨岛长局、Android 真机实玩与局域网 UDP 37200 互联、Intel x86_64 实体 Mac；十金币天朝宫廷（Patch_Palace*）、自动上门收税与普通弩手/英雄弓手举旗后排在线扩编保持仅单机边界。

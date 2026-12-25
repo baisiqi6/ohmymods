@@ -315,6 +315,34 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.17.0.0`）与 `AssemblyInformationalVersion`（`11.17.0+<最终合入SHA>`）、Git 标签 `v11.17.0`、三份发布包名、`RELEASE_MANIFEST_v11.17.0*.json`、`release/MOD_V11.17.0版本更新说明.txt` 与 `release/MOD_V11.17.0功能与玩法说明.md` 统一使用 `11.17.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.10` 封包回执、Windows 镜像同步及 Windows 2.5.1 双副本空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.17.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。全生态统一怪物种类跨世界血月/复仇长局、巨臂抛掷怪重击与碰撞修复在高密度夜战及联机下的表现、5× 宽地图超长外墙延伸与老档补齐，连同 Steam 双人联机、Android 局域网直连、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及既定仅单机边界，均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端 11.18.0 批次（2026-12-25）
+
+- 用户已授权基于 `v11.17.0`（`7de97b23`）至 `origin/release/v9.5.13 @ c24824bc` 已合入的全部 4 笔主线合并（PR `#758` / `#760` / `#763` / `#764`），按三端最新发版矩阵同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）** 与 **Android 2.5.3 纯 Mod（产物 A）** 三端正式版，落地「传送门网络 · 三阶段聚落 · 商队商路与原址集市 · 五位外国雇佣兵」四阶段大型向后兼容玩法扩展（桌面按世界独立配置档由 `89` 项扩至 **`93`** 项，另保持桌面全局 `KingdomEnhancedMod.cfg` 含 2 项 `[Giantification]` 设置；Android 端设备配置由 `106` 项扩至 **`110`** 项，含 108 项跨平台配置 + 2 项 `#if ANDROID` 专属配置；新增 10 张 32 PPU PNG 图集，内置资源由桌面 `346` / Android `100` 扩至桌面 **`356`** / Android **`110`**；Android 2.5.3 Harmony Hook owners 由 `539` 扩至 **`592`** + 5 条常规 ARM64 NativeDetour 与 1 条按需 `Mover.Update`；共享联机总线 `CoopRpcTransport` 由 `Channel 1..16` 扩至 **`Channel 1..19`**；完全兼容旧存档，无重开档要求）：
+  1. **Phase 1 — 全岛传送门网络与像素灯标（Issue `#757` / PR `#758`）**：
+     - 桌面 F5「世界」页与 Android「世界」页新增「传送门网络与灯标（`TeleporterNetworkEnabled`）」开关（默认开启，经 `CoopConfigSync` 通道 1 同步）；未配对门保留原版定向建门；已配对门接入全岛活跃传送门网络，按 X 坐标排序，进入原生传送视角后支持左右循环切站选落点（默认定位原配对站，切换自动续期至少 `5s`，跨 `18` 格自动吸附镜头，兼容 PC / 手柄 / 分屏 / Android 短按与 `0.32s / 0.22s` 长按连发）；
+     - 新增 32 PPU 像素灯标（距码头 `<=28` 格最近活跃门显示天蓝码头锚标，其余按 6 色调色板分配彩色灯笼）并暴露 `TeleporterNetworkApi.SetMarketBadge` 集市徽章联动接口；
+  2. **Phase 2 — 国民厅三阶段聚落进化（Issue `#759` / PR `#760`，`Channel 17`）**：
+     - 桌面 F5「世界」页与 Android「世界」页新增「国民厅三阶段聚落进化（`CitizenSettlementEnabled`）」开关（默认开启，经通道 1 同步）；
+     - 国民厅支持三级演进：Lv1 定居点（1 人）→ Lv2 **村庄**（石科技后 **`12` 金币**：容量 `4` 人、刷新冷却加速至 `min(原生, 0.5*(原生+120s))`、中央水井 `2.2` 格半径为坐骑回耐 `0.40/s` 并于 `>=0.40` 解除力竭、危急时避难不丢进度）→ Lv3 **城镇**（铁科技后 **`16` 金币**：容量 `6` 人、刷新冷却提速至与难民营同速 `min(原生, 120s)`、保留水井回耐并开放 `±1.55` 双货摊白昼休闲）；
+     - 接入 `CitizenSettlementAtlas.png`（`576×384`，2×4 共 8 帧，32 PPU 欧陆石砖暖瓦外观）、`KEM_CitizenSettlement_v1` 存档持久化与 `CoopRpcTransport.ChannelCitizenSettlement = 17` 房主权威双人联机（含客机付费仲裁）；
+  3. **Phase 3B — 五位外国雇佣兵 48 帧实体、专属机制与独立随船带队（Issue `#762` / PR `#763`，`Channel 19`）**：
+     - 桌面 F5「MOD角色」页与 Android「世界」页新增「外国雇佣兵（`ForeignMercenariesEnabled`）」开关（默认开启，经通道 1 同步）；
+     - 实装 5 位外国雇佣兵及其 `5×48` 帧 8 态专属 32 PPU 图集（`512×216`，单帧 `64×36`）：**M1 苏丹炮兵**（6 币 / 上限 4 / 5 HP / `8.5` 射程重炮 `5` 伤 + `2.6` 半径 `3` 伤溅射强击退）、**M3 重装弩手**（5 币 / 上限 6 / 4 HP + `2` 层脱战 `8s` 后每 `4s` 自回重甲 / `11.5` 射程 `3` 伤破甲贯通 `3` 目标）、**M4 东方将军**（8 币 / 上限 2 / 10 HP + 1 护盾 / `2.6` 近战 `3.0` 半径横扫 `5` 伤 + `12s` 冷却 `6s` 持续 `6.0` 半径战吼光环：攻速 `×1.35` / 受伤与击退 `×0.65`）、**M5 欧陆火枪兵**（5 币 / 上限 6 / 4 HP / `11.0` 射程精准 `4` 伤强击退）、**M10 战国武士**（7 币 / 上限 4 / 7 HP / `2.4` 近战 `6` 伤 / 日常露面与临战切玄铁面甲 + `3.5s` 冷却近战看破弹反金白火花击退 `6.0` 并接 `6` 伤破甲 `Bolt` 居合反斩）；
+     - 左右外墙自动均衡站位，支持独立 Mod 随船带队（不占原版船位、每兵种最多带 `2` 位、起航即从原岛扣除不翻倍、登新岛自动落位）、`KEM_ForeignMercenaries_v1` 存档持久化与 `CoopRpcTransport.ChannelForeignMercenaries = 19` 联机同步；
+  4. **Phase 3A — 林间商站、陆运+传送门商队与原址传送门集市（Issue `#761` / PR `#764`，`Channel 18`）**：
+     - 桌面 F5「世界」页与 Android「世界」页新增「商站与商队（`TradingPostCaravanEnabled`）」开关（默认开启，经通道 1 同步）；
+     - 砍林自动保留原生商人营地废墟，无原生 `MerchantSpawner` 岛屿（如 3–5 岛）按净空规则自动生成保底废墟；投入 **`10` 金币**重建固定商站与三态金币宝箱（上限 `500` 币，靠近平滑取币，兼容钱袋无底洞）；
+     - 投入 **`5` 金币**发车 5 单位商队（3 商人 + 2 驮驴），陆路依次巡游主城营火、国民厅聚落与安全码头，全岛活跃门 `>=2` 且存在原址门时自动经最近传送门跃迁原址门站并跃迁返航；沿途在聚落/码头/原址门停驻 `2.6s` 与平民互动摆摊掉币（每站 `2–3` 币），返站按 **`14 + 5 × 有效节点数 + 4 × 已建集市站数`** 将利润存入宝箱（遇险中途撤回获半数利润，0 站撤回无利润）；
+     - 仅原址传送门（`!createdByTeleportation`）可投入 **`12` 金币**建异域商棚与五兵种主题旗帜、点亮传送门网络集市徽章并经 `ForeignMercenaryBridge` 接通 Phase 3B 对应雇佣兵招募，玩家新建定点门保持纯交通灯标；新增 4 张 32 PPU 图集（`TradingPostAtlas` / `TradingChestAtlas` / `PortalMarketStallAtlas` / `PortalMarketBannersAtlas`）、`KEM_TradingPostCaravan_v1` 持久化与 `CoopRpcTransport.ChannelTradingPostCaravan = 18` 房主权威联机同步。
+  整批包含四项大型向后兼容新功能且无旧存档或既有配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.17.0` → **`11.18.0`**。
+- 本批在单一 GitHub Public Release `v11.18.0` 提供三份 **100% 独立纯 Mod 正式包**与全量中文更新/玩法说明（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.18.0_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.18.0_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.18.0_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）。
+  一体化私测 APK `android-253-beta.11`（沿用原版 `versionCode=25978` 与同私钥签名支持直接原地覆盖升级）严格仅保留本机 `.local/releases/android-253-beta.11/`，不入仓亦不公开上传。已停更历史基线保留归档：`Android 2.4.5` 封版于 `v11.15.1 / android-245-beta.18`，Mac 2.4.0 IL2CPP 为 `v11.0.0`，Windows 2.4.3 为 `v11.1.0`，Windows 2.4.0 为 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.18.0.0`）与 `AssemblyInformationalVersion`（`11.18.0+<最终合入SHA>`）、Git 标签 `v11.18.0`、三份发布包名、`RELEASE_MANIFEST_v11.18.0*.json`、`release/MOD_V11.18.0版本更新说明.txt` 与 `release/MOD_V11.18.0功能与玩法说明.md` 统一使用 `11.18.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.11` 封包回执、Windows 镜像同步及 Windows 2.5.1 双副本空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.18.0+<最终合入SHA>`、新增 10 张 PNG 图集打入三端 DLL（桌面 `356` / Android `110`）、零游戏文件泄漏扫描 0 命中后再打标发布。传送门网络多站切换、国民厅村庄/城镇水井与双人联机、商队陆运/传送门跃迁与宝箱取币、五位外国雇佣兵 48 帧战斗演出与独立随船跨岛实玩，连同 Windows 2.5.1 / 2.5.3 现场长局、Steam 双人联机、Android 真机实玩、Intel x86_64 实体 Mac 及既定仅单机边界，均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
