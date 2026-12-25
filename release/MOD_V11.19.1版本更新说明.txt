@@ -1,0 +1,62 @@
+Kingdom Enhanced Mod 11.19.1 — Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono（兼容 2.4.7）+ Android 2.5.3 / 2.5.4 全端正式修订版（6 项实机修复与美术精修 + 三端游戏底座同步升级）
+
+本批基于 v11.19.0（95eef171）之后合入的 10 个已审合提交（至 030b8b96），按全端最新底座矩阵发布 4 份公开纯 Mod 正式包：Windows 2.5.1–2.5.5 x64（IL2CPP）、Mac 2.5.3 Mono（Universal 2，兼容 2.4.7 Mono）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.5.4 纯 Mod（产物 A）。本批全部为 Bug 修复、美术/界面精修与游戏底座升级，无新增玩法开关、完全兼容旧存档与既有配置（桌面按世界配置保持 93 项，Android 配置保持 111 项，Harmony Hook owners 因 PR #776 增至 593，内置像素资源因新增 2 张木牌图集扩至桌面 358 / Android 112，共享联机总线保持 Channel 1..19）。按 VERSIONING.md 整批最高变更类型递增一次 PATCH：v11.19.0 → v11.19.1。
+注：本批为 PATCH 修订版无新增玩法，完整功能与图文玩法图鉴沿用 V11.19.0（MOD_V11.19.0玩法图鉴 HTML / PDF 及 MOD_V11.19.0功能与玩法说明.md）；Issue #788 Retina 高分屏面板缩放已排入下一批，不纳入本版。
+
+【发布矩阵与合规红线】
+- Windows 底座升级至 2.5.5 IL2CPP（Build 26092，Unity 6000.3.8f1），单包继续向下兼容 2.5.1–2.5.5；
+- Mac 底座升级至 2.5.3 Mono（Universal 2 / ARM64），单包及 launcher.command 同时兼容 Mac 2.5.3 与 2.4.7 Mono；
+- Android 公开纯 Mod（产物 A）同时提供 2.5.3 与 2.5.4（versionCode=26034）两份独立分包，内置 [AssemblyMetadata("GameInteropVersion")] 与 IL 结构双向门控，严防混装；本机/归档私有内测 APK（android-253-beta.13）基于 ca4d 2.5.3 底座与长期私钥签名（严禁绕过 2.5.4 原厂 PairIP），不入仓亦不上传 GitHub Release；
+- 全部 4 份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。
+
+一、本批核心修复与体验精修（6 项）
+1. 诸葛孔明林间草庐二阶段选址兜底与日志（#769 / PR #770）：
+   - 当林区严格规则无合适空地时，自动切换二阶段 ForestFallback 选址（自营火 14 格起按 0.5 格步进避让障碍并优先保留 1.25 格树距），减少特定宽/窄林地图刷不出诸葛草庐的情况，并输出清晰选址日志。
+2. Android 巨化狂战士裁切 API 保护与空档启动判空修复（#771 / PR #772 + PR #786）：
+   - Android 端隔离已被 Unity 裁切的 Rigidbody2D.set_mass 调用并新增嵌套类型 ICall 严苛门控，消除 Android 巨化狂战士时的原生异常；
+   - 修复空档启动期访问 NetworkBigBoss.Instance 为空导致的巨化系统判空异常。
+3. 埃及 6 岛坐骑刷点重载防重生成与老档重复骨架马清理（#773 / PR #776）：
+   - 新增 PatchRide_SteedSpawnTrigger_Guard 拦阻读档后重复触发原生 SteedSpawnTrigger，并对老档已有重复 SkeletonHorse 按「在骑 > 入厩 > 野生」优先级自动去重清理。
+4. 新踏上坐骑岛首次存盘失败弹窗修复（#775 / PR #778）：
+   - 修复首次登陆坐骑岛时因原生岛槽尚未分配导致 MountIslandGemRewards.BeginIslandSave 误报保存失败的问题（延迟至 CaptureIslandSave 绑定并在 EndIslandSave 保持 fail-closed 护栏），同步补齐英雄/共享银行/火枪手存档保护。
+5. 商站/传送门集市与国民厅聚落 6 帧像素木牌美术替换（#777 / PR #779）：
+   - 新增 32 PPU 像素木牌图集 TradingPostSignAtlas.png（192×48，重建/发车/建集市/招募 4 帧）与 CitizenSettlementSignAtlas.png（96×48，升村庄/升城镇 2 帧）替换原简易占位牌，使内置资源扩至桌面 358 份 / Android 112 份。
+6. 坐骑岛详情地图去翻页单页全显与脚底接地优化（#774 / PR #780）：
+   - 取消坐骑岛详情分页器改为单页全显所有坐骑、隐士与神像，统一剪影比例尺度并采用脚底接地自然探出岸线的排布方式，观感更紧凑直观。
+
+二、三端游戏底座升级（3 项）
+1. Windows 2.5.5 IL2CPP 底座升级（#783 / PR #784）：
+   - 对齐 Steam Windows 2.5.5（Build 26092，Unity 6000.3.8f1 / Metadata v39）新 interop 与 BepInEx 6.0.0-be.793 底座，单包覆盖 Windows 2.5.1–2.5.5 x64。
+2. Mac 2.5.3 Mono 底座升级（#782 / PR #785）：
+   - 基于 Mac 2.5.3 Mono（Universal 2）编译并验证，配套新版 launcher.command 同时支持 Mac 2.5.3 与 2.4.7 Mono，保持严格 4 插件 DLL / 0 冲突 BCL shim、5 规则 MacMonoHotPath 与默认增量 GC。
+3. Android 2.5.4 纯 Mod 支持与双向严苛门控（#781 / PR #787）：
+   - 完整保留 Android 2.5.3 纯 Mod 包，并新增 Android 2.5.4（versionCode=26034）纯 Mod 包；两包通过程序集元数据与 AdapterTests --strict 双向校验隔离，请务必按设备上实际游戏版本选择对应压缩包，切勿混装。
+
+三、四份公开纯 Mod 包安装与升级说明（操作前务必先备份存档与配置）
+
+【A. Windows 2.5.1–2.5.5 x64（KingdomEnhancedMod_v11.19.1_Windows251-255_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 若游戏刚通过 Steam 更新至 2.5.3 / 2.5.5（重要！）：先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 目录，再将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级），让 BepInEx 首启重新生成对应版本 interop（约 30–60 秒）；已有 93 项世界配置、主题偏好、缩放与存档全部保留。
+3. 若游戏本体未变且已装 v11.2.0–v11.19.0：直接解压覆盖到游戏根目录即可。启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.19.1 build=11.19.1。
+
+【B. Mac 2.5.3 Mono（兼容 2.4.7，KingdomEnhancedMod_v11.19.1_Mac253_Mono.zip）】
+1. 仅适用于 Mac 2.5.3 或 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录再迁回个人配置（勿覆盖新版 BepInEx.cfg；绝不修改 .app）。
+2. 浏览器下载后仅对 3 个入口文件非递归解除 Gatekeeper 隔离：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.19.1.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.19.1 build=11.19.1 loading...。
+
+【C. Android 2.5.3 纯 Mod（产物 A：KingdomEnhancedMod_v11.19.1_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）！切勿装入 2.5.4 设备。
+- 完全退出游戏后将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可无损更新（保留本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+【D. Android 2.5.4 纯 Mod（产物 A：KingdomEnhancedMod_v11.19.1_Android254_PureMod.zip）】
+- 仅适用于已自行配置兼容 LemonLoader 的 Android 2.5.4（versionCode=26034）设备！切勿装入 2.5.3 设备。
+- 本公开包严格仅含 2.5.4 纯 Mod DLL 与校验说明（不含游戏 APK、LemonLoader 或任何 PairIP 绕过组件）；部署路径同上：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+
+四、验证关口与持续观察边界
+- 合入前发布关口要求通过四路 Release 构建（win255 / mac253-mono / android253 / android254 全 0W/0E）、全量核心回归测试（含 MonoCompatTests、GiantificationTests、swamp-lizard-egg-recovery、mount-island-gems、native-map-icons / runtime / shore-art、zhuge-kongming-eastwind、citizen-settlement、trading-post-caravan、AdapterTests --strict 2.5.3 与 2.5.4 双向校验、android-embedded-startup 等）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部 5 份产物（4 份公开纯 Mod ZIP + 私有 android-253-beta.13 APK），逐包核验 DLL 元数据精确等于 11.19.1+<最终合入SHA>、内置资源桌面 358 / Android 112、Mac 严格 4 DLL / 0 冲突 shim、零游戏文件泄漏扫描 0 命中后再打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.19.1 与 RELEASE_MANIFEST_v11.19.1_*.json 为准。
+- 持续观察与既定边界：Windows 2.5.5 与 Mac 2.5.3 实机长局、Android 2.5.4 纯 Mod 真机实测、Issue #788 Retina 高分屏面板缩放（排入下一批）、Steam 双人联机跨岛长局、Intel x86_64 实体 Mac 及既定仅单机边界（十金币天朝宫廷、自动上门收税、普通弩手/英雄弓手举旗后排在线扩编）。

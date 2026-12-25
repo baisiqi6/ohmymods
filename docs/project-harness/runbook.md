@@ -75,7 +75,7 @@ Mac 开发机同步的 Windows 2.5.5 Interop 与 BepInEx core 引用位于 `.loc
   -p:BepInExCoreDir=/Applications/ohmymods-247-mono/BepInEx/core
 ```
 
-多端编译回归与发布矩阵现精简为 **3 端最新 Release（2026-12-23 定案，2026-12-25 扩展 Android 2.5.4 纯 Mod）**：Windows IL2CPP（`win255`，覆盖 2.5.5）、Mac Mono（`mac247-mono`）与 Android IL2CPP（`android-2.5.3` 与 `android-2.5.4` 纯 Mod；私有重签 APK 暂沿用 `android-253-beta.13` / `ca4d`）；已停发旧游戏版本（`mac240 / win243 / win248 / android-2.4.0 / android-2.4.5`）不再作为日常强制回归与发版目标（`android-2.4.5` 于 `v11.15.1 / beta.18` 封版归档）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
+多端编译回归与发布矩阵现精简为 **3 端最新 Release（2026-12-23 定案，2026-12-25 扩展 Android 2.5.4 纯 Mod）**：Windows IL2CPP（`win255`，覆盖 2.5.5）、Mac Mono（`mac253-mono`）与 Android IL2CPP（`android-2.5.3` 与 `android-2.5.4` 纯 Mod；私有重签 APK 暂沿用 `android-253-beta.13` / `ca4d`）；已停发旧游戏版本（`mac240 / win243 / win248 / android-2.4.0 / android-2.4.5`）不再作为日常强制回归与发版目标（`android-2.4.5` 于 `v11.15.1 / beta.18` 封版归档）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
 
 ### Android IL2CPP 纯 Mod 构建与门控（2.5.3 / 2.5.4，2026-12-25，Issue #781）
 
