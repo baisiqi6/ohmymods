@@ -33,7 +33,7 @@ internal static class PatchWorld_GreedHurler
     private const string OverlayName = "KEM_GreedHurlerOverlay", VictimName = "KEM_GreedHurlerVictim";
     private const int PlayerOne = 0, QueueLimit = 64;
     private const float SendTtl = 1f, ReceiveTtl = 2f;
-    private const float ProvokeSeconds = 2.5f, WaveRefreshSeconds = 0.5f, IndefinitePause = 1e6f;
+    private const float WaveRefreshSeconds = 0.5f, IndefinitePause = 1e6f;
 
     private sealed class Hurler
     {
@@ -44,15 +44,19 @@ internal static class PatchWorld_GreedHurler
         internal int OrigInitialHp, OrigHp, OrigHitDamage, OrigWallHitDamage, OrigPhysicalLayer;
         internal float OrigWalkSpeed, OrigRetreatSpeed, OrigMass, OrigPause, OrigSpeed, OrigFacing, OrigGoalX, OrigGoalSpeed;
         internal Mover.GoalMode OrigGoalMode;
+        internal RigidbodyType2D OrigBodyType;
         internal Rect OrigHitBox;
         internal bool OrigRearingDisabled, OrigRetreatAtDawn, OrigDestroyOnDeath, OrigAttacking, OrigDespawnOnLoad;
+        internal bool HasOrigRearing, DeathBodyFrozen, DeathCollidersDisabled;
         internal SpriteRenderer Renderer;
+        internal Material NormalMaterial;
         internal readonly List<SpriteRenderer> OwnsHide = new();
+        internal readonly List<Collider2D> DisabledColliders = new();
         internal Pose Action;
         internal sbyte Facing;
         internal float Elapsed, Flash, Cooldown, MeleeWait, RetreatElapsed;
-        internal float ProvokeTimer, WaveRefreshWait, WaveTargetX, WaveMultiplier;
-        internal bool ImpactDone, Retreating, HasEngaged, MeleeSelfDefense;
+        internal float WaveRefreshWait, WaveTargetX, WaveMultiplier;
+        internal bool ImpactDone, Retreating, HasEngaged;
         internal int ThrowsUsed, AnnouncedGeneration, NetId;
         internal VictimFlight Held;
     }
@@ -85,10 +89,12 @@ internal static class PatchWorld_GreedHurler
     private static readonly List<(Hurler Owner, VictimFlight Victim, Message Message, double Expires)> Sends = new();
     private static readonly List<(int Generation, Message Message, double Expires)> Receives = new();
     private static readonly HashSet<int> Waiting = new();
+    private static readonly HashSet<int> HitUnits = new();
     private static ColliderBuffer _query;
     private static ContactFilter2D _wallFilter, _unitFilter, _victimFilter;
     private static bool _atlasLoadFailed;
     private static Sprite[] _frames, _victimFrames;
+    private static Material _flashMaterial;
 
     static PatchWorld_GreedHurler()
     {
@@ -206,7 +212,6 @@ internal static class PatchWorld_GreedHurler
             {
                 __instance._mover.Pause(__instance._personalStunRecoveryTime);
                 __instance._rigidbody.linearVelocity = new Vector2(__0.x * 0.2f, __0.y * 0.35f);
-                entry.ProvokeTimer = ProvokeSeconds;
             }
             return false;
         }
@@ -229,7 +234,6 @@ internal static class PatchWorld_GreedHurler
             var entry = FindHurler(__instance);
             if (entry == null || entry.Action == Pose.Death || DamageableInvulnerable(__instance)) return;
             entry.Flash = FlashSeconds;
-            entry.ProvokeTimer = ProvokeSeconds;
             if (entry.Authority && entry.Action != Pose.Grab)
                 Queue(entry, Event.ActionState, pose: Pose.Hit);
         }
@@ -330,6 +334,7 @@ internal static class PatchWorld_GreedHurler
                 entry.OrigHitBox = boss.hitBox;
                 entry.OrigMass = boss._rigidbody.mass;
                 entry.OrigRearingDisabled = boss._rearingTrigger.Disabled;
+                entry.HasOrigRearing = true;
                 entry.OrigPhysicalLayer = boss._physicalCollider.gameObject.layer;
                 entry.OrigRetreatAtDawn = boss.retreatAtDawn;
                 entry.OrigDespawnOnLoad = boss.despawnOnLoad;
@@ -359,13 +364,29 @@ internal static class PatchWorld_GreedHurler
 #endif
                 boss.walkSpeed = (entry.OrigWalkSpeed > 0f ? entry.OrigWalkSpeed : 1f) * 1.35f;
                 boss.retreatSpeed = Mathf.Max(entry.OrigRetreatSpeed, boss.walkSpeed * 1.5f);
-                boss.hitDamage = 3;
-                boss.wallHitDamage = 4;
+                boss.hitDamage = UnitMeleeDamage;
+                boss.wallHitDamage = WallDamageNominal;
+                boss._rearingTrigger.Disabled = false;
+                int layer = LayerMask.NameToLayer("CollideWithObstacles");
+                if (layer >= 0) boss._physicalCollider.gameObject.layer = layer;
+                var damageCollider = boss.GetComponent<Collider2D>();
+                if (damageCollider != null) damageCollider.enabled = true;
+                boss._physicalCollider.enabled = true;
+                var rearingCollider = boss._rearingTrigger.GetComponent<Collider2D>();
+                if (rearingCollider != null) rearingCollider.enabled = true;
                 boss._mover.Stop();
             }
 
             HideRenderers(boss.gameObject, entry.OwnsHide);
             entry.Renderer = CreateRenderer(OverlayName, boss.transform, boss._spriteRenderer);
+            entry.NormalMaterial = entry.Renderer.sharedMaterial;
+            var normal = entry.NormalMaterial;
+            if (_flashMaterial == null && normal != null && (normal.HasProperty("_Overlay") || normal.HasProperty("_Flash")))
+            {
+                _flashMaterial = new Material(normal) { hideFlags = HideFlags.DontUnloadUnusedAsset };
+                if (_flashMaterial.HasProperty("_Overlay")) _flashMaterial.SetColor("_Overlay", Color.white);
+                if (_flashMaterial.HasProperty("_Flash")) _flashMaterial.SetFloat("_Flash", 1f);
+            }
             DrawHurler(entry);
             return entry;
         }
@@ -384,42 +405,59 @@ internal static class PatchWorld_GreedHurler
         Sends.RemoveAll(p => p.Owner == entry);
         if (entry.Held != null) AbortGrab(entry.Held, send: false);
         var boss = entry.Boss;
-        if (boss != null && entry.HostAi != null)
+        if (boss != null)
         {
-            boss._fsm = entry.HostAi;
-            if (!boss.gameObject.activeInHierarchy || entry.Action == Pose.Death) ResetFreeze(boss);
-            boss.walkSpeed = entry.OrigWalkSpeed;
-            boss.retreatSpeed = entry.OrigRetreatSpeed;
-            boss.hitDamage = entry.OrigHitDamage;
-            boss.wallHitDamage = entry.OrigWallHitDamage;
-            boss.hitBox = entry.OrigHitBox;
-            boss.retreatAtDawn = entry.OrigRetreatAtDawn;
-            boss.despawnOnLoad = entry.OrigDespawnOnLoad;
-            boss.isAttacking = entry.OrigAttacking;
-            if (boss.damageable != null)
+            if (entry.DeathBodyFrozen && boss._rigidbody != null)
             {
-                boss.damageable.initialHitPoints = entry.OrigInitialHp;
-                boss.damageable.hitPoints = entry.OrigHp;
-                boss.damageable.destroyOnDeath = entry.OrigDestroyOnDeath;
+                boss._rigidbody.bodyType = entry.OrigBodyType;
+                boss._rigidbody.linearVelocity = Vector2.zero;
+                entry.DeathBodyFrozen = false;
             }
+            foreach (var collider in entry.DisabledColliders)
+                if (collider != null) collider.enabled = true;
+            entry.DisabledColliders.Clear();
+            entry.DeathCollidersDisabled = false;
+            if (entry.HasOrigRearing && boss._rearingTrigger != null)
+            {
+                boss._rearingTrigger.Disabled = entry.OrigRearingDisabled;
+                entry.HasOrigRearing = false;
+            }
+            if (entry.HostAi != null)
+            {
+                boss._fsm = entry.HostAi;
+                if (!boss.gameObject.activeInHierarchy || entry.Action == Pose.Death) ResetFreeze(boss);
+                boss.walkSpeed = entry.OrigWalkSpeed;
+                boss.retreatSpeed = entry.OrigRetreatSpeed;
+                boss.hitDamage = entry.OrigHitDamage;
+                boss.wallHitDamage = entry.OrigWallHitDamage;
+                boss.hitBox = entry.OrigHitBox;
+                boss.retreatAtDawn = entry.OrigRetreatAtDawn;
+                boss.despawnOnLoad = entry.OrigDespawnOnLoad;
+                boss.isAttacking = entry.OrigAttacking;
+                if (boss.damageable != null)
+                {
+                    boss.damageable.initialHitPoints = entry.OrigInitialHp;
+                    boss.damageable.hitPoints = entry.OrigHp;
+                    boss.damageable.destroyOnDeath = entry.OrigDestroyOnDeath;
+                }
 #if !ANDROID
-            if (boss._rigidbody != null) boss._rigidbody.mass = entry.OrigMass;
+                if (boss._rigidbody != null) boss._rigidbody.mass = entry.OrigMass;
 #endif
-            if (boss._rearingTrigger != null) boss._rearingTrigger.Disabled = entry.OrigRearingDisabled;
-            if (boss._physicalCollider != null) boss._physicalCollider.gameObject.layer = entry.OrigPhysicalLayer;
-            if (boss._mover != null)
-            {
-                boss._mover.UnPause();
-                if (entry.OrigPause is > 0f and < IndefinitePause) boss._mover._pauseTimeout = entry.OrigPause;
-                boss._mover.SetSpeed(entry.OrigSpeed);
-                if (entry.OrigGoalMode == Mover.GoalMode.Position)
-                    boss._mover.SetGoalNoHaglet(entry.OrigGoalX, entry.OrigGoalSpeed);
-                else if (entry.OrigGoalMode == Mover.GoalMode.Object && boss._mover._goalObject != null)
-                    boss._mover.SetGoal(boss._mover._goalObject, entry.OrigGoalSpeed, boss._mover._goalOffset, boss._mover._goalOffsetMode);
+                if (boss._physicalCollider != null) boss._physicalCollider.gameObject.layer = entry.OrigPhysicalLayer;
+                if (boss._mover != null)
+                {
+                    boss._mover.UnPause();
+                    if (entry.OrigPause is > 0f and < IndefinitePause) boss._mover._pauseTimeout = entry.OrigPause;
+                    boss._mover.SetSpeed(entry.OrigSpeed);
+                    if (entry.OrigGoalMode == Mover.GoalMode.Position)
+                        boss._mover.SetGoalNoHaglet(entry.OrigGoalX, entry.OrigGoalSpeed);
+                    else if (entry.OrigGoalMode == Mover.GoalMode.Object && boss._mover._goalObject != null)
+                        boss._mover.SetGoal(boss._mover._goalObject, entry.OrigGoalSpeed, boss._mover._goalOffset, boss._mover._goalOffsetMode);
+                }
+                var scale = boss.transform.localScale;
+                scale.x = entry.OrigFacing;
+                boss.transform.localScale = scale;
             }
-            var scale = boss.transform.localScale;
-            scale.x = entry.OrigFacing;
-            boss.transform.localScale = scale;
         }
         DestroyRenderer(entry.Renderer);
         RestoreRenderers(entry.OwnsHide);
@@ -507,7 +545,6 @@ internal static class PatchWorld_GreedHurler
 
         entry.Cooldown -= delta;
         entry.MeleeWait -= delta;
-        entry.ProvokeTimer -= delta;
         entry.WaveRefreshWait -= delta;
         var kingdom = Managers.Inst?.kingdom;
         if (kingdom == null) return;
@@ -551,18 +588,16 @@ internal static class PatchWorld_GreedHurler
             {
                 entry.ImpactDone = true;
                 var wall = FindMeleeTarget(entry, entry.Facing, structure: true);
+                // Keep the wall boundary for this impact even if the punch destroys it.
+                float wallLimit = wall != null ? wall.transform.position.x * entry.Facing : float.PositiveInfinity;
                 if (wall != null)
                 {
                     entry.HasEngaged = true;
-                    wall.ReceiveDamage(UnityEngine.Random.Range(3, 5), boss.gameObject, DamageSource.Ogre, Vector2.zero);
+                    wall.ReceiveDamage(UnityEngine.Random.Range(WallDamageMin, WallDamageMax + 1), boss.gameObject, DamageSource.Ogre, Vector2.zero);
+                    if (CameraMarshaller.InstExists)
+                        CameraMarshaller.Inst?.GetClosestCamera(boss.transform)?.Shake((Vector2)boss.transform.position, MeleeCameraShake);
                 }
-                else if (entry.MeleeSelfDefense && entry.ProvokeTimer > 0f)
-                {
-                    var unit = FindMeleeTarget(entry, entry.Facing, structure: false);
-                    var body = unit != null ? unit.GetComponentInParent<Rigidbody2D>() : null;
-                    if (body != null && body.bodyType == RigidbodyType2D.Dynamic)
-                        body.AddForce(new Vector2(entry.Facing * 4f, 1.5f), ForceMode2D.Impulse);
-                }
+                HitMeleeUnits(entry, wallLimit);
             }
             if (entry.Elapsed < 10f * MeleeFrameSeconds) return;
         }
@@ -579,13 +614,12 @@ internal static class PatchWorld_GreedHurler
 
         if (CanThrow(entry.ThrowsUsed, entry.Cooldown, canAct) && TryGrab(entry, kingdom, facing)) return;
         bool wallAhead = FindMeleeTarget(entry, facing, structure: true) != null;
-        if (entry.MeleeWait <= 0f && (wallAhead || entry.ProvokeTimer > 0f
-                && FindMeleeTarget(entry, facing, structure: false) != null))
+        bool unitAhead = !wallAhead && FindMeleeTarget(entry, facing, structure: false) != null;
+        if (entry.MeleeWait <= 0f && (wallAhead || unitAhead))
         {
             boss._mover.ForceStop();
             entry.MeleeWait = MeleeCooldown;
             entry.ImpactDone = false;
-            entry.MeleeSelfDefense = !wallAhead;
             SetPose(entry, Pose.Melee, facing);
             return;
         }
@@ -621,16 +655,47 @@ internal static class PatchWorld_GreedHurler
         SetPose(entry, Pose.Walk, facing);
     }
 
+    private static void FreezeDeathState(Hurler entry)
+    {
+        var boss = entry.Boss;
+        if (boss == null) return;
+        if (boss._rigidbody != null && !entry.DeathBodyFrozen)
+        {
+            entry.OrigBodyType = boss._rigidbody.bodyType;
+            entry.DeathBodyFrozen = true;
+            boss._rigidbody.bodyType = RigidbodyType2D.Kinematic;
+            boss._rigidbody.linearVelocity = Vector2.zero;
+        }
+        if (!entry.DeathCollidersDisabled)
+        {
+            entry.DeathCollidersDisabled = true;
+            foreach (var collider in boss.GetComponentsInChildren<Collider2D>(true))
+            {
+                if (collider == null || !collider.enabled) continue;
+                entry.DisabledColliders.Add(collider);
+                collider.enabled = false;
+            }
+            if (boss._rearingTrigger != null)
+            {
+                if (!entry.HasOrigRearing)
+                {
+                    entry.OrigRearingDisabled = boss._rearingTrigger.Disabled;
+                    entry.HasOrigRearing = true;
+                }
+                boss._rearingTrigger.Disabled = true;
+            }
+        }
+    }
+
     private static void BeginDeath(Hurler entry)
     {
         if (entry.Action == Pose.Death) return;
         if (entry.Held != null) AbortGrab(entry.Held);
-        SetPose(entry, Pose.Death, entry.Facing);
         var boss = entry.Boss;
         boss.isAttacking = false;
         boss._mover.ForceStop();
         boss._mover.Pause(float.MaxValue);
-        boss._rearingTrigger.Disabled = true;
+        SetPose(entry, Pose.Death, entry.Facing);
         var managers = Managers.Inst;
         if (managers == null) return;
 
@@ -656,25 +721,37 @@ internal static class PatchWorld_GreedHurler
         return Physics2D.OverlapArea(min, max, filter, _query);
     }
 
+    private static int QueryMeleeTargets(Vector3 origin, sbyte facing, bool structure)
+    {
+        float back = origin.x - 0.25f * facing;
+        float front = origin.x + 1.55f * facing;
+        return Query(new Vector2(Mathf.Min(back, front), origin.y - 0.1f),
+            new Vector2(Mathf.Max(back, front), origin.y + 1.75f), structure ? _wallFilter : _unitFilter);
+    }
+
+    private static Damageable MeleeCandidate(Collider2D collider, float originX, sbyte facing, bool structure)
+    {
+        if (collider == null) return null;
+        var candidate = collider.GetComponentInParent<Damageable>();
+        if (candidate == null || DamageableIsDead(candidate)
+            || (candidate.surface == DamageSurface.Structure) != structure
+            || !IsMeleeAhead(originX, candidate.transform.position.x, facing)
+            || !candidate.IsDamagedBy(DamageSource.Ogre))
+            return null;
+        return candidate;
+    }
+
     private static Damageable FindMeleeTarget(Hurler entry, sbyte facing, bool structure)
     {
-        var boss = entry.Boss;
-        Vector3 origin = boss.transform.position;
-        float front = origin.x + 1.45f * facing;
-        int count = Query(new Vector2(Mathf.Min(origin.x, front), origin.y - 0.1f),
-            new Vector2(Mathf.Max(origin.x, front), origin.y + 1.4f), structure ? _wallFilter : _unitFilter);
+        Vector3 origin = entry.Boss.transform.position;
+        int count = QueryMeleeTargets(origin, facing, structure);
         Damageable best = null;
         float distance = float.PositiveInfinity;
         for (int i = 0; i < count; i++)
         {
             var collider = _query[i];
-            if (collider == null) continue;
-            var candidate = collider.GetComponentInParent<Damageable>();
-            if (candidate == null || DamageableIsDead(candidate)
-                || (candidate.surface == DamageSurface.Structure) != structure
-                || (candidate.damagedBy & DamageSource.Ogre) == 0
-                || (!candidate.alwaysAttackable && DamageableInvulnerable(candidate)))
-                continue;
+            var candidate = MeleeCandidate(collider, origin.x, facing, structure);
+            if (candidate == null) continue;
             var bounds = collider.bounds;
             float x = Mathf.Clamp(origin.x, bounds.min.x, bounds.max.x);
             float next = Mathf.Abs(x - origin.x);
@@ -683,6 +760,22 @@ internal static class PatchWorld_GreedHurler
             distance = next;
         }
         return best;
+    }
+
+    private static void HitMeleeUnits(Hurler entry, float wallLimit)
+    {
+        var boss = entry.Boss;
+        Vector3 origin = boss.transform.position;
+        int count = QueryMeleeTargets(origin, entry.Facing, structure: false);
+        HitUnits.Clear();
+        for (int i = 0; i < count; i++)
+        {
+            var unit = MeleeCandidate(_query[i], origin.x, entry.Facing, structure: false);
+            if (unit == null || !IsMeleeUnitInRange(origin.x, unit.transform.position.x, entry.Facing, wallLimit)
+                || !HitUnits.Add(unit.GetInstanceID()))
+                continue;
+            unit.ReceiveDamage(UnitMeleeDamage, boss.gameObject, DamageSource.Ogre, new Vector2(entry.Facing * 6f, 2.2f));
+        }
     }
 
     private static Wall GetStandingWall(Kingdom kingdom, Side side)
@@ -1028,10 +1121,15 @@ internal static class PatchWorld_GreedHurler
 
     private static void SetPose(Hurler entry, Pose pose, sbyte facing, bool restart = false)
     {
-        if (!restart && entry.Action == pose && entry.Facing == facing) return;
+        if (!restart && entry.Action == pose && entry.Facing == facing)
+        {
+            if (pose == Pose.Death) FreezeDeathState(entry);
+            return;
+        }
         if (entry.Action != pose || restart) entry.Elapsed = 0f;
         entry.Action = pose;
         entry.Facing = facing;
+        if (pose == Pose.Death) FreezeDeathState(entry);
         if (entry.Authority && pose != Pose.Grab) Queue(entry, Event.ActionState);
     }
 
@@ -1074,8 +1172,10 @@ internal static class PatchWorld_GreedHurler
         if (entry.Held != null) frame = Math.Min(frame, ReleaseFrame - 1);
         renderer.sprite = _frames[frame];
         renderer.flipX = FacingSign(entry.Boss.transform.localScale.x) != entry.Facing;
+        bool flash = entry.Action != Pose.Death && entry.Flash > 0f;
+        renderer.sharedMaterial = flash && _flashMaterial != null ? _flashMaterial : entry.NormalMaterial;
         renderer.color = entry.Action == Pose.Death ? new Color(1f, 0.65f, 0.85f)
-            : entry.Flash > 0f ? new Color(1f, 0.35f, 0.35f) : Color.white;
+            : flash && _flashMaterial == null ? new Color(1f, 0.85f, 0.55f) : Color.white;
         renderer.enabled = entry.Action != Pose.Death || entry.Elapsed < DeathSeconds;
     }
 
@@ -1099,6 +1199,24 @@ internal static class PatchWorld_GreedHurler
         }
     }
 
+    private static Material _cleanSharedMaterial;
+
+    internal static Material ResolveSharedMaterial(SpriteRenderer source)
+    {
+        var mat = source != null ? source.sharedMaterial : null;
+        if (mat == null) return null;
+        var hasOverlay = mat.HasProperty("_Overlay") && mat.GetColor("_Overlay").a > 0.001f;
+        var hasFlash = mat.HasProperty("_Flash") && mat.GetFloat("_Flash") > 0.001f;
+        if (!hasOverlay && !hasFlash) return mat;
+        if (_cleanSharedMaterial == null || _cleanSharedMaterial.shader != mat.shader)
+        {
+            _cleanSharedMaterial = new Material(mat) { hideFlags = HideFlags.DontUnloadUnusedAsset };
+            if (_cleanSharedMaterial.HasProperty("_Overlay")) _cleanSharedMaterial.SetColor("_Overlay", Color.clear);
+            if (_cleanSharedMaterial.HasProperty("_Flash")) _cleanSharedMaterial.SetFloat("_Flash", 0f);
+        }
+        return _cleanSharedMaterial;
+    }
+
     private static SpriteRenderer CreateRenderer(string name, Transform parent, SpriteRenderer source)
     {
         var obj = new GameObject(name);
@@ -1106,8 +1224,10 @@ internal static class PatchWorld_GreedHurler
         var renderer = obj.AddComponent<SpriteRenderer>();
         if (source != null)
         {
+            obj.layer = source.gameObject.layer;
             renderer.sortingLayerID = source.sortingLayerID;
             renderer.sortingOrder = source.sortingOrder;
+            renderer.sharedMaterial = ResolveSharedMaterial(source);
         }
         return renderer;
     }
@@ -1162,11 +1282,12 @@ internal static class PatchWorld_GreedHurler
             stream.CopyTo(buffer);
             if (!ImageConversion.LoadImage(texture, buffer.ToArray(), false) || texture.width != width || texture.height != height)
                 throw new InvalidDataException(resource + " dimensions");
+            float ppu = length == MainFrames ? MainPixelsPerUnit : VictimPixelsPerUnit;
             for (int i = 0; i < length; i++)
             {
                 var (x, y) = length == MainFrames ? MainCell(i) : (VictimCellX(i), 0);
                 frames[i] = Sprite.Create(texture, new Rect(x, y, cellWidth, cellHeight),
-                    new Vector2(0.5f, 0f), PixelsPerUnit, 0u, SpriteMeshType.FullRect);
+                    new Vector2(0.5f, 0f), ppu, 0u, SpriteMeshType.FullRect);
                 if (frames[i] == null) throw new InvalidDataException(resource + " frame " + i);
                 frames[i].hideFlags = HideFlags.DontUnloadUnusedAsset;
             }

@@ -5,9 +5,11 @@ namespace KingdomEnhancedMod;
 
 internal static class GreedHurlerPolicy
 {
-    internal const float PixelsPerUnit = 32f;
+    internal const float MainPixelsPerUnit = 21f, VictimPixelsPerUnit = 32f;
     internal const int MainFrames = 48, VictimFrames = 6;
     internal const int ReleaseFrame = 37, MaxThrows = 2, MaxBlueprints = 256;
+    internal const int WallDamageMin = 10, WallDamageMax = 12, WallDamageNominal = 11, UnitMeleeDamage = 4;
+    internal const float MeleeCameraShake = 0.25f;
     internal const float GrabFrameSeconds = 0.09f, WindupSeconds = 0.45f;
     internal const float FlightSeconds = 0.65f, SquashSeconds = 0.15f, DeathSeconds = 0.55f;
     internal const float MeleeFrameSeconds = 0.085f, MeleeCooldown = 1.4f, RecoilSeconds = 0.12f;
@@ -17,7 +19,7 @@ internal static class GreedHurlerPolicy
     internal enum Event : byte { Appear = 1, ActionState, ThrowStart, ThrowAbort }
     internal enum Windup { Hold, Release, Abort }
 
-    private static readonly (int X, int Y)[] Hands = { (43, 38), (46, 40), (46, 28), (36, 10), (32, 8), (52, 13) };
+    private static readonly (int X, int Y)[] Hands = { (45, 38), (48, 40), (48, 28), (38, 10), (34, 8), (54, 13) };
     private static readonly (int X, int Y)[] Grips = { (16, 24), (16, 16), (16, 16), (16, 16), (16, 16), (16, 31) };
 
     internal static float CarrierMass(float originalMass) => Math.Max(originalMass * 3f, 15f);
@@ -38,7 +40,8 @@ internal static class GreedHurlerPolicy
     {
         var (hx, hy) = Hands[frame - 32];
         var (gx, gy) = Grips[victimFrame];
-        return (((hx - 32f) - (gx - 16f)) / PixelsPerUnit * facing, (16f - hy + gy) / PixelsPerUnit);
+        return (((hx - 32f) / MainPixelsPerUnit - (gx - 16f) / VictimPixelsPerUnit) * facing,
+            (48f - hy) / MainPixelsPerUnit - (32f - gy) / VictimPixelsPerUnit);
     }
 
     internal static int Frame(Pose pose, float elapsed) => pose switch
@@ -200,6 +203,12 @@ internal static class GreedHurlerPolicy
             && float.IsFinite(path.Progress) && path.Progress >= 0f && path.Progress <= path.Flight + path.Squash
             && (path.Windup == 0f || path.Progress == 0f);
     }
+
+    internal static bool IsMeleeAhead(float originX, float targetX, sbyte facing) =>
+        (targetX - originX) * facing >= 0f;
+
+    internal static bool IsMeleeUnitInRange(float originX, float unitX, sbyte facing, float wallLimit) =>
+        IsMeleeAhead(originX, unitX, facing) && unitX * facing < wallLimit;
 
     private static void WriteFloat(Span<byte> bytes, float value) =>
         BinaryPrimitives.WriteInt32LittleEndian(bytes, BitConverter.SingleToInt32Bits(value));
