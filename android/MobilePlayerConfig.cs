@@ -78,6 +78,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> HermesHeadwearChancePercent;
     internal static MelonPreferences_Entry<bool> FarmCatsEnabled;
     internal static MelonPreferences_Entry<bool> FarmPastureEnabled;
+    internal static MelonPreferences_Entry<bool> ForeignMercenariesEnabled;
     internal static MelonPreferences_Entry<bool> CitizenSettlementEnabled;
     internal static MelonPreferences_Entry<bool> FastBuild;
     internal static MelonPreferences_Entry<bool> BoatCapacityEnabled;
@@ -223,6 +224,7 @@ internal static class ModConfig
         HermesHeadwearChancePercent.Value = Math.Clamp(HermesHeadwearChancePercent.Value, 0, 100);
         FarmCatsEnabled = category.CreateEntry<bool>("FarmCatsEnabled", false);
         FarmPastureEnabled = category.CreateEntry<bool>("FarmPastureEnabled", true);
+        ForeignMercenariesEnabled = category.CreateEntry<bool>("ForeignMercenariesEnabled", true);
         CitizenSettlementEnabled = category.CreateEntry<bool>("CitizenSettlementEnabled", true);
         FastBuild = category.CreateEntry<bool>("FastBuild", false);
         BoatCapacityEnabled = category.CreateEntry<bool>("BoatCapacityEnabled", false);
@@ -733,6 +735,12 @@ internal static class ModConfig
     }
 
     // 猫只补未来：开关只决定后续 OnLevelLoaded 是否补齐，不删除/不回收已有猫；切换一次落盘一次。
+    internal static void ToggleForeignMercenaries()
+    {
+        ForeignMercenariesEnabled.Value = !ForeignMercenariesEnabled.Value;
+        Save();
+    }
+
     internal static void ToggleCitizenSettlement()
     {
         CitizenSettlementEnabled.Value = !CitizenSettlementEnabled.Value;

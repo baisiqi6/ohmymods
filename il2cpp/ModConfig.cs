@@ -75,6 +75,7 @@ public static class ModConfig
     public static ConfigEntry<bool> EgyptFleetBoatsEnabled;
     public static ConfigEntry<bool> EgyptBannerBoostEnabled;
     public static ConfigEntry<bool> FarmPastureEnabled;
+    public static ConfigEntry<bool> ForeignMercenariesEnabled;
     public static ConfigEntry<bool> CitizenSettlementEnabled;
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
@@ -258,6 +259,7 @@ public static class ModConfig
         FastBuild = config.Bind("Build", "FastBuild", false,
             "快速建造：建筑约 2 秒建成");
 
+        ForeignMercenariesEnabled = config.Bind("Roles", "ForeignMercenariesEnabled", true, "外国雇佣兵");
         CitizenSettlementEnabled = config.Bind("World", "CitizenSettlementEnabled", true,
             "国民厅三阶段聚落进化：石器村庄、铁器城镇与水井。");
         FarmPastureEnabled = config.Bind("World", "FarmPastureEnabled", true,

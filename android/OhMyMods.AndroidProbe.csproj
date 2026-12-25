@@ -393,6 +393,12 @@
     <Compile Include="../il2cpp/FarmMailboxPolicy.cs" Link="Shared/FarmMailboxPolicy.cs" />
     <Compile Include="../il2cpp/FarmMailboxRuntime.cs" Link="Shared/FarmMailboxRuntime.cs" />
     <Compile Include="../il2cpp/FarmMailboxVisuals.cs" Link="Shared/FarmMailboxVisuals.cs" />
+    <Compile Include="../il2cpp/ForeignMercenaryContract.cs" Link="Shared/ForeignMercenaryContract.cs" />
+    <Compile Include="../il2cpp/ForeignMercenaryPolicy.cs" Link="Shared/ForeignMercenaryPolicy.cs" />
+    <Compile Include="../il2cpp/ForeignMercenarySync.cs" Link="Shared/ForeignMercenarySync.cs" />
+    <Compile Include="../il2cpp/ForeignMercenaryPersistence.cs" Link="Shared/ForeignMercenaryPersistence.cs" />
+    <Compile Include="../il2cpp/ForeignMercenaryVisuals.cs" Link="Shared/ForeignMercenaryVisuals.cs" />
+    <Compile Include="../il2cpp/PatchRoles_ForeignMercenaries.cs" Link="Shared/PatchRoles_ForeignMercenaries.cs" />
     <Compile Include="../il2cpp/CitizenSettlementPolicy.cs" Link="Shared/CitizenSettlementPolicy.cs" />
     <Compile Include="../il2cpp/CitizenSettlementPersistence.cs" Link="Shared/CitizenSettlementPersistence.cs" />
     <Compile Include="../il2cpp/PatchWorld_CitizenSettlement.cs" Link="Shared/PatchWorld_CitizenSettlement.cs" />
@@ -599,6 +605,11 @@
     <EmbeddedResource Include="../il2cpp/Assets/GreedGrowBossAtlas.png" LogicalName="KingdomEnhancedMod.GreedGrowBossAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/GreedHurlerAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/GreedHurlerVictimAtlas.png" LogicalName="KingdomEnhancedMod.GreedHurlerVictimAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MercM10_SengokuSamuraiAtlas.png" LogicalName="KingdomEnhancedMod.MercM10_SengokuSamuraiAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MercM1_SultanCannoneerAtlas.png" LogicalName="KingdomEnhancedMod.MercM1_SultanCannoneerAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MercM3_HeavyCrossbowAtlas.png" LogicalName="KingdomEnhancedMod.MercM3_HeavyCrossbowAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MercM4_EasternGeneralAtlas.png" LogicalName="KingdomEnhancedMod.MercM4_EasternGeneralAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MercM5_LineMusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MercM5_LineMusketeerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/CitizenSettlementAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureSignAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSignAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />

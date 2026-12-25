@@ -959,7 +959,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 104, "all other 104 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 105, "all other 105 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -993,7 +993,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 106, "Initialize creates 106 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 107, "Initialize creates 107 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1349,6 +1349,14 @@ internal static class Program
             Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "spawn interval " + next + "s saves exactly once");
         }
 
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/ForeignMercenariesEnabled default=True")
+            && Config.ForeignMercenariesEnabled.Value, "Foreign mercenaries defaults ON");
+        Config.ToggleForeignMercenaries();
+        Checks.Check(!Config.ForeignMercenariesEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
+            "Foreign mercenaries toggles OFF and saves");
+        Config.ToggleForeignMercenaries();
+        Checks.Check(Config.ForeignMercenariesEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
+            "Foreign mercenaries toggles ON and saves");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/CitizenSettlementEnabled default=True")
             && Config.CitizenSettlementEnabled.Value, "Citizen settlement defaults ON");
         Config.ToggleCitizenSettlement();
@@ -1371,7 +1379,7 @@ internal static class Program
                 $"Greed Hurler day {current} advances to {next} and saves once");
         }
 
-        Checks.Check(saves - initialSaves == 103, "103 setting actions produced 103 saves");
+        Checks.Check(saves - initialSaves == 105, "105 setting actions produced 105 saves");
         WorkerSpeedToggleChecks();
     }
 
@@ -1800,6 +1808,8 @@ internal static class MenuChecks
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"本岛详情舆图\", ModConfig.IslandMapEnabled.Value")
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleIslandMap"),
             "Android world settings expose the island map preference");
+        Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"外国雇佣兵\", ModConfig.ForeignMercenariesEnabled.Value")
+            && menus["MobileWorldMenu.cs"].Contains("ToggleForeignMercenaries"), "world menu exposes foreign mercenaries toggle");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"国民厅三阶段聚落进化\", ModConfig.CitizenSettlementEnabled.Value")
             && menus["MobileWorldMenu.cs"].Contains("ToggleCitizenSettlement"), "world menu exposes the citizen settlement toggle");
         var egyptMenu = menus["MobileWorldMenu.cs"];
@@ -3468,7 +3478,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "01d3427036a090c3a3287cdc5b9de6970f64b29c9a811974affa03fa1b599e8f" },
+            { "android/MobileWorldMenu.cs", "4e57651d05de2cad488cd387ba244b63d9100946d81e224897f4d7d18ef641d7" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -4017,7 +4027,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 525 : isAndroid245 ? 564 : 563;
+        int expectedOwnerCount = !hasLurkerHooks ? 539 : isAndroid245 ? 578 : 577;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -4045,6 +4055,20 @@ internal static class ArtifactChecks
             ("PatchWorld_EnemyHealth", 3, false),
             ("PatchWorld_EnemyHealth+AddEnemyResetPatch", 1, false),
             ("PatchWorld_GreedGrowBoss", 1, false),
+            ("ForeignMercenaryPersistence+IslandSavePatch", 1, false),
+            ("ForeignMercenaryPersistence+IslandDeletePatch", 1, false),
+            ("ForeignMercenaryPersistence+WorldUnloadPatch", 1, false),
+            ("ForeignMercenaryPersistence+PrefsPreparePatch", 1, false),
+            ("ForeignMercenaryPersistence+CampaignCreatePatch", 1, false),
+            ("ForeignMercenaryPersistence+CampaignSlotPatch", 1, false),
+            ("ForeignMercenaryPersistence+CampaignDeleteAsyncPatch", 1, false),
+            ("ForeignMercenaryPersistence+CampaignDeleteRoutinePatch", 1, false),
+            ("ForeignMercenaryPersistence+ChallengeDeletePatch", 1, false),
+            ("ForeignMercenaryPersistence+ChallengeDeleteRoutinePatch", 1, false),
+            ("ForeignMercenaryPersistence+VoyageDepartPatch", 1, false),
+            ("ForeignMercenaryPersistence+VoyageArrivePatch", 1, false),
+            ("PatchRoles_ForeignMercenaries+WarcryDamagePatch", 1, false),
+            ("PatchRoles_ForeignMercenaries+BossBashPatch", 1, false),
             ("CitizenSettlementPersistence+IslandSavePatch", 1, false),
             ("CitizenSettlementPersistence+IslandDeletePatch", 1, false),
             ("CitizenSettlementPersistence+WorldUnloadPatch", 1, false),
@@ -5114,7 +5138,7 @@ internal static class ArtifactChecks
                 "ClassifyGoods", "IsCurrentPavilionMuNiuShop", mod + ".ZhugeRuntime"),
             "Android hold purchase classifies the current Zhuge Pavilion workshop");
         foreach (string asset in new[] { "ZhugeStargazePavilion.png", "ZhugeMuNiuTool.png",
-            "FarmPastureBucketTool.png", "FarmPasturePitchforkTool.png", "CitizenSettlementAtlas.png" })
+            "FarmPastureBucketTool.png", "FarmPasturePitchforkTool.png", "CitizenSettlementAtlas.png", "MercM10_SengokuSamuraiAtlas.png", "MercM1_SultanCannoneerAtlas.png", "MercM3_HeavyCrossbowAtlas.png", "MercM4_EasternGeneralAtlas.png", "MercM5_LineMusketeerAtlas.png" })
         {
             string name = mod + "." + asset;
             Checks.Check(reader.ManifestResources.Any(handle =>
