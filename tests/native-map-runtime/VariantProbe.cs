@@ -351,12 +351,8 @@ namespace RuntimeProbe
             object b = Context(p.B); Check(b != null, "B context");
             Check(ReferenceEquals(Field<MapIconAnchorSet>(b, "Anchors"), MapExtensionIslandArtVariant.AnchorsFor(13)), "B anchors");
             var pressure = CatalogRequests(true);
-            int bCapacity = (int)Call("FindUniformDetailCapacity", b, pressure);
-            Check(bCapacity > 0, "B context has readable capacity");
-            var bPage = pressure.GetRange(0, Math.Min(bCapacity, pressure.Count));
             var beforeA = new List<MapIconPlacement>();
-            object[] beforePlan = { b, bPage, beforeA, 0f, 0 };
-            Check((bool)Call("TryPlanDetailSubset", beforePlan), "B pressure planned before A bind");
+            Check(PlanDetail(b, pressure, beforeA, out _), "B full pressure planned before A bind");
             Bind(p, p.A);
             Check(Context(p.B) != null && ReferenceEquals(Art(p.B).sprite, MapExtensionIslandArt.ShoreFor(13)),
                 "sibling A bind keeps B pair and context");
@@ -365,8 +361,7 @@ namespace RuntimeProbe
             Check(!ReferenceEquals(Field<MapShoreMask>(a, "Mask"), Field<MapShoreMask>(b, "Mask")), "distinct masks");
             // Cached context captures its own mask/anchors; another island's bind cannot change it.
             var placements = new List<MapIconPlacement>();
-            object[] plan = { b, bPage, placements, 0f, 0 };
-            Check((bool)Call("TryPlanDetailSubset", plan) && placements.Count == beforeA.Count && (int)plan[4] == 0,
+            Check(PlanDetail(b, pressure, placements, out _) && placements.Count == beforeA.Count,
                 "B saved context pressure plan after A bind");
             for (int i = 0; i < placements.Count; i++)
                 Check(placements[i].RequestIndex == beforeA[i].RequestIndex && placements[i].Request.TypeId == beforeA[i].Request.TypeId &&
@@ -409,29 +404,16 @@ namespace RuntimeProbe
                             && mask.Sample((int)Math.Round(x * mask.Width), (int)Math.Round(y * mask.Height)),
                             $"C detail anchor {i}/{pass} lies on its assigned mask");
 
-                var style = new GameObject("native button style");
-                p.Menu.leftButton = style.AddComponent<Button>();
-                var styleText = new GameObject("native text style");
-                styleText.transform.SetParent(style.transform, false);
-                styleText.AddComponent<Text>().text = "native";
+                p.Reign.landData[14].hermit = new Il2CppStructArray<Hermit.HermitType>(
+                    new[] { (Hermit.HermitType)EgyptDemolisherHermitPolicy.HermitTypeId });
                 p.Menu.focusedLand = 12;
                 KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
                 p.C.UpdateLand(p.Reign, 12);
                 MapMountIconView view = ViewOf(p.C);
-                object pager = PagerAt(14);
-                Check(view != null && pager != null && view.Icons.Count > 0,
-                    "C first page is visible: " + string.Join(" | ", KingdomEnhancedPlugin.Instance.LogSource.Lines));
-                // Apply the Unity bottom-anchor offset omitted by the host RectTransform setter.
-                var pagerRect = Field<GameObject>(pager, "Root").GetComponent<RectTransform>();
-                var landRect = p.C.GetComponent<RectTransform>();
-                pagerRect.localPosition += new Vector3(0f, landRect.rect.yMin, 0f);
-                object visibleContext = Context(p.C);
-                Check(visibleContext != null && SilhouettesFitShore(p.C, view, 14, visibleContext),
-                    "C first page fits the detail shore");
-                int firstPageCount = view.Icons.Count;
-                Field<Button>(pager, "Next").onClick.Invoke();
-                Check(Field<int>(pager, "PageIndex") == 1 && firstPageCount + view.Icons.Count == 7
-                    && SilhouettesFitShore(p.C, view, 14, visibleContext), "C under focus UI12 reaches all seven silhouettes");
+                Check(view != null && view.Icons.Count == 8 && NoPager(p.C),
+                    "C single page contains seven mounts and demolisher");
+                Check(SilhouettesFitShore(p.C, view, 14), "C detail fits the shore");
+                Console.WriteLine($"Greece 14 roster={view.Icons.Count} scale={view.IconSlots[0].Scale:F2}");
                 Check(ReferenceEquals(Art(p.A).sprite, MapExtensionIslandArt.ShoreFor(11))
                     && ReferenceEquals(Art(p.B).sprite, MapExtensionIslandArt.ShoreFor(13)), "C detail keeps both sibling leases");
             }
@@ -439,6 +421,142 @@ namespace RuntimeProbe
             {
                 ExtensionIslandRuntime.LandAvailabilityOverride = null;
                 p.Menu.OnDisable();
+            }
+        }
+
+        private static void EgyptFullRosterAndRepaint()
+        {
+            object fixture = typeof(ProbeProgram).GetMethod("BuildEgyptWorld", Flags).Invoke(null, null);
+            var menu = Field<MapTimelineMenuGreece>(fixture, "Greek");
+            var reign = Field<CampaignSaveData.ReignInfo>(fixture, "Current");
+            var originalResolver = MapIconSources.Resolver;
+            var originalGate = MapMountIcons.CanShowEgyptBerserkerHermitIcon;
+            var originalHermit = MapMountIcons.ResolveLand13BerserkerHermitIcon;
+            var originalRepaint = MapMountIcons.RepaintLand13BerserkerHermitIcon;
+            using var fixtureRects = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "icon-rects.json")));
+            UIMapIcon MakeSource(int kind, int type)
+            {
+                float w = 20, h = 20;
+                bool owned = kind == 1 && MapCustomIconCatalog.TryGet(kind, type, out _);
+                if (owned)
+                {
+                    MapCustomIconCatalog.TryGet(kind, type, out var custom);
+                    w = custom.UiWidth;
+                    h = custom.UiHeight;
+                }
+                else if (fixtureRects.RootElement.TryGetProperty(kind + "/" + type, out var row))
+                {
+                    w = row.GetProperty("w").GetSingle();
+                    h = row.GetProperty("h").GetSingle();
+                }
+                var source = MakeSilhouetteSource(kind + "_" + type, w, h);
+                source.iconType = (UIMapIcon.IconType)kind;
+                source.typeSelection = type;
+                source.icon = source.GetComponent<Image>();
+                source.sprites = new[] {
+                    new Sprite { rect = new Rect(0, 0, w * 10f, h * 10f) },
+                    new Sprite { rect = new Rect(0, 0, w * 6f, h * 10f) } };
+                source.icon.sprite = source.sprites[0];
+                if (owned) source.OwnedSteedUiSize = new Vector2(w, h);
+                return source;
+            }
+            try
+            {
+                MapIconSources.Resolver = (_, kind, type) => MakeSource(kind, type);
+                MapMountIcons.CanShowEgyptBerserkerHermitIcon = () => true;
+                MapMountIcons.ResolveLand13BerserkerHermitIcon = () => MakeSource(2, MapMountIcons.NorseBerserkerHermitIconTypeId);
+                MapMountIcons.RepaintLand13BerserkerHermitIcon = (icon, value, land) => icon.UpdateIcon(value, land);
+                menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
+                menu.focusedReign = 0;
+                while (reign.landData.Count <= 9) reign.landData.Add(new CampaignSaveData.LandMapData());
+                reign.steedStatuses = new CampaignSaveData.SteedStatus[64];
+                for (int physical = 7; physical <= 9; physical++)
+                {
+                    var types = new List<int>();
+                    foreach (var d in CrossWorldMountCatalog.Definitions)
+                        if (MountIslandSplitPolicy.GetTargetLand(6, d.Id) == physical) types.Add(d.SteedTypeId);
+                    var data = reign.landData[physical] = new CampaignSaveData.LandMapData { steedSpawns = Steeds(types.ToArray()) };
+                    if (physical == 9)
+                        data.hermit = new Il2CppStructArray<Hermit.HermitType>(new[] { (Hermit.HermitType)EgyptDemolisherHermitPolicy.HermitTypeId });
+                    UILand land = menu.lands[physical];
+                    menu.focusedLand = physical;
+                    land.UpdateLand(reign, physical);
+                    var view = ViewOf(land);
+                    int count = types.Count + (physical == 8 ? 0 : 1);
+                    Check(view != null && view.Icons.Count == count && NoPager(land),
+                        $"Egypt {physical} complete roster {count}");
+                    Check(SilhouettesFitShore(land, view, physical), $"Egypt {physical} full roster fits at high scale");
+                    for (int i = 0; i < view.Icons.Count; i++)
+                    {
+                        var icon = view.Icons[i];
+                        var slot = view.IconSlots[i];
+                        var kind = icon.iconType == UIMapIcon.IconType.Steed ? MapIconKind.Steed : MapIconKind.Hermit;
+                        float w = icon.OwnedSteedUiSize.x > 0 ? icon.OwnedSteedUiSize.x : icon.sprites[0].rect.width;
+                        float h = icon.OwnedSteedUiSize.y > 0 ? icon.OwnedSteedUiSize.y : icon.sprites[0].rect.height;
+                        MapIconSizePolicy.Normalize(w, h, kind, out w, out h);
+                        Check(slot.Width == w && slot.Height == h, "immutable slot reserves normalized dual-frame dimensions");
+                    }
+                    GameObject holder = view.Holder;
+                    for (int state = 0; state < 3; state++)
+                    {
+                        bool night = state != 0;
+                        reign.steedStatuses[(int)SteedType.TheChariotDay].position = night ? 0 : 1;
+                        reign.steedStatuses[(int)SteedType.TheChariotNight].position = night ? 1 : 0;
+                        foreach (UIMapIcon icon in view.Icons) icon.ActiveSpriteIndex = night ? 1 : 0;
+                        Call("Repaint", view, physical, reign);
+                        for (int i = 0; i < view.Icons.Count; i++)
+                        {
+                            UIMapIcon icon = view.Icons[i];
+                            IconSlot slot = view.IconSlots[i];
+                            RectTransform rect = icon.GetComponent<RectTransform>();
+                            float rawW = icon.OwnedSteedUiSize.x > 0 ? icon.OwnedSteedUiSize.x : icon.icon.sprite.rect.width;
+                            float rawH = icon.OwnedSteedUiSize.y > 0 ? icon.OwnedSteedUiSize.y : icon.icon.sprite.rect.height;
+                            MapIconSizePolicy.FitInSlot(rawW, rawH, slot.Width, slot.Height, out float w, out float h);
+                            Check(icon.LastNativeSize.x > slot.Width && icon.LastNativeSize.y > slot.Height &&
+                                rect.sizeDelta.Equals(new Vector2(w, h)) &&
+                                rect.anchoredPosition.Equals(new Vector2(slot.X + (slot.Width - w) * .5f * slot.Scale, slot.Y)) &&
+                                rect.localScale.Equals(new Vector3(slot.Scale, slot.Scale, slot.ZScale)),
+                                $"Egypt {physical} repaint lock {icon.typeSelection} state={state}");
+                            if (icon.iconType == UIMapIcon.IconType.Steed && icon.typeSelection == (int)SteedType.TheChariotDay)
+                                Check(icon.LastUpdatedSelection == (night ? (int)SteedType.TheChariotNight : (int)SteedType.TheChariotDay),
+                                    "chariot switches native selection and restores day identity");
+                        }
+                        Check(ReferenceEquals(view.Holder, holder) && SilhouettesFitShore(land, view, physical),
+                            "repaint keeps complete grounded holder");
+                    }
+                    Console.WriteLine($"Egypt {physical} roster={count} scale={view.IconSlots[0].Scale:F2}");
+                    if (physical == 7)
+                    {
+                        data.statue = new Il2CppStructArray<Statue.Deity>(new[] { Statue.Deity.Athena });
+                        land.UpdateLand(reign, physical);
+                        Check(view.Icons.Count == count + 1, "Egypt statue joins complete roster");
+                        int index = view.Icons.FindIndex(icon => icon.iconType == UIMapIcon.IconType.Statue);
+                        Check(index >= 0, "Egypt statue icon cloned");
+                        var statue = view.Icons[index];
+                        var slot = view.IconSlots[index];
+                        statue.ActiveSpriteIndex = 1;
+                        Call("Repaint", view, physical, reign);
+                        var rect = statue.GetComponent<RectTransform>();
+                        MapIconSizePolicy.FitInSlot(statue.icon.sprite.rect.width, statue.icon.sprite.rect.height,
+                            slot.Width, slot.Height, out float w, out float h);
+                        Check(statue.LastNativeSize.x > slot.Width && rect.sizeDelta.Equals(new Vector2(w, h)) &&
+                            rect.anchoredPosition.Equals(new Vector2(slot.X + (slot.Width - w) * .5f * slot.Scale, slot.Y)),
+                            "Egypt native statue size locked after state transition");
+                    }
+                }
+                // Legacy mixed catalog reaches all sixteen on the actual Egypt 8 mask.
+                var legacy = CatalogRequests(false);
+                Check(PlanDetail(Context(menu.lands[8]), legacy, new List<MapIconPlacement>(), out float legacyScale),
+                    "Egypt8 legacy16 single-page plan scale=" + legacyScale);
+                Console.WriteLine($"Egypt 8 legacy16 scale={legacyScale:F2}");
+            }
+            finally
+            {
+                MapIconSources.Resolver = originalResolver;
+                MapMountIcons.CanShowEgyptBerserkerHermitIcon = originalGate;
+                MapMountIcons.ResolveLand13BerserkerHermitIcon = originalHermit;
+                MapMountIcons.RepaintLand13BerserkerHermitIcon = originalRepaint;
+                menu.OnDisable();
             }
         }
 
@@ -488,55 +606,36 @@ namespace RuntimeProbe
             outline.ThrowOnSet = false; p.Menu.OnDisable();
         }
 
-        private static void PagerFault(bool clickFirst)
+        private static void DetailFault(bool overflow)
         {
             Pair p = NewPair(); Bind(p, p.B);
-            p.Reign.landData[13].steedSpawns = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<SteedType>(2);
-            p.Reign.landData[13].steedSpawns[0] = (SteedType)14;
-            p.Reign.landData[13].steedSpawns[1] = (SteedType)15;
-            object[] read = { p.Reign, 13, 0, 0, 0 }; Check((bool)Call("TryReadLand", read), "pager fresh actual requests");
-            object[] built = { p.B, 13, read[2], read[3], read[4], null, null }; Call("BuildRequests", built);
-            var requests = (List<MapIconRequest>)built[5]; var sources = (List<UIMapIcon>)built[6];
-            Check(requests.Count == 2 && requests[0].TypeId == 14 && requests[1].TypeId == 15, "pager exact data identities");
-            var style = new GameObject("native button style");
-            p.Menu.leftButton = style.AddComponent<Button>();
-            new GameObject("native text style").transform.SetParent(style.transform, false);
-            style.transform.GetChild(0).gameObject.AddComponent<Text>().text = "native";
-            p.Menu.focusedLand = 11;
-            var holder = new GameObject("KEM_MapResourceIcons"); holder.transform.SetParent(p.B.transform, false);
-            int baseFingerprint = (int)Call("Fingerprint", 13, false, requests);
-            int fingerprint = unchecked(baseFingerprint * 31 + 1);
-            var view = new MapMountIconView { Land = p.B, LandIndex = 13, Overview = false, Holder = holder,
-                CapturedExtension = true, Fingerprint = fingerprint };
-            view.Icons.Add(sources[0]);
-            ((List<MapMountIconView>)typeof(MapMountIcons).GetField("Views", Flags).GetValue(null)).Add(view);
-            Check((bool)Call("CreateDetailPager", view, p.B, 13, p.Menu, requests, sources, 2, 0, 2, 1,
-                baseFingerprint, fingerprint), "real source pager created from native style");
-            object pager = PagerAt(13);
-            Button next = Field<Button>(pager, "Next"); Button prev = Field<Button>(pager, "Prev");
-            next.onClick.Invoke();
-            Check(Field<int>(pager, "PageIndex") == 1 && view.Holder != holder,
-                "real Next event reaches next page: view=" + view.PageIndex + " pager=" + Field<int>(pager, "PageIndex") +
-                " pagerAlive=" + (PagerAt(13) != null) +
-                " logs=" + string.Join(" | ", EntryProbe.ProbeHooks.IconLogs));
-            prev.onClick.Invoke(); Check(Field<int>(pager, "PageIndex") == 0, "real Prev event returns to first page");
-            GameObject currentHolder = view.Holder; GameObject pagerRoot = Field<GameObject>(pager, "Root");
-            Image outline = Outline(p.B); outline.sprite = new Sprite { name = "invalid external outline" };
-            outline.ThrowOnSet = true;
+            p.Reign.landData[13].steedSpawns = Steeds(14, 15);
+            p.B.UpdateLand(p.Reign, 11);
+            var view = ViewOf(p.B);
+            Check(view != null && view.Icons.Count == 2 && NoPager(p.B), "complete initial detail");
+            GameObject oldHolder = view.Holder;
             int leases = MapExtensionIslandArt.LeaseCount;
-            if (clickFirst)
+            Image outline = Outline(p.B);
+            if (overflow)
             {
-                next.onClick.Invoke();
-                Check(ReferenceEquals(view.Holder, currentHolder) && Field<int>(pager, "PageIndex") == 0 &&
-                    PagerAt(13) == null && pagerRoot.Destroyed,
-                    "invalid pair Next cannot rebuild and removes stale pager");
+                var types = new int[19];
+                Array.Fill(types, 14);
+                p.Reign.landData[13].steedSpawns = Steeds(types);
             }
-            MapMountIcons.OnLandUpdated(p.B, 13, p.Reign);
-            Check(view.Holder == null && currentHolder.Destroyed && pagerRoot.Destroyed &&
-                PagerAt(13) == null,
-                "failed data callback withdraws actual holder and pager");
-            Check(MapExtensionIslandArt.LeaseCount <= leases, "holder/pager removal adds no sprite lease");
-            outline.ThrowOnSet = false; p.Menu.OnDisable();
+            else
+            {
+                outline.sprite = new Sprite { name = "invalid external outline" };
+                outline.ThrowOnSet = true;
+            }
+            p.B.UpdateLand(p.Reign, 11);
+            Check(view.Holder == null && oldHolder.Destroyed && view.Icons.Count == 0 &&
+                view.IconSlots.Count == 0 && NoPager(p.B), "failed detail withdraws the entire previous holder");
+            Check(MapExtensionIslandArt.LeaseCount <= leases, "detail failure adds no sprite lease");
+            outline.ThrowOnSet = false;
+            p.Reign.landData[13].steedSpawns = Steeds(14, 15);
+            p.B.UpdateLand(p.Reign, 11);
+            Check(view.Icons.Count == 2 && view.Holder != null, "valid data recovers complete detail");
+            p.Menu.OnDisable();
         }
 
         private static List<MapIconRequest> CatalogRequests(bool bOnly)
@@ -559,6 +658,7 @@ namespace RuntimeProbe
                     width = row.GetProperty("w").GetSingle() * Math.Abs(row.GetProperty("scale").GetProperty("x").GetSingle());
                     height = row.GetProperty("h").GetSingle() * Math.Abs(row.GetProperty("scale").GetProperty("y").GetSingle());
                 }
+                MapIconSizePolicy.Normalize(width, height, MapIconKind.Steed, out width, out height);
                 requests.Add(new MapIconRequest(MapIconKind.Steed, definition.SteedTypeId, requests.Count, width, height));
             }
             Check(requests.Count == (bOnly ? 8 : 16), "source catalog pressure count");
@@ -567,40 +667,29 @@ namespace RuntimeProbe
         private static void Planning()
         {
             Pair p = NewPair(); Bind(p, p.B);
-            object context = Context(p.B); Check(context != null, "pager context ready");
-            foreach (var requests in new[] { CatalogRequests(true), CatalogRequests(false) })
+            foreach (UILand land in new[] { p.A, p.B })
             {
-                int capacity = (int)Call("FindUniformDetailCapacity", context, requests);
-                Check(capacity > 0 && capacity <= MapExtensionIslandLayout.MaxItems, "capacity retains all requests");
-                int reached = 0;
-                var identities = new HashSet<int>();
-                for (int offset = 0; offset < requests.Count; offset += capacity)
+                Bind(p, land);
+                object context = Context(land);
+                foreach (var requests in new[] { CatalogRequests(true), CatalogRequests(false) })
                 {
-                    int length = Math.Min(capacity, requests.Count - offset);
-                    var page = requests.GetRange(offset, length);
                     var placements = new List<MapIconPlacement>();
-                    object[] args = { context, page, placements, 0f, 0 };
-                    Check((bool)Call("TryPlanDetailSubset", args) && placements.Count == length && (int)args[4] == 0 &&
-                        (float)args[3] >= .6f, "complete readable page");
-                    var shore = Field<MapIconBox>(context, "ShoreBox");
-                    var mask = Field<MapShoreMask>(context, "Mask");
+                    Check(PlanDetail(context, requests, placements, out float scale) && scale >= (requests.Count == 16 ? MapExtensionIslandLayout.MinScale : .8f),
+                        "complete catalog single page count=" + requests.Count + " scale=" + scale);
+                    var identities = new HashSet<int>();
                     foreach (var placed in placements)
                     {
-                        float sx = mask.Width / shore.Width, sy = mask.Height / shore.Height;
-                        int x = (int)Math.Round((placed.X - shore.X0) * sx);
-                        int y = (int)Math.Round((placed.Y - shore.Y0) * sy);
-                        Check(mask.RectAllInside(x, y, x + Math.Max(1, (int)Math.Ceiling(placed.Request.Width * placed.Scale * sx)) - 1,
-                            y + Math.Max(1, (int)Math.Ceiling(placed.Request.Height * placed.Scale * sy)) - 1), "entire footprint on own top");
-                        Check(placed.RequestIndex >= 0 && placed.RequestIndex < length &&
-                            identities.Add(offset + placed.RequestIndex), "each request identity appears once");
-                        var expected = page[placed.RequestIndex];
-                        Check(placed.Request.Kind == expected.Kind && placed.Request.TypeId == expected.TypeId &&
-                            placed.Request.ArrayIndex == expected.ArrayIndex && placed.Request.Width == expected.Width &&
-                            placed.Request.Height == expected.Height, "placement identity equals actual page request");
+                        var box = new MapIconBox(placed.X, placed.Y, placed.X + placed.Request.Width * scale,
+                            placed.Y + placed.Request.Height * scale);
+                        Check(MapExtensionIslandLayout.FootGroundedInsideShore(box, Field<MapIconBox>(context, "ShoreBox"),
+                            Field<MapShoreMask>(context, "Mask")), "every foot on own top");
+                        Check(identities.Add(placed.RequestIndex) &&
+                            placed.Request.TypeId == requests[placed.RequestIndex].TypeId, "exact request identity");
                     }
-                    reached += length;
+                    Check(identities.Count == requests.Count, "all catalog entries visible including legacy16");
+                    if (requests.Count == 16)
+                        Console.WriteLine($"Greece {(land == p.A ? 11 : 13)} legacy16 scale={scale:F2}");
                 }
-                Check(reached == requests.Count && identities.Count == requests.Count, "all catalog entries reachable including legacy16");
             }
             var one = new List<MapIconRequest> { new MapIconRequest(0, 14, 0, 5, 5) };
             var area = new MapIconBox(0, 0, 228, 84); var result = new List<MapIconPlacement>();
@@ -648,12 +737,14 @@ namespace RuntimeProbe
 
         // ---------------------------------------------------------------- issue-272 UI slice
 
-        private static object PagerAt(int physical)
-        {
-            var pagers = (Array)typeof(MapMountIcons).GetField("_detailPagers", Flags).GetValue(null);
-            int slot = (int)Call("SlotIndexOfLand", physical);
-            return pagers != null && slot >= 0 ? pagers.GetValue(slot) : null;
-        }
+        private static bool NoPager(UILand land) => NamedNodes(land.gameObject, "KEM_DetailPager") == 0;
+
+        private static bool PlanDetail(object context, List<MapIconRequest> requests,
+            List<MapIconPlacement> placements, out float scale)
+            => MapExtensionIslandLayout.TryPlan(Field<MapIconBox>(context, "Area"), requests,
+                Field<List<MapIconBox>>(context, "Blockers"), Field<MapIconBox>(context, "ShoreBox"),
+                Field<MapShoreMask>(context, "Mask"), placements, out scale, out _,
+                MapExtensionIslandLayout.MinScale, Field<MapIconAnchorSet>(context, "Anchors"), footGrounded: true);
 
         private static MapMountIconView ViewOf(UILand land) => (MapMountIconView)Call("FindView", land, false);
 
@@ -732,7 +823,7 @@ namespace RuntimeProbe
                 int nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
                 p.A.UpdateLand(p.Reign, 10);
                 var a = ViewOf(p.A);
-                Check(a != null && a.Icons.Count == 8 && PagerAt(11) == null
+                Check(a != null && a.Icons.Count == 8 && NoPager(p.A)
                     && fireResolutions == 0 && hornResolutions == 0
                     && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 8,
                     "A starts with eight mounts when no vanilla hermits are missing");
@@ -741,7 +832,7 @@ namespace RuntimeProbe
                 fallbackCount = 1;
                 nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
                 p.A.UpdateLand(p.Reign, 10);
-                Check(a != null && a.Icons.Count == 9 && PagerAt(11) == null, "A fits all nine icons on one page");
+                Check(a != null && a.Icons.Count == 9 && NoPager(p.A), "A fits all nine icons on one page");
                 Check(fireResolutions == 1 && a.Icons.Exists(icon => icon.gameObject.name.Contains("Fire"))
                     && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 9
                     && customRepaints == 0, "Fire is cloned and uses the native repaint with the eight A mounts");
@@ -750,18 +841,19 @@ namespace RuntimeProbe
                 fallbackCount = 2;
                 nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
                 p.A.UpdateLand(p.Reign, 10);
-                Check(a.Icons.Count == 10 && PagerAt(11) == null && fireResolutions == 2 && hornResolutions == 1
+                Check(a.Icons.Count == 10 && NoPager(p.A) && fireResolutions == 2 && hornResolutions == 1
                     && a.Icons.Exists(icon => icon.gameObject.name.Contains("Fire"))
                     && a.Icons.Exists(icon => icon.gameObject.name.Contains("Horn"))
                     && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 10 && customRepaints == 0,
                     "A fits eight mounts plus native Horn and Fire icons on one page");
                 Check(SilhouettesFitShore(p.A, a, 11), "ten A silhouettes fit the actual shore mask without overlap");
+                Console.WriteLine($"Greece 11 roster={a.Icons.Count} scale={a.IconSlots[0].Scale:F2}");
 
                 p.Menu.focusedLand = 11;
                 nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
                 p.B.UpdateLand(p.Reign, 11);
                 var b = ViewOf(p.B);
-                Check(b != null && b.Icons.Count == 9 && PagerAt(13) == null, "B fits all nine icons on one page");
+                Check(b != null && b.Icons.Count == 9 && NoPager(p.B), "B fits all nine icons on one page");
                 int customIndex = b.IconCustomTypes.IndexOf(berserkerType);
                 Check(customIndex >= 0 && b.Icons[customIndex].gameObject.name.Contains("Berserker")
                     && customRepaints == 1 && ReferenceEquals(lastCustomIcon, b.Icons[customIndex])
@@ -769,6 +861,7 @@ namespace RuntimeProbe
                     && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 8,
                     "only eight B mounts use native repaint and the cloned Berserker uses the mod repaint");
                 Check(SilhouettesFitShore(p.B, b, 13), "B silhouettes fit the actual crescent mask without overlap");
+                Console.WriteLine($"Greece 13 roster={b.Icons.Count} scale={b.IconSlots[0].Scale:F2}");
 
                 GameObject oldBHolder = b.Holder;
                 var oldCustomIcon = lastCustomIcon;
@@ -812,61 +905,20 @@ namespace RuntimeProbe
                     && !b.IconCustomTypes.Contains(berserkerType) && customRepaints == 2,
                     "disabling B delegate removes the custom clone and repaint identity");
 
-                var style = new GameObject("native button style");
-                p.Menu.leftButton = style.AddComponent<Button>();
-                var styleText = new GameObject("native text style");
-                styleText.transform.SetParent(style.transform, false);
-                styleText.AddComponent<Text>().text = "native";
                 var mounts = new int[18];
                 Array.Fill(mounts, bTypes[0]);
                 p.Reign.landData[13].steedSpawns = Steeds(mounts);
                 MapMountIcons.CanShowLand13BerserkerHermitIcon = () => true;
                 p.B.UpdateLand(p.Reign, 11);
-                object pager = PagerAt(13);
-                Check(pager != null && Field<int>(pager, "RequestCount") == 19
-                    && !b.IconCustomTypes.Contains(berserkerType), "B pressure puts the custom request on the last page");
-                var next = Field<Button>(pager, "Next");
-                int lastPage = Field<int>(pager, "Pages") - 1;
-                for (int page = 1; page < lastPage; page++) next.onClick.Invoke();
-                nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
-                int customBefore = customRepaints;
-                next.onClick.Invoke();
-                customIndex = b.IconCustomTypes.IndexOf(berserkerType);
-                Check(Field<int>(pager, "PageIndex") == lastPage && b.IconCustomTypes.Count == b.Icons.Count
-                    && customIndex >= 0 && lastCustomIcon == b.Icons[customIndex] && customRepaints == customBefore + 1
-                    && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == b.Icons.Count - 1,
-                    "page rebuild restores the custom request and its distinct repaint");
-                Field<Button>(pager, "Prev").onClick.Invoke();
-                Check(Field<int>(pager, "PageIndex") == lastPage - 1 && b.IconCustomTypes.Count == b.Icons.Count
-                    && !b.IconCustomTypes.Contains(berserkerType) && customRepaints == customBefore + 1,
-                    "returning to the previous page removes the custom repaint identity");
-
+                Check(b.Holder == null && b.Icons.Count == 0 && b.IconSlots.Count == 0 &&
+                    b.IconCustomTypes.Count == 0 && NoPager(p.B), "19 requests fail whole B detail");
                 Array.Fill(mounts, aTypes[0]);
                 p.Reign.landData[11].steedSpawns = Steeds(mounts);
                 fallbackCount = 2;
                 MapMountIcons.CollectLand11HermitTypeIds = CollectFallbackTypes;
-                p.Menu.focusedLand = 10;
                 p.A.UpdateLand(p.Reign, 10);
-                pager = PagerAt(11);
-                Check(pager != null && Field<int>(pager, "RequestCount") == 20, "A pressure paginates eighteen mounts and both hermits");
-                next = Field<Button>(pager, "Next");
-                lastPage = Field<int>(pager, "Pages") - 1;
-                int hornIcons = 0, fireIcons = 0;
-                priorFireResolutions = fireResolutions;
-                priorHornResolutions = hornResolutions;
-                for (int page = 1; page <= lastPage; page++)
-                {
-                    nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
-                    next.onClick.Invoke();
-                    Check(Field<int>(pager, "PageIndex") == page
-                        && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == a.Icons.Count,
-                        "every A page rebuild uses native repaint");
-                    hornIcons += a.Icons.FindAll(icon => icon.gameObject.name.Contains("Horn")).Count;
-                    fireIcons += a.Icons.FindAll(icon => icon.gameObject.name.Contains("Fire")).Count;
-                }
-                Check(hornIcons == 1 && fireIcons == 1 && fireResolutions == priorFireResolutions + lastPage
-                    && hornResolutions == priorHornResolutions + lastPage,
-                    "A pager re-resolves both native hermit sources exactly once per page rebuild");
+                Check(a.Holder == null && a.Icons.Count == 0 && a.IconSlots.Count == 0 &&
+                    NoPager(p.A), "20 requests fail whole A detail");
             }
             finally
             {
@@ -893,12 +945,18 @@ namespace RuntimeProbe
             // The stub omits the parent's anchor offset. Holder-local boxes match the planned land coordinates.
             RectTransform holderRect = view.Holder.GetComponent<RectTransform>();
             var placed = new List<MapIconBox>();
-            foreach (var icon in view.Icons)
+            if (view.IconSlots.Count != view.Icons.Count || !NoPager(land)) return false;
+            var area = Field<MapIconBox>(context, "Area");
+            for (int i = 0; i < view.Icons.Count; i++)
             {
+                var icon = view.Icons[i];
+                IconSlot slot = view.IconSlots[i];
+                if (slot.Scale < .8f || (i > 0 && slot.Y > view.IconSlots[i - 1].Y)) return false;
                 object[] args = { holderRect, icon.GetComponent<RectTransform>(), null };
                 if (!(bool)Call("TryLocalBox", args)) return false;
                 MapIconBox box = (MapIconBox)args[2];
-                if (!MapExtensionIslandLayout.FootprintInsideShore(box, frame, mask)
+                if (!MapExtensionIslandLayout.FootGroundedInsideShore(box, frame, mask)
+                    || box.X0 < area.X0 - .01f || box.X1 > area.X1 + .01f || box.Y0 < area.Y0 - .01f || box.Y1 > area.Y1 + .01f
                     || blockers.Exists(other => box.Intersects(other, 0.01f))
                     || placed.Exists(other => box.Intersects(other, 0.01f))) return false;
                 placed.Add(box);
@@ -931,113 +989,37 @@ namespace RuntimeProbe
             p.Menu.OnDisable();
         }
 
-        /// <summary>world 态两 tuple 预建（真实 UpdateLand 回调）→ 无 UpdateLand 直达 A → 分页 A/B/A，
-        /// 以及错 focus/错 state/旧回调/OFF/OnDisable 反例。焦点契约是 UI 域 10/11 + ShowingSingleIsland。</summary>
-        private static void WorldPrebuildPagers()
+        private static void WorldPrebuildSinglePages()
         {
             Pair p = NewPair();
-            // 压力源：固定 18×18（实测本 context 18 项超单页容量 → 必分 2 页；resolver 是 probe 桥控，
-            // 与 fixture MakeSourceIcon 同构：pivot(.5,.5)+sizeDelta+Image+Text+UIMapIcon）。
-            MapIconSources.Resolver = (land, iconType, type) =>
-            {
-                var go = new GameObject("SourceIcon pager_pressure");
-                RectTransform rect = go.AddComponent<RectTransform>();
-                rect.pivot = new Vector2(0.5f, 0.5f);
-                rect.sizeDelta = new Vector2(18f, 18f);
-                go.AddComponent<Image>();
-                go.AddComponent<Text>();
-                return go.AddComponent<UIMapIcon>();
-            };
-            int[] cycle = new int[18];
-            for (int i = 0; i < cycle.Length; i++) cycle[i] = 21;
-            p.Reign.landData[11].steedSpawns = Steeds(cycle);   // [13] 与 [11] 同实例：两 tuple 同压测数据
             Sprite aNative = Art(p.A).sprite, bNative = Art(p.B).sprite;
-            var style = new GameObject("native button style");
-            p.Menu.leftButton = style.AddComponent<Button>();
-            var styleText = new GameObject("native text style");
-            styleText.transform.SetParent(style.transform, false);
-            styleText.AddComponent<Text>().text = "native";
-            // world 态预建（真实 patch 入口；world 焦点停在原生 UI9）
+            p.Reign.landData[11].steedSpawns = Steeds(14, 15, 16, 21);
             p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
             p.Menu.focusedLand = 9;
             p.A.UpdateLand(p.Reign, 10);
             p.B.UpdateLand(p.Reign, 11);
-            Check(ReferenceEquals(Art(p.A).sprite, MapExtensionIslandArt.ShoreFor(11)), "prebuild keeps A pair");
-            Check(ReferenceEquals(Art(p.B).sprite, MapExtensionIslandArt.ShoreFor(13)), "prebuild keeps B pair");
-            MapMountIconView viewA = ViewOf(p.A), viewB = ViewOf(p.B);
-            object pagerA = PagerAt(11), pagerB = PagerAt(13);
-            Check(pagerA != null && pagerB != null, "prebuild holds one pager per tuple");
-            Check(viewA != null && viewA.Holder != null && viewB != null && viewB.Holder != null,
-                "prebuild builds both detail views");
-            // world→A：state1 + focus UI10，无 UpdateLand —— 形状/分页上下文仍有效，点击可翻页
+            var a = ViewOf(p.A);
+            var b = ViewOf(p.B);
+            Check(a != null && b != null && a.Icons.Count == 4 && b.Icons.Count == 4 &&
+                NoPager(p.A) && NoPager(p.B), "world prebuild retains both complete detail holders");
+            GameObject oldA = a.Holder, oldB = b.Holder;
             p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
             p.Menu.focusedLand = 10;
-            Check(ReferenceEquals(Art(p.A).sprite, MapExtensionIslandArt.ShoreFor(11)),
-                "world->A without UpdateLand keeps A pair");
-            GameObject holderA0 = viewA.Holder;
-            Field<Button>(pagerA, "Next").onClick.Invoke();
-            Check(Field<int>(pagerA, "PageIndex") == 1 && !ReferenceEquals(viewA.Holder, holderA0),
-                "A pager steps page under actual focus10/state1");
-            GameObject holderA1 = viewA.Holder;
-            // 分页→B：focus UI11，B 自己的 pager 翻页，不串 A 的页
-            p.Menu.focusedLand = 11;
-            GameObject holderB0 = viewB.Holder;
-            Field<Button>(pagerB, "Next").onClick.Invoke();
-            Check(Field<int>(pagerB, "PageIndex") == 1 && !ReferenceEquals(viewB.Holder, holderB0),
-                "B pager steps page under actual focus11");
-            Check(ReferenceEquals(viewA.Holder, holderA1) && !Field<GameObject>(pagerA, "Root").Destroyed,
-                "B paging leaves A pager and page intact");
-            // A→B→A：回 A（focus UI10）翻回第一页
-            p.Menu.focusedLand = 10;
-            Field<Button>(pagerA, "Prev").onClick.Invoke();
-            Check(Field<int>(pagerA, "PageIndex") == 0, "A returns to first page via Prev");
-            // P2/r3：看 B 时迟到点 A 的按钮 → 只是本次不具交互资格：视图/页码不变，两 pager 均存活
-            p.Menu.focusedLand = 11;
-            GameObject holderAStay = viewA.Holder;
-            Field<Button>(pagerA, "Next").onClick.Invoke();
-            Check(Field<int>(pagerA, "PageIndex") == 0 && ReferenceEquals(viewA.Holder, holderAStay) &&
-                ReferenceEquals(PagerAt(11), pagerA) && PagerAt(13) != null &&
-                !Field<GameObject>(pagerA, "Root").Destroyed && !Field<GameObject>(pagerB, "Root").Destroyed,
-                "late A click while viewing B is rejected without removing cached pager");
-            // 数据回调重建 A pager（新内容 → 新 fingerprint → Rebuild）
-            p.Menu.focusedLand = 10;
-            int[] trimmed = new int[cycle.Length - 1];   // 17 项 > 单页容量 16 → 必分 2 页重建 pager
-            Array.Copy(cycle, trimmed, trimmed.Length);
-            p.Reign.landData[11].steedSpawns = Steeds(trimmed);
             p.A.UpdateLand(p.Reign, 10);
-            object pagerA2 = PagerAt(11);
-            Check(pagerA2 != null && !ReferenceEquals(pagerA2, pagerA), "fresh callback rebuilds A pager");
-            // P2/r3：world 态（state0）迟到点击 → 同样只拒本次，pager 保留
-            p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
-            Field<Button>(pagerA2, "Next").onClick.Invoke();
-            Check(ReferenceEquals(PagerAt(11), pagerA2) && !Field<GameObject>(pagerA2, "Root").Destroyed,
-                "late click under world state is rejected without removing cached pager");
-            // 无 UpdateLand 回 A（state1+focus10）→ 缓存 pager 仍可翻页
-            p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
-            p.Menu.focusedLand = 10;
-            Field<Button>(pagerA2, "Next").onClick.Invoke();
-            Check(Field<int>(pagerA2, "PageIndex") == 1, "returning to A pages without UpdateLand");
-            Field<Button>(pagerA2, "Prev").onClick.Invoke();
-            // 旧回调反例：重建后旧 pager 的按钮无权（不得销毁/改动新 pager）
-            p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
-            p.Reign.landData[11].steedSpawns = Steeds(cycle);   // 换回 18 项全集：新 fingerprint 再重建
+            p.Menu.focusedLand = 11;
+            p.B.UpdateLand(p.Reign, 11);
+            Check(a.Holder == oldA && b.Holder == oldB, "focus changes preserve both cached holders");
+            p.Reign.landData[11].steedSpawns = Steeds(14, 15, 16);
             p.A.UpdateLand(p.Reign, 10);
-            object pagerA3 = PagerAt(11);
-            Check(pagerA3 != null && !ReferenceEquals(pagerA3, pagerA2), "second rebuild creates new A pager");
-            int pageBefore = Field<int>(pagerA3, "PageIndex");
-            Field<Button>(pagerA2, "Next").onClick.Invoke();
-            Check(ReferenceEquals(PagerAt(11), pagerA3) && Field<int>(pagerA3, "PageIndex") == pageBefore,
-                "old pager callback has no authority");
-            // OFF：整代撤 pager（两 slot 全销），贴图/租约保留
+            Check(oldA.Destroyed && a.Icons.Count == 3 && b.Holder == oldB && b.Icons.Count == 4,
+                "single island rebuild leaves sibling holder intact");
             ModConfig.CrossWorldMountsEnabled.Value = false;
             p.B.UpdateLand(p.Reign, 11);
-            Check(PagerAt(11) == null && PagerAt(13) == null, "OFF withdraws both tuple pagers");
+            Check(a.Holder == null && b.Holder == null && NoPager(p.A) && NoPager(p.B),
+                "OFF withdraws both holders");
             Check(ReferenceEquals(Art(p.A).sprite, MapExtensionIslandArt.ShoreFor(11)) &&
-                ReferenceEquals(Art(p.B).sprite, MapExtensionIslandArt.ShoreFor(13)),
-                "OFF keeps both detail pairs");
-            Check(MapExtensionIslandArt.LeaseCount == 4, "OFF keeps detail leases leases=" +
-                MapExtensionIslandArt.LeaseCount);
-            // OnDisable：两 tuple 全归还 native，租约清零
+                ReferenceEquals(Art(p.B).sprite, MapExtensionIslandArt.ShoreFor(13)), "OFF keeps both detail pairs");
+            Check(MapExtensionIslandArt.LeaseCount == 4, "OFF keeps detail leases");
             ModConfig.CrossWorldMountsEnabled.Value = true;
             p.Menu.OnDisable();
             Check(ReferenceEquals(Art(p.A).sprite, aNative) && ReferenceEquals(Art(p.B).sprite, bNative),
@@ -1488,7 +1470,7 @@ namespace RuntimeProbe
                 if (Array.IndexOf(args, "--missing-b") >= 0) MissingB();
                 else if (Array.IndexOf(args, "--callback-only") >= 0) CallbackOnly();
                 else if (Array.IndexOf(args, "--ship-only") >= 0) { ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); }
-                else { ProbeProgram.ScenarioEgyptOverview(Check); OverviewLandmarks(); EgyptDetail(); CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); PagerFault(false); PagerFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildPagers(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); MountIslandHermitSilhouettes(); }
+                else { ProbeProgram.ScenarioEgyptOverview(Check); OverviewLandmarks(); EgyptDetail(); EgyptFullRosterAndRepaint(); CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); DetailFault(false); DetailFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildSinglePages(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); MountIslandHermitSilhouettes(); }
                 Console.WriteLine("PASS variant runtime checks=" + checks); return 0;
             }
             catch (Exception e) { Console.WriteLine("FAIL checks=" + checks + " " + e); return 1; }

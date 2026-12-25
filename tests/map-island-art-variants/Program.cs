@@ -496,6 +496,25 @@ internal static class Program
                         new MapIconBox(p.X, p.Y, p.X + p.Request.Width * scale, p.Y + p.Request.Height * scale), frame, mask)),
                     name + $" {count} complete icon footprints in the sand at {scale:F2}");
             }
+            var page = new MapIconBox(-MapExtensionShapePlan.DetailPageHalfWidth, -MapExtensionShapePlan.DetailPageHalfHeight,
+                MapExtensionShapePlan.DetailPageHalfWidth, MapExtensionShapePlan.DetailPageHalfHeight);
+            Check(MapExtensionShapePlan.TryComputeDetailIconArea(frame, page, 0f, out MapIconBox detailArea),
+                name + " grounded detail area");
+            var legacy = Enumerable.Range(0, 16).Select(j =>
+            {
+                MapIconSizePolicy.Normalize(widths[j], heights[j], MapIconKind.Steed, out float w, out float h);
+                return new MapIconRequest(MapIconKind.Steed, 100 + j, j, w, h);
+            }).ToList();
+            if (land == 8)
+            {
+                bool ok = MapExtensionIslandLayout.TryPlan(detailArea, legacy, null, frame, mask,
+                    placements, out float scale, out int failed, anchors: MapExtensionIslandArtVariant.AnchorsFor(land),
+                    footGrounded: true);
+                Check(ok && failed == 0 && placements.Count == legacy.Count &&
+                    placements.All(p => MapExtensionIslandLayout.FootGroundedInsideShore(
+                        new MapIconBox(p.X, p.Y, p.X + p.Request.Width * scale, p.Y + p.Request.Height * scale), frame, mask)),
+                    name + $" legacy sixteen grounded on one page scale={scale:F2}");
+            }
             Console.WriteLine($"Egypt {land} body={prep.IslandPixels} placement={prep.PlacementPixels} components={prep.ComponentCount}");
         }
         Check(MapExtensionIslandArtVariant.Prepare(7, new Color32[228 * 84], 228, 84) == null

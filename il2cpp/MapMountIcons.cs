@@ -4,7 +4,6 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
-using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -32,9 +31,9 @@ namespace KingdomEnhancedMod
     ///   冻结原始快照后只施加统一倍率 scale + 整体平移（MapOverviewLayout 纯函数），底部固定预留
     ///   扩展带；不做每岛压缩/网格化/地理排序，也不为挤图标移动或缩岛；
     /// - 排版（issue-156 后仅扩展岛）：图标只落在扩展岛自己的 banner/shore 内——detail 用绑定的
-    ///   shore/outline 与顶面 PlacementMask 终检，overview 用 banner 专属 free-scatter + mask；
+    ///   shore/outline 与脚掌 PlacementMask 终检，允许北侧探出，overview 用 banner 专属 free-scatter + mask；
     ///   扩展自有的船标/礁石/状态等真实 native 图形继续避障；放不下整体不显示（日志记精确缺口与原因），
-    ///   scale 下限 = PreferScale，绝不部分贴图、绝不岛外兜底；
+    ///   总览 scale 下限 = PreferScale，详情可降至 MinScale 以容纳旧存档全集，绝不部分贴图；
     /// - 实机视口（r10）：布局装入"实际可见 paper 矩形"（Screen/safeArea/rootCanvas/camera.pixelRect 与真实
     ///   RectMask2D 交集，投影回 paper 本地），而不是只在 paper 内 fit；缓存含视口签名且只在 world 稳定帧
     ///   重算（连续两次一致才换布局），GrowTo 不再承担收缩（mask clamp 走可逆 ResizeExact）；
@@ -46,9 +45,6 @@ namespace KingdomEnhancedMod
     /// </summary>
     internal sealed class MapMountIconView
     {
-        /// <summary>详情分页当前页（仅 detail-paged view 使用；数据刷新按内容 fingerprint 决定是否重建）。</summary>
-        internal int PageIndex;
-
         internal UILand Land;
         internal bool Overview;
         internal int LandIndex = -1;
@@ -63,10 +59,25 @@ namespace KingdomEnhancedMod
         internal bool HiddenByNativeGate;
         /// <summary>布局键的一部分：几何版本（viewport 提交递增）；与 fingerprint 一起决定 fast-path。</summary>
         internal int LayoutVersion = -1;
-        /// <summary>当前页 icons（翻页时与 Holder 一起整组交换；旧组在新组就绪后才销毁）。</summary>
-        internal List<UIMapIcon> Icons = new List<UIMapIcon>(12);
-        internal List<int> IconCustomTypes = new List<int>(12);
+        internal readonly List<UIMapIcon> Icons = new List<UIMapIcon>(12);
+        internal readonly List<int> IconCustomTypes = new List<int>(12);
+        internal readonly List<IconSlot> IconSlots = new List<IconSlot>(12);
         internal readonly List<SuppressedIcon> Suppressed = new List<SuppressedIcon>(4);
+    }
+
+    internal readonly struct IconSlot
+    {
+        internal readonly float X, Y, Width, Height, Scale, ZScale;
+
+        internal IconSlot(in MapIconPlacement placement, float zScale)
+        {
+            X = placement.X;
+            Y = placement.Y;
+            Width = placement.Request.Width;
+            Height = placement.Request.Height;
+            Scale = placement.Scale;
+            ZScale = zScale;
+        }
     }
 
     internal sealed class SuppressedIcon
@@ -146,7 +157,7 @@ namespace KingdomEnhancedMod
         private static readonly object[] PlacementMaskSources = new object[ExtensionIslandMapPlan.SlotCount];
         private static readonly MapTimelineMenuGreece[] _detailMenus = new MapTimelineMenuGreece[ExtensionIslandMapPlan.SlotCount];   // 每 tuple detail 绑定时捕获的 exact menu
         private static readonly UILand[] _detailShapeLands = new UILand[ExtensionIslandMapPlan.SlotCount];        // 每 tuple 已应用 detail 形状的 exact 实例
-        private static readonly object[] _detailShapeTokens = new object[ExtensionIslandMapPlan.SlotCount];       // 每 tuple 独立 detail 租约 token（贴图存续按 slot，与 pager 焦点分离）
+        private static readonly object[] _detailShapeTokens = new object[ExtensionIslandMapPlan.SlotCount];       // 每 tuple 独立 detail 租约 token（贴图存续按 slot）
         private static readonly Image[] _detailShapeOutlineImages = new Image[ExtensionIslandMapPlan.SlotCount];  // 每 tuple outline 原生 Image（四图事务）
         // P2：失败归还的 exact cleanup 责任（有界队列）——setter 临时失败等留下 live 租约时，保留 owner token/menu，
         // 由该 owner 的后续 exact 回调（或菜单已死时）重试收尾；完成即出队。绝不 ReleaseAll/Reset 绕过范围。
@@ -254,40 +265,6 @@ namespace KingdomEnhancedMod
             internal readonly MountIslandFrame[] States = new MountIslandFrame[ExtensionIslandMapPlan.SlotCount];
             internal readonly bool[] HasState = new bool[ExtensionIslandMapPlan.SlotCount];
         }
-
-        /// <summary>
-        /// 私有 owned 详情分页器（不借 native left/right/confirm 岛导航，不改它们 callback）。
-        /// 按钮/文字是原生 Button/Text 的克隆（保游戏字体/style），onClick 全部替换为自有事件；
-        /// 点击捕获 ownerToken/land/reign int/请求快照 fingerprint/page，任一失效即 no-op 并清 pager。
-        /// </summary>
-        private sealed class DetailPager
-        {
-            internal GameObject Root;
-            internal Button Prev;
-            internal Button Next;
-            internal Text Label;
-            internal int PageIndex;
-            internal int Pages;
-            internal int PerPage;
-            internal int RequestCount;
-            internal int Fingerprint;
-            internal int BaseFingerprint;
-            internal int RequestSignature;
-            internal int FocusIndex;      // capture 的 actual menu.focusedReign（浏览 reign；0=current，>0=历史）
-            internal int ExpectedFocusedLandUi;   // 将来交互契约：本 tuple 的 UI 岛值（10/11/12），
-                                                   // 点击时 actual menu.focusedLand 必须等于它（world 预建期 actual 是 9，不冒称 observed）
-            internal int ExpectedOpenWorldState;  // 将来交互契约：ShowingSingleIsland；点击时 actual menu._openWorldMapState 必须等于它
-            internal MapTimelineMenuGreece Menu;
-            internal UIMainMap Map;           // capture 的 exact map（派发桥要求与登记 map 同一实例）
-            internal UILand Land;
-            internal MapMountIconView View;   // 绑定的 exact detail view（overview 销毁不得清本 pager）
-            internal int PhysicalLand;
-            internal object OwnerToken;   // 该 tuple 的 detail token（capture；不用 boxed ReignInfo proxy）
-            internal int ReignIndex;      // capture 的 campaign.reign（int）
-        }
-
-        // issue-272：每 tuple 一个 pager（各岛互不抢占；pager 焦点与 per-slot 贴图租约分离）。
-        private static readonly DetailPager[] _detailPagers = new DetailPager[ExtensionIslandMapPlan.SlotCount];
 
         private sealed class RectSnapshot
         {
@@ -623,7 +600,7 @@ namespace KingdomEnhancedMod
                 // 与 icons 开关解耦，失败不写任何东西、保留 native 详情）。
                 if (!overview && !EnsureDetailShape(land, menu))
                 {
-                    // A failed pair cannot authorize cached icons or a pager on the old shore.
+                    // A failed pair cannot authorize cached icons on the old shore.
                     // Retry only on the next ordinary data callback; keep other lands untouched.
                     DiagnoseDetail(menu, land, landIndex, incomingUi, "shape-fail", reign, view,
                         LandReadStatus.Unknown, -1, -1, -1, -1, -1, -1);
@@ -692,7 +669,7 @@ namespace KingdomEnhancedMod
                 view.Overview = overview;
 
                 // 同内容上次已裁决放不下：保持原生动态槽可见（已还原），不重复压制/重建；
-                // 岛完全保持原生可用，详情仍可打开并给出完整真实资源列表。
+                // 岛保持原生可用，详情仍可打开。
                 if (view.Holder == null && view.FailedFingerprint == fingerprint &&
                     view.LayoutVersion == _overviewGeometryVersion)
                 {
@@ -784,7 +761,6 @@ namespace KingdomEnhancedMod
         /// 迟到旧 menu 一律不动任何 owner 的展示/几何；当前 owner 自己的 disable 才撤自有组 + 几何回收。</summary>
         internal static void OnMenuDisabled(MapTimelineMenuGreece menu)
         {
-            DestroyDetailPager();
             try
             {
                 if (menu == null) return;                       // 未知 sender：不动任何 owner 的状态
@@ -1065,7 +1041,6 @@ namespace KingdomEnhancedMod
         /// <summary>我们的地图 scope 结束（tick 自己判定的 OFF/结束路径）：展示组先撤，再做几何回收。</summary>
         internal static void Teardown(MapTimelineMenuGreece owner)
         {
-            DestroyDetailPager();
             try { WithdrawPresentation(); }
             catch (Exception) { }
             TeardownGeometry(owner);
@@ -1098,7 +1073,6 @@ namespace KingdomEnhancedMod
         /// **不动**扩展地图必需几何（不动 cluster 变换与 paper/mask 扩张）。</summary>
         internal static void WithdrawIcons()
         {
-            DestroyDetailPager();   // 整代撤销：显式销 pager（不依赖 holder 销毁）
             try
             {
                 DestroyOverviewLandmarks();
@@ -1991,7 +1965,7 @@ namespace KingdomEnhancedMod
         private static void AddExtensionHermitRequest(int typeId, UIMapIcon source,
             List<MapIconRequest> requests, List<UIMapIcon> sources)
         {
-            if (source == null || !TryIconSize(source, out float width, out float height)) return;
+            if (source == null || !TryIconSize(source, MapIconKind.Hermit, out float width, out float height)) return;
             requests.Add(new MapIconRequest(MapIconKind.Hermit, typeId, requests.Count, width, height));
             sources.Add(source);
         }
@@ -2019,7 +1993,7 @@ namespace KingdomEnhancedMod
                     continue;
                 }
 
-                if (!TryIconSize(source, out float w, out float h))
+                if (!TryIconSize(source, kind, out float w, out float h))
                 {
                     MapIconLog.Once("size-" + iconType + "-" + type, "icon size unreadable type=" + type);
                     continue;
@@ -2029,7 +2003,7 @@ namespace KingdomEnhancedMod
             }
         }
 
-        private static bool TryIconSize(UIMapIcon icon, out float width, out float height)
+        private static bool TryIconSize(UIMapIcon icon, MapIconKind kind, out float width, out float height)
         {
             width = 0f;
             height = 0f;
@@ -2040,7 +2014,7 @@ namespace KingdomEnhancedMod
                 Vector2 size = rect.sizeDelta;
 #if KTC_GAME_248 || KTC_GAME_250
                 if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
-                    && (int)icon.iconType is TypeSteed or TypeHermit && icon.sprites != null)
+                    && icon.sprites != null)
                 {
                     if (MapIconSources.TryGetOwnedSteedSize(icon, out float w, out float h))
                     {
@@ -2063,8 +2037,8 @@ namespace KingdomEnhancedMod
                 }
 #endif
                 Vector3 scale = rect.localScale;
-                width = Mathf.Abs(size.x * scale.x);
-                height = Mathf.Abs(size.y * scale.y);
+                MapIconSizePolicy.Normalize(Mathf.Abs(size.x * scale.x), Mathf.Abs(size.y * scale.y), kind,
+                    out width, out height);
                 return width > 0.5f && height > 0.5f;
             }
             catch (Exception)
@@ -2735,13 +2709,6 @@ namespace KingdomEnhancedMod
             }
         }
 
-        /// <summary>
-        /// exact extension detail 的图标规划（与 world 同算法/同 mask）：用**真正绘制的 shore RectTransform box**
-        /// （Sprite.rect 228×84 同比 scale）作为 icon area（∩ page 282×196），native 图形（排除自有 shore/outline）
-        /// 作 blockers，`MapExtensionIslandLayout` 自由错落 + 逐像素**顶面 PlacementMask**终检；scale 下限 = PreferScale(0.6)。
-        /// 失败 → false（调用方整体 fallback，绝不部分展示/绝不退回 generic）。
-        /// </summary>
-        /// <summary>detail 分页几何上下文（岸线框/可用区/真实 blockers；构造一次供多页 planning 复用）。</summary>
         private sealed class DetailPageContext
         {
             internal MapIconBox ShoreBox;
@@ -2752,8 +2719,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>
-        /// 从当次实际 detail 几何构造分页上下文（与 PlanExtensionDetailIsland 同口径：shore box 内缩 ∩
-        /// page 282×196，真实 native blockers）。不命中登记/几何缺失返回 false。
+        /// 从当次实际 detail 几何构造单页布局域、脚掌 mask 与真实 native blockers。不命中登记/几何缺失返回 false。
         /// </summary>
         private static bool TryBuildDetailPageContext(UILand land, out DetailPageContext context)
         {
@@ -2786,16 +2752,14 @@ namespace KingdomEnhancedMod
                 if (!TryLocalBox(landRect, art, out MapIconBox shoreBox)) return false;
                 if (shoreBox.Width <= 1f || shoreBox.Height <= 1f ||
                     !TryGetPlacementMask(physicalLand, out MapShoreMask mask)) return false;
-                float inset = MapExtensionShapePlan.Margin;
                 float centerX = landRect.rect.width * 0.5f;
                 float centerY = landRect.rect.height * 0.5f;
                 var page = new MapIconBox(centerX - MapExtensionShapePlan.DetailPageHalfWidth,
                     centerY - MapExtensionShapePlan.DetailPageHalfHeight,
                     centerX + MapExtensionShapePlan.DetailPageHalfWidth,
                     centerY + MapExtensionShapePlan.DetailPageHalfHeight);
-                var area = new MapIconBox(
-                    Math.Max(shoreBox.X0 + inset, page.X0), Math.Max(shoreBox.Y0 + inset, page.Y0),
-                    Math.Min(shoreBox.X1 - inset, page.X1), Math.Min(shoreBox.Y1 - inset, page.Y1));
+                if (!MapExtensionShapePlan.TryComputeDetailIconArea(shoreBox, page, centerX, out MapIconBox area))
+                    return false;
                 var excluded = new List<RectTransform>(4) { art, outline };
                 CollectSuppressedSlotRects(land, excluded);
                 var blockers = new List<MapIconBox>(24);
@@ -2814,57 +2778,6 @@ namespace KingdomEnhancedMod
             }
         }
 
-        /// <summary>用已有上下文 plan 一个请求子集（全量语义；失败清空并且 failed=count）。</summary>
-        private static bool TryPlanDetailSubset(DetailPageContext context, List<MapIconRequest> requests,
-            List<MapIconPlacement> placements, out float scale, out int failed)
-        {
-            scale = 0f;
-            placements.Clear();
-            failed = requests == null ? 0 : requests.Count;
-            if (context == null || requests == null || requests.Count == 0) return requests != null;
-            try
-            {
-                if (!MapExtensionIslandLayout.TryPlan(context.Area, requests, context.Blockers, context.ShoreBox,
-                        context.Mask, placements, out scale, out failed, MapExtensionIslandLayout.PreferScale, context.Anchors))
-                {
-                    placements.Clear();
-                    failed = requests.Count;
-                    return false;
-                }
-                return true;
-            }
-            catch (Exception e)
-            {
-                placements.Clear();
-                failed = requests.Count;
-                MapIconLog.Once("detail-page-plan-" + e.GetType().Name, "detail page plan failed: " + e.Message);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 有限枚举页容量（cap 从 n 递减，现实 ≤16）：每个 candidate 的**每一页**都先用真实 planner 预验
-        /// 全量可放（placements.Count == pageLength）才 commit；无任何可行容量返回 0（调用方整体 fallback）。
-        /// 无副作用、非周期 retry、不改 paper/scale。
-        /// </summary>
-        private static int FindUniformDetailCapacity(DetailPageContext context, List<MapIconRequest> requests)
-        {
-            if (context == null || requests == null || requests.Count == 0) return 0;
-            var page = new List<MapIconRequest>(requests.Count);
-            var placements = new List<MapIconPlacement>(requests.Count);
-            bool PageFits(int offset, int length)
-            {
-                if (length <= 0) return false;
-                page.Clear();
-                for (int i = offset; i < requests.Count && page.Count < length; i++) page.Add(requests[i]);
-                if (page.Count != length) return false;
-                return TryPlanDetailSubset(context, page, placements, out _, out int failed)
-                    && failed == 0 && placements.Count == length;
-            }
-            return MountIslandDetailPagePlan.TryFindUniformPageCapacity(requests.Count, requests.Count,
-                PageFits, out int capacity) ? capacity : 0;
-        }
-
         private static bool PlanExtensionDetailIsland(UILand land, List<MapIconRequest> requests,
             List<MapIconPlacement> placements, out float scale, out int failed)
         {
@@ -2872,8 +2785,11 @@ namespace KingdomEnhancedMod
             scale = 0f;
             failed = requests == null ? 0 : requests.Count;
             if (land == null || requests == null || requests.Count == 0) return requests != null;
+            // Legacy 的 16 项阵容也必须完整尝试所有尺寸档位。
             return TryBuildDetailPageContext(land, out DetailPageContext context) &&
-                TryPlanDetailSubset(context, requests, placements, out scale, out failed);
+                MapExtensionIslandLayout.TryPlan(context.Area, requests, context.Blockers, context.ShoreBox,
+                    context.Mask, placements, out scale, out failed, MapExtensionIslandLayout.MinScale,
+                    context.Anchors, footGrounded: true);
         }
 
         private static void Rebuild(MapMountIconView view, UILand land, int landIndex, bool overview,
@@ -2892,71 +2808,22 @@ namespace KingdomEnhancedMod
             List<MapIconPlacement> placements = new List<MapIconPlacement>(requests.Count);
             float scale = 0f;
             int failed = requests == null ? 0 : requests.Count;
-            int detailPageIndex = 0;
-            int detailPageCount = 1;
-            int detailPageOffset = 0;
-            int detailPageCapacity = 0;
-
             if (overview)
             {
                 PlanOverviewIsland(paper, landIndex, requests, placements, out scale, out failed);
             }
             else
             {
-                // 扩展 detail 资源路径（issue-156：只有登记扩展会到此）：必须已有绑定的自有岸线
-                // （EnsureDetailShape 成功），并与 world 同一自由错落算法（真正绘制的 shore box + 同一顶面
-                // PlacementMask + page 282×196 + native sidebar/Boat blockers，min scale = PreferScale）
-                // 全量放下；否则整体 fallback（绝不部分展示、绝不岛外兜底、绝不退回 native 重排）。
-                int rebuildDetailSlot = TryGetRegisteredExtensionIndex(land, out int rebuildPhysical)
-                    ? SlotIndexOfLand(rebuildPhysical) : -1;
-                bool shoreReady = rebuildDetailSlot >= 0 && SameInstance(_detailShapeLands[rebuildDetailSlot], land)
-                    && _detailShapeTokens[rebuildDetailSlot] != null;
-                bool detailPlanned = false;
-                if (shoreReady)
-                {
-                    detailPlanned = PlanExtensionDetailIsland(land, requests, placements, out scale, out failed);
-                    if (!detailPlanned && TryBuildDetailPageContext(land, out DetailPageContext pageContext))
-                    {
-                        // 先正常完整 fit；放不下 → 有限枚举页容量（对**每个连续页**用真实 planner 预验全齐；
-                        // 首个所有页可放下的容量才 commit，否则全量 fallback）——actual 请求集，legacy 15/16 全可达。
-                        detailPageCapacity = FindUniformDetailCapacity(pageContext, requests);
-                        detailPageCount = MountIslandDetailPagePlan.PageCount(requests.Count, detailPageCapacity, 1);
-                        if (detailPageCapacity >= 1 && detailPageCount > 1)
-                        {
-                            detailPageIndex = Mathf.Clamp(view.PageIndex, 0, detailPageCount - 1);
-                            detailPageOffset = detailPageIndex * detailPageCapacity;
-                            var subset = new List<MapIconRequest>(detailPageCapacity);
-                            for (int i = detailPageOffset; i < requests.Count && subset.Count < detailPageCapacity; i++)
-                            {
-                                subset.Add(requests[i]);
-                            }
-                            detailPlanned = TryPlanDetailSubset(pageContext, subset, placements, out scale, out failed);
-                            failed = detailPlanned ? 0 : requests.Count;
-                            if (detailPlanned)
-                            {
-                                MapIconLog.Info("extension detail paged land=" + landIndex + " page=" +
-                                    (detailPageIndex + 1) + "/" + detailPageCount + " capacity=" + detailPageCapacity +
-                                    " total=" + requests.Count);
-                            }
-                        }
-                    }
-                }
-                if (!detailPlanned)
+                if (!PlanExtensionDetailIsland(land, requests, placements, out scale, out failed))
                 {
                     placements.Clear();
-                    detailPageCount = 1;
-                    detailPageIndex = 0;
-                    detailPageOffset = 0;
-                    detailPageCapacity = 0;
-                    failed = requests == null ? 0 : requests.Count;
+                    failed = requests.Count;
                     MapIconLog.Warn("extension detail plan failed (shore binding/alpha/page/blockers); " +
                         "whole fallback land=" + landIndex + " requests=" + failed);
                 }
             }
 
-            // 只接受全量（分页时“全量”= 该页应有条目数）；部分结果一律丢弃并记录（绝不部分贴图当成功）。
-            int expectedReady = overview ? (requests == null ? 0 : requests.Count)
-                : (detailPageCount > 1 ? placements.Count : (requests == null ? 0 : requests.Count));
+            int expectedReady = requests.Count;
             if (failed > 0 || placements.Count != expectedReady)
             {
                 MapIconLog.Warn("icon plan incomplete land=" + landIndex + " overview=" + overview +
@@ -2970,11 +2837,10 @@ namespace KingdomEnhancedMod
                 view.Fingerprint = int.MinValue;
                 view.FailedFingerprint = fingerprint;
                 view.LayoutVersion = _overviewGeometryVersion;
-                // 超容量 fallback（root 已裁决，不再请求用户）：归还被接管的原生动态槽，扩展岛保持原生可用；
-                // 完整真实资源列表由详情页提供（详情容量已按 15/16 最坏集覆盖）。
+                // 超容量 fallback：归还被接管的原生动态槽，扩展岛保持原生可用。
                 RestoreSuppressed(view);
                 MapIconLog.Info("suppressed native slots restored land=" + landIndex + " overview=" + overview +
-                    "; full list stays available in detail");
+                    "; whole fallback");
                 return;
             }
             if (placements.Count == 0) return;
@@ -3003,20 +2869,21 @@ namespace KingdomEnhancedMod
 
             view.Icons.Clear();
             view.IconCustomTypes.Clear();
+            view.IconSlots.Clear();
             for (int i = 0; i < placements.Count; i++)
             {
                 MapIconPlacement placement = placements[i];
-                int sourceIndex = placement.RequestIndex + detailPageOffset;
+                int sourceIndex = placement.RequestIndex;
                 UIMapIcon source = sourceIndex >= 0 && sourceIndex < sources.Count ? sources[sourceIndex] : null;
-                UIMapIcon clone = SpawnIcon(source, holderRect, placement);
+                UIMapIcon clone = SpawnIcon(source, holderRect, placement, out float zScale);
                 if (clone == null) continue;
                 view.Icons.Add(clone);
                 view.IconCustomTypes.Add(CustomIconType(placement.Request));
+                view.IconSlots.Add(new IconSlot(placement, zScale));
             }
             if (view.Icons.Count != placements.Count)
             {
                 // spawn 失败（异常/空源）同样不作为成功：整体丢弃，下一次刷新重试。
-                // 完整性按**当页** placements（分页时只 spawn 该页；非分页两者相等，语义不变）。
                 MapIconLog.Warn("icon spawn incomplete land=" + landIndex +
                     " spawned=" + view.Icons.Count + "/" + placements.Count + "; display suppressed");
                 if (!overview)
@@ -3034,38 +2901,16 @@ namespace KingdomEnhancedMod
 
             holder.SetActive(!view.HiddenByNativeGate);
             Repaint(view, landIndex, reign);
-            int effectiveFingerprint = detailPageCount > 1 ? fingerprint * 31 + detailPageIndex + 1 : fingerprint;
-            view.Fingerprint = effectiveFingerprint;
-            view.PageIndex = detailPageIndex;
+            view.Fingerprint = fingerprint;
             view.FailedFingerprint = int.MinValue;
             view.LayoutVersion = _overviewGeometryVersion;
-            if (detailPageCount > 1)
-            {
-                if (!CreateDetailPager(view, land, landIndex, menu, requests, sources, requests.Count,
-                        detailPageIndex, detailPageCount, detailPageCapacity, fingerprint, effectiveFingerprint))
-                {
-                    // 无原生 Button/Text 样式可克隆 → 不造 GUILabel/字体，诚实整体 fallback（无部分态）。
-                    MapIconLog.Warn("detail pager unavailable; whole fallback land=" + landIndex);
-                    if (!overview)
-                    {
-                        DiagnoseDetail(menu, land, landIndex, -1, "pager-fail", reign, view,
-                            readStatus, steedCount, hermitCount, statueCount, requests.Count, sources.Count, dataCount);
-                    }
-                    DestroyHolder(view);
-                    view.Fingerprint = int.MinValue;
-                    view.FailedFingerprint = fingerprint;
-                    RestoreSuppressed(view);
-                    return;
-                }
-            }
             if (!overview)
             {
                 DiagnoseDetail(menu, land, landIndex, -1, "built", reign, view,
                     readStatus, steedCount, hermitCount, statueCount, requests.Count, sources.Count, dataCount);
             }
             MapIconLog.Info("icons built land=" + landIndex + " overview=" + overview +
-                " count=" + view.Icons.Count + " scale=" + scale.ToString("0.00") +
-                (detailPageCount > 1 ? " page=" + (detailPageIndex + 1) + "/" + detailPageCount : ""));
+                " count=" + view.Icons.Count + " scale=" + scale.ToString("0.00"));
         }
 
         /// <summary>
@@ -3097,8 +2942,9 @@ namespace KingdomEnhancedMod
             return null;
         }
 
-        private static UIMapIcon SpawnIcon(UIMapIcon source, RectTransform holder, in MapIconPlacement placement)
+        private static UIMapIcon SpawnIcon(UIMapIcon source, RectTransform holder, in MapIconPlacement placement, out float zScale)
         {
+            zScale = 1f;
             if (source == null) return null;
             try
             {
@@ -3109,14 +2955,15 @@ namespace KingdomEnhancedMod
                 RectTransform rect = clone.gameObject.GetComponent<RectTransform>();
                 if (rect == null) return null;
 
-                Vector3 baseScale = sourceRect != null ? sourceRect.localScale : Vector3.one;
+                zScale = sourceRect != null && sourceRect.localScale.z > 0f ? sourceRect.localScale.z : 1f;
                 float s = placement.Scale;
                 rect.SetParent(holder, false);
                 rect.anchorMin = new Vector2(0f, 0f);
                 rect.anchorMax = new Vector2(0f, 0f);
                 rect.pivot = new Vector2(0f, 0f);
                 rect.anchoredPosition = new Vector2(placement.X, placement.Y);
-                rect.localScale = new Vector3(baseScale.x * s, baseScale.y * s, baseScale.z <= 0f ? 1f : baseScale.z);
+                rect.sizeDelta = new Vector2(placement.Request.Width, placement.Request.Height);
+                rect.localScale = new Vector3(s, s, zScale);
                 rect.localRotation = Quaternion.identity;
 
                 // 资源图标只作显示：清掉 raycast，绝不能拦截原生岛 Button 的选岛点击。
@@ -3170,19 +3017,34 @@ namespace KingdomEnhancedMod
                             icon.typeSelection = (int)SteedType.TheChariotNight;
                             try { icon.UpdateIcon(reign, landIndex); }
                             finally { icon.typeSelection = (int)SteedType.TheChariotDay; }
-                            continue;
                         }
+                        else
 #endif
-                        icon.UpdateIcon(reign, landIndex);
-#if KTC_GAME_248 || KTC_GAME_250
-                        // The embedded icon frames are high-resolution atlas crops. The native
-                        // Egypt sizing step must not turn those pixel counts into UI dimensions.
-                        if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
-                            && MapIconSources.TryGetOwnedSteedSize(icon, out float w, out float h)
-                            && icon.GetComponent<RectTransform>() is RectTransform rect)
-                            rect.sizeDelta = new Vector2(w, h);
-#endif
+                        {
+                            icon.UpdateIcon(reign, landIndex);
+                        }
                     }
+
+                    if (i >= view.IconSlots.Count) continue;
+                    IconSlot slot = view.IconSlots[i];
+                    float spriteW = 0f, spriteH = 0f;
+#if KTC_GAME_248 || KTC_GAME_250
+                    if (!MapIconSources.TryGetOwnedSteedSize(icon, out spriteW, out spriteH))
+#endif
+                    {
+                        Sprite sprite = icon.icon != null ? icon.icon.sprite : null;
+                        if (sprite != null)
+                        {
+                            spriteW = sprite.rect.width;
+                            spriteH = sprite.rect.height;
+                        }
+                    }
+                    MapIconSizePolicy.FitInSlot(spriteW, spriteH, slot.Width, slot.Height, out float fitW, out float fitH);
+                    RectTransform rect = icon.GetComponent<RectTransform>();
+                    if (rect == null) continue;
+                    rect.sizeDelta = new Vector2(fitW, fitH);
+                    rect.anchoredPosition = new Vector2(slot.X + (slot.Width - fitW) * 0.5f * slot.Scale, slot.Y);
+                    rect.localScale = new Vector3(slot.Scale, slot.Scale, slot.ZScale);
                 }
                 catch (Exception e)
                 {
@@ -6367,653 +6229,10 @@ namespace KingdomEnhancedMod
             return null;
         }
 
-        /// <summary>只销毁绑定该 view 的 detail pager（overview 刷新不影响 detail 页；两 slot 互不牵连）。</summary>
-        private static void DestroyDetailPagerFor(MapMountIconView view)
-        {
-            for (int i = 0; i < _detailPagers.Length; i++)
-            {
-                DetailPager pager = _detailPagers[i];
-                if (pager == null) continue;
-                if (view != null && !ReferenceEquals(pager.View, view)) continue;
-                DestroyDetailPagerAt(i);
-            }
-        }
-
-        /// <summary>整代撤销（OnDisable/Teardown/WithdrawIcons）：销毁全部 tuple 的 pager。</summary>
-        private static void DestroyDetailPager()
-        {
-            for (int i = 0; i < _detailPagers.Length; i++) DestroyDetailPagerAt(i);
-        }
-
-        /// <summary>销毁单个 tuple slot 的 pager（回调清空 + root 安静销毁）。</summary>
-        private static void DestroyDetailPagerAt(int slotIndex)
-        {
-            if (slotIndex < 0 || slotIndex >= _detailPagers.Length) return;
-            DetailPager pager = _detailPagers[slotIndex];
-            _detailPagers[slotIndex] = null;
-            if (pager == null) return;
-            try { if (pager.Prev != null) pager.Prev.onClick = new Button.ButtonClickedEvent(); } catch (Exception) { }
-            try { if (pager.Next != null) pager.Next.onClick = new Button.ButtonClickedEvent(); } catch (Exception) { }
-            DestroyQuiet(pager.Root);
-        }
-
-        /// <summary>pager 仍是本 tuple slot 的当前 pager（被替换/已销毁的旧回调无权）。</summary>
-        private static bool IsCurrentDetailPager(DetailPager pager)
-        {
-            if (pager == null) return false;
-            int slot = SlotIndexOfLand(pager.PhysicalLand);
-            return slot >= 0 && ReferenceEquals(_detailPagers[slot], pager);
-        }
-
-        /// <summary>实际请求列表 signature：fingerprint(kind/type/arrayIndex/order) ⊕ source 名与自身尺寸。</summary>
-        private static int DetailRequestSignature(int landIndex, List<MapIconRequest> requests, List<UIMapIcon> sources)
-        {
-            unchecked
-            {
-                int hash = MapIconPlanFingerprint.Compute(landIndex, false, requests);
-                if (sources != null)
-                {
-                    for (int i = 0; i < sources.Count; i++)
-                    {
-                        UIMapIcon source = sources[i];
-                        string name = null;
-                        try { name = source != null ? source.name : null; } catch (Exception) { name = null; }
-                        hash = hash * 31 + (name != null ? name.GetHashCode() : 0);
-                        hash = hash * 31 + (TryIconSize(source, out float w, out float h)
-                            ? (int)(w * 100f) * 397 + (int)(h * 100f) : 0);
-                    }
-                }
-                return hash;
-            }
-        }
-
-        private static int ReadFocusedLandUi(MapTimelineMenuGreece menu)
-        {
-            try { return menu != null ? menu.focusedLand : int.MinValue; }
-            catch (Exception) { return int.MinValue; }
-        }
-
-        private static int ReadOpenWorldState(MapTimelineMenuGreece menu)
-        {
-            try { return menu != null ? (int)menu._openWorldMapState : int.MinValue; }
-            catch (Exception) { return int.MinValue; }
-        }
-
         private static int ReadFocusedReignIndex(MapTimelineMenuGreece menu)
         {
             try { return menu != null ? menu.focusedReign : -1; }
             catch (Exception) { return -1; }
-        }
-
-        /// <summary>浏览 reign 解析（与 TryNativeRefreshOverview 同口径）：0=currentReign；
-        /// &gt;0=previousReigns[Count-focus]；越界/null/unknown 拒绝，绝不回退 currentReign。</summary>
-        private static bool TryResolveFocusedReign(int focus, out CampaignSaveData.ReignInfo reign)
-        {
-#if MONO
-            reign = default;
-#else
-            reign = null;
-#endif
-            try
-            {
-                CampaignSaveData campaign = CampaignSaveData.current;
-                if (campaign == null || focus < 0) return false;
-                if (focus == 0)
-                {
-                    reign = campaign.currentReign;
-#if MONO
-                    return true;
-#else
-                    return reign != null;
-#endif
-                }
-                Il2CppSystem.Collections.Generic.List<CampaignSaveData.ReignInfo> previous = null;
-                try { previous = campaign.previousReigns; } catch (Exception) { }
-                if (previous == null) return false;
-                int previousCount = 0;
-                try { previousCount = previous.Count; } catch (Exception) { }
-                if (!MapOverviewRefresh.TryResolvePreviousIndex(focus, previousCount, out int previousIndex)
-                    || previousIndex == MapOverviewRefresh.CurrentReign)
-                {
-                    return false;
-                }
-#if MONO
-                reign = previous[previousIndex];
-                return true;
-#else
-                reign = previous[previousIndex];
-                return reign != null;
-#endif
-            }
-#if MONO
-            catch (Exception) { reign = default; return false; }
-#else
-            catch (Exception) { reign = null; return false; }
-#endif
-        }
-
-        private static int ReadReignIndex()
-        {
-            try
-            {
-                CampaignSaveData campaign = CampaignSaveData.current;
-                return campaign != null ? campaign.reign : -1;
-            }
-            catch (Exception) { return -1; }
-        }
-
-        private static CampaignSaveData.ReignInfo ReadFreshReign()
-        {
-            try
-            {
-                CampaignSaveData campaign = CampaignSaveData.current;
-#if MONO
-                return campaign != null ? campaign.currentReign : default;
-#else
-                return campaign != null ? campaign.currentReign : null;
-#endif
-            }
-            catch (Exception) { return default; }
-        }
-
-        private static Text FindPagerTextSource(GameObject styleSource, MapTimelineMenuGreece menu)
-        {
-            Text template = SelectText(styleSource.GetComponentsInChildren<Text>(true));
-            if (template != null) return template;
-            template = SelectText(menu.GetComponentsInChildren<Text>(true));
-            if (template != null) return template;
-
-            Transform root = menu.transform;
-            while (root.parent != null) root = root.parent;
-            return SelectText(root.GetComponentsInChildren<Text>(true));
-
-            Text SelectText(IEnumerable<Text> candidates)
-            {
-                if (candidates == null) return null;
-#if BIE || ANDROID
-                Text best = null;
-                int bestScore = -1;
-#endif
-                foreach (Text candidate in candidates)
-                {
-                    if (candidate == null || candidate.gameObject == null || IsUnderOwnHolder(candidate.transform)) continue;
-#if BIE || ANDROID
-                    bool localized = false;
-                    bool hasLayout = false;
-                    foreach (Component component in candidate.GetComponents<Component>())
-                    {
-                        string name = PagerComponentTypeName(component);
-                        if (name == "LocalizedText") localized = true;
-                        if (name == "ContentSizeFitter" || name == "LayoutElement") hasLayout = true;
-                    }
-                    int score = (localized ? 0 : 4) + (hasLayout ? 0 : 2);
-                    Font font = candidate.font;
-                    if (font != null)
-                    {
-                        score++;
-                        if (font.dynamic && font.name != "stgotic") score += 2;
-                    }
-                    if (score <= bestScore) continue;
-                    best = candidate;
-                    bestScore = score;
-#else
-                    return candidate;
-#endif
-                }
-#if BIE || ANDROID
-                return best;
-#else
-                return null;
-#endif
-            }
-        }
-
-#if BIE || ANDROID
-        private static string PagerComponentTypeName(Component component)
-        {
-            if (component == null) return null;
-#if MONO
-            return component.GetType().Name;
-#else
-            return component.GetIl2CppType()?.Name;
-#endif
-        }
-#endif
-
-        /// <summary>克隆原生按钮样式（保游戏字体/style），立即清掉克隆体上的旧 listener。</summary>
-        private static Button ClonePagerButton(GameObject styleSource, RectTransform parent, float x, string label)
-        {
-            GameObject clone = null;
-            try
-            {
-                clone = UnityEngine.Object.Instantiate(styleSource, parent, false);
-                clone.name = "KEM_DetailPagerButton";
-                RectTransform rect = clone.GetComponent<RectTransform>();
-                if (rect != null)
-                {
-                    rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-                    rect.anchoredPosition = new Vector2(x, 0f);
-                }
-                Button button = clone.GetComponent<Button>();
-                if (button == null)
-                {
-                    var buttons = clone.GetComponentsInChildren<Button>(true);
-                    if (buttons != null && buttons.Length > 0) button = buttons[0];
-                }
-                if (button == null)
-                {
-                    DestroyQuiet(clone);
-                    return null;
-                }
-                button.interactable = true;
-                button.onClick = new Button.ButtonClickedEvent();   // 旧回调（原岛导航）立即丢弃
-#if BIE || ANDROID
-                Navigation nav = button.navigation;
-                nav.mode = Navigation.Mode.None;
-                button.navigation = nav;
-#endif
-                var texts = clone.GetComponentsInChildren<Text>(true);
-                if (texts != null && texts.Length > 0) texts[0].text = label;
-                else if (rect != null)
-                {
-                    Vector3 scale = rect.localScale;
-                    float sx = Mathf.Abs(scale.x) > 0.01f ? Mathf.Abs(scale.x) : 1f;
-                    float sy = Mathf.Abs(scale.y) > 0.01f ? Mathf.Abs(scale.y) : 1f;
-                    float sz = Mathf.Abs(scale.z) > 0.01f ? Mathf.Abs(scale.z) : 1f;
-                    rect.localScale = new Vector3(x > 0f ? -sx : sx, sy, sz);
-                }
-                clone.SetActive(true);
-                return button;
-            }
-            catch (Exception)
-            {
-                DestroyQuiet(clone);
-                return null;
-            }
-        }
-
-        /// <summary>页标签：克隆原生 Text 节点自身（不带按钮行为），保字体/style。</summary>
-        private static Text ClonePagerLabel(Text template, RectTransform parent)
-        {
-            if (template == null || template.gameObject == null) return null;
-            GameObject clone = null;
-            try
-            {
-                clone = UnityEngine.Object.Instantiate(template.gameObject, parent, false);
-                clone.name = "KEM_DetailPagerLabel";
-                Text text = clone.GetComponent<Text>();
-                if (text == null)
-                {
-                    DestroyQuiet(clone);
-                    return null;
-                }
-#if BIE || ANDROID
-                foreach (Component component in clone.GetComponents<Component>())
-                {
-                    string name = PagerComponentTypeName(component);
-                    if (name != "LocalizedText" && name != "ContentSizeFitter" && name != "LayoutElement") continue;
-                    Behaviour behaviour = component.TryCast<Behaviour>();
-                    if (behaviour != null) behaviour.enabled = false;
-                    UnityEngine.Object.Destroy(component);
-                }
-#endif
-                RectTransform rect = clone.GetComponent<RectTransform>();
-                if (rect != null)
-                {
-                    rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-                    rect.anchoredPosition = Vector2.zero;
-                    rect.localScale = Vector3.one;
-                    rect.sizeDelta = new Vector2(48f, 20f);
-                }
-                text.text = string.Empty;
-                text.raycastTarget = false;
-                text.color = new Color(0.22f, 0.17f, 0.12f, 1f);
-#if BIE || ANDROID
-                text.alignment = TextAnchor.MiddleCenter;
-                text.fontSize = 8;
-                text.resizeTextForBestFit = false;
-                text.horizontalOverflow = HorizontalWrapMode.Overflow;
-                text.verticalOverflow = VerticalWrapMode.Overflow;
-#endif
-                clone.SetActive(true);
-                return text;
-            }
-            catch (Exception)
-            {
-                DestroyQuiet(clone);
-                return null;
-            }
-        }
-
-        private static void UpdatePagerLabel(DetailPager pager)
-        {
-            if (pager == null) return;
-            try
-            {
-                if (pager.Label != null) pager.Label.text = (pager.PageIndex + 1) + "/" + pager.Pages;
-                if (pager.Prev != null) pager.Prev.interactable = pager.PageIndex > 0;
-                if (pager.Next != null) pager.Next.interactable = pager.PageIndex < pager.Pages - 1;
-            }
-            catch (Exception) { }
-        }
-
-        /// <summary>
-        /// 私有 owned 分页器：prev/next 与页标签均为原生 Button/Text **克隆**（保游戏字体/style），
-        /// onClick 全部替换为自有事件；不借用/不修改原生 left/right 岛导航按钮 callback。
-        /// </summary>
-        private static bool CreateDetailPager(MapMountIconView view, UILand land, int landIndex,
-            MapTimelineMenuGreece menu, List<MapIconRequest> requests, List<UIMapIcon> sources, int requestCount,
-            int pageIndex, int pages, int perPage, int baseFingerprint, int effectiveFingerprint)
-        {
-            GameObject root = null;
-            try
-            {
-                if (view == null || view.Holder == null || land == null || menu == null) return false;
-                int pagerSlot = SlotIndexOfLand(landIndex);
-                if (pagerSlot < 0) return false;
-                if (!ExtensionIslandMap.TryGetDetailTokenForLand(landIndex, out object ownerToken) || ownerToken == null)
-                {
-                    return false;
-                }
-                GameObject styleSource = null;
-                try
-                {
-                    Button nativeButton = menu.leftButton != null ? menu.leftButton : menu.confirmButton;
-                    styleSource = nativeButton != null ? nativeButton.gameObject : null;
-                }
-                catch (Exception) { styleSource = null; }
-                if (styleSource == null) return false;   // 无原生样式：不造 GUILabel/字体（诚实放弃）
-                RectTransform holderRect = view.Holder.GetComponent<RectTransform>();
-                if (holderRect == null) return false;
-                // 稳定宿主：exact owned detail UILand 的 RectTransform（与 holder 同坐标系，但**独立于每页 holder**）——
-                // 翻页销毁旧 holder 不会连带销毁 pager 按钮/标签（first Next 之后页仍可达）。
-                RectTransform stableHost = null;
-                try
-                {
-                    stableHost = land != null && land.gameObject != null
-                        ? land.gameObject.GetComponent<RectTransform>() : null;
-                }
-                catch (Exception) { stableHost = null; }
-                if (stableHost == null) return false;
-                Text template = FindPagerTextSource(styleSource, menu);
-                if (template == null) return false;
-
-                var pager = new DetailPager
-                {
-                    PageIndex = pageIndex,
-                    Pages = pages,
-                    PerPage = perPage,
-                    RequestCount = requestCount,
-                    Fingerprint = effectiveFingerprint,
-                    BaseFingerprint = baseFingerprint,
-                    RequestSignature = DetailRequestSignature(landIndex, requests, sources),
-                    FocusIndex = ReadFocusedReignIndex(menu),
-                    // 交互契约（非 observed）：本 tuple 的 UI 焦点与单岛态——world 预建期 actual 焦点是
-                    // 原生 UI9/state0，点击时才要求 actual 达到契约值（expected 不冒称当前观测）。
-                    ExpectedFocusedLandUi = ExtensionIslandMapPlan.TryGetSlotUi(ExtensionIslandRuntime.CurrentBiomeIndex, landIndex, out int expectedUi)
-                        ? expectedUi : -1,
-                    ExpectedOpenWorldState = MapOverviewPresentationPolicy.ShowingSingleIsland,
-                    View = view,
-                    Menu = menu,
-                    Map = menu != null ? menu._mainMap : null,
-                    Land = land,
-                    PhysicalLand = landIndex,
-                    OwnerToken = ownerToken,
-                    ReignIndex = ReadReignIndex(),
-                };
-                root = new GameObject("KEM_DetailPager");
-                root.SetActive(false);
-                RectTransform rootRect = root.AddComponent<RectTransform>();
-                rootRect.SetParent(stableHost, false);
-                rootRect.anchorMin = new Vector2(0.5f, 0f);
-                rootRect.anchorMax = new Vector2(0.5f, 0f);
-                rootRect.pivot = new Vector2(0.5f, 0f);
-                rootRect.sizeDelta = new Vector2(120f, 24f);
-                rootRect.anchoredPosition = new Vector2(0f, 4f);
-                rootRect.localScale = Vector3.one;
-
-                pager.Root = root;
-                pager.Prev = ClonePagerButton(styleSource, rootRect, -36f, "◀");
-                pager.Next = ClonePagerButton(styleSource, rootRect, 36f, "▶");
-                pager.Label = ClonePagerLabel(template, rootRect);
-                if (pager.Prev == null || pager.Next == null || pager.Label == null)
-                {
-                    DestroyQuiet(root);
-                    return false;
-                }
-#if MONO
-                pager.Prev.onClick.AddListener(() => OnDetailPageStep(pager, -1));
-#else
-                pager.Prev.onClick.AddListener((UnityAction)(System.Action)(() => OnDetailPageStep(pager, -1)));
-#endif
-#if MONO
-                pager.Next.onClick.AddListener(() => OnDetailPageStep(pager, 1));
-#else
-                pager.Next.onClick.AddListener((UnityAction)(System.Action)(() => OnDetailPageStep(pager, 1)));
-#endif
-                UpdatePagerLabel(pager);
-                DestroyDetailPagerAt(pagerSlot);   // exact-slot 替换：旧 pager 回调清空，不占本 tuple 槽位
-                root.SetActive(true);
-                _detailPagers[pagerSlot] = pager;
-                return true;
-            }
-            catch (Exception e)
-            {
-                DestroyQuiet(root);
-                MapIconLog.Once("detail-pager-create-" + e.GetType().Name, "detail pager create failed: " + e.Message);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 翻页点击：hard stale（pager 仍是本 slot 当前、view 代次/fingerprint、浏览 reign、owner menu、
-        /// reign int、注册 token、派发桥 live）任一失效即 no-op 并清本 slot pager；通过后 actual
-        /// focus/state 未达本 tuple 交互契约只**拒绝本次动作**、保留 per-slot 缓存（迟到点击不清 pager）。
-        /// </summary>
-        private static void OnDetailPageStep(DetailPager pager, int delta)
-        {
-            try
-            {
-                if (!IsCurrentDetailPager(pager)) return;   // 旧回调/被替换 pager 无权
-                MapMountIconView view = FindView(pager.Land, false);
-                if (view == null || view.Holder == null || view.Overview)
-                {
-                    DestroyDetailPagerAt(SlotIndexOfLand(pager.PhysicalLand));
-                    return;
-                }
-                // hard stale 先行清理（代次/浏览 reign/owner/reign int/注册 token/派发桥任一失效即清本 slot）。
-                if (view.Fingerprint != pager.Fingerprint) { DestroyDetailPagerFor(view); return; }
-                if (ReadFocusedReignIndex(pager.Menu) != pager.FocusIndex) { DestroyDetailPagerFor(view); return; }
-                if (!ExtensionIslandMap.IsActiveMenu(pager.Menu)) { DestroyDetailPagerFor(view); return; }
-                if (ReadReignIndex() != pager.ReignIndex) { DestroyDetailPagerFor(view); return; }
-                if (!ExtensionIslandMap.TryGetDetailTokenForLand(pager.PhysicalLand, out object token)
-                    || !ReferenceEquals(token, pager.OwnerToken))
-                {
-                    DestroyDetailPagerFor(view);
-                    return;
-                }
-                // exact 派发桥（不用 aggregate）：token 必须是本 tuple 当前登记的 detail token（撤销即置 null），
-                // capture 的 menu/map/land 与登记一致、ActiveMap 仍是该 menu、tuple 仍 Available。
-                if (!ExtensionIslandMap.TryGetLiveTuple(pager.OwnerToken, pager.Land, pager.Menu, pager.Map, out _))
-                {
-                    DestroyDetailPagerFor(view);
-                    return;
-                }
-                // 软交互契约门（P2/r3）：actual 焦点/状态未到本 tuple 的 expected（UI10/11 + 单岛态）只是
-                // **本次不具交互资格**——per-slot 缓存仍有效（用户看 B/world 时 A 是合法缓存），迟到点击
-                // 仅拒绝本次动作、保留 pager；无 UpdateLand 回 A 后仍可翻页。放在 hard stale 之后，
-                // 不因 focus 不匹配而放过上面的清理。
-                if (ReadFocusedLandUi(pager.Menu) != pager.ExpectedFocusedLandUi) return;
-                if (ReadOpenWorldState(pager.Menu) != pager.ExpectedOpenWorldState) return;
-                int next = pager.PageIndex + delta;
-                if (next < 0 || next >= pager.Pages) return;
-                DetailPageRebuildOutcome outcome = RebuildDetailPageIcons(view, pager, next);
-                if (outcome == DetailPageRebuildOutcome.RolledBack)
-                {
-                    // 事务已回滚且上下文仍有效：保旧页/fingerprint/pageIndex/pager，用户可继续操作（无自动 retry）。
-                    return;
-                }
-                if (outcome == DetailPageRebuildOutcome.Stale)
-                {
-                    // 上下文/内容/几何已变：显式 invalidate，让正常数据回调全量重建（不留"仅首页无按钮"缓存）。
-                    view.Fingerprint = int.MinValue;
-                    view.FailedFingerprint = int.MinValue;
-                    DestroyDetailPagerFor(view);
-                }
-            }
-            catch (Exception e)
-            {
-                MapIconLog.Once("detail-pager-step-" + e.GetType().Name, "detail pager step failed: " + e.Message);
-            }
-        }
-
-        /// <summary>同页重建结果：RolledBack = 上下文仍有效但事务回滚（保旧页/pager/fingerprint/pageindex）；
-        /// Stale = 上下文/内容/几何已变（销 pager 并显式 invalidate fingerprint）。</summary>
-        private enum DetailPageRebuildOutcome
-        {
-            Committed,
-            RolledBack,
-            Stale
-        }
-
-        /// <summary>同页重建：只重排该页 icons（当次实际请求集/真实 blockers；放不下则不部分展示）。</summary>
-        private static DetailPageRebuildOutcome RebuildDetailPageIcons(MapMountIconView view, DetailPager pager, int pageIndex)
-        {
-            try
-            {
-                // 浏览 reign：以 pager 捕获的 focus 解析（0=current，>0=previousReigns[Count-focus]，越界/null 拒绝，
-                // 绝不回退 currentReign）；不缓存 boxed ReignInfo proxy。
-                if (!TryResolveFocusedReign(pager.FocusIndex, out CampaignSaveData.ReignInfo reign)) return DetailPageRebuildOutcome.Stale;
-                if (!TryResolveDetailResources(pager.Land, pager.PhysicalLand, reign, pager.FocusIndex == 0,
-                        out int steedCount, out int hermitCount, out int statueCount, out _, out _))
-                {
-                    return DetailPageRebuildOutcome.Stale;
-                }
-                BuildRequests(pager.Land, pager.PhysicalLand, steedCount, hermitCount, statueCount,
-                    out List<MapIconRequest> requests, out List<UIMapIcon> sources);
-                AppendExtensionHermitRequests(pager.Land, pager.PhysicalLand, requests, sources);
-                if (requests.Count != pager.RequestCount) return DetailPageRebuildOutcome.Stale;   // 内容变化：交回正常刷新路径
-                // 实际列表 signature（kind/type/arrayIndex/order + source 名与尺寸）必须与建 pager 时一致。
-                if (DetailRequestSignature(pager.PhysicalLand, requests, sources) != pager.RequestSignature) return DetailPageRebuildOutcome.Stale;
-                if (!TryBuildDetailPageContext(pager.Land, out DetailPageContext context)) return DetailPageRebuildOutcome.Stale;
-                int offset = pageIndex * pager.PerPage;
-                var subset = new List<MapIconRequest>(pager.PerPage);
-                for (int i = offset; i < requests.Count && subset.Count < pager.PerPage; i++) subset.Add(requests[i]);
-                var placements = new List<MapIconPlacement>(subset.Count);
-                if (!TryPlanDetailSubset(context, subset, placements, out _, out int failed)
-                    || failed > 0 || placements.Count != subset.Count)
-                {
-                    return DetailPageRebuildOutcome.Stale;   // 该页放不下：保持当前页，不部分展示
-                }
-                RectTransform holderRect = view.Holder != null ? view.Holder.GetComponent<RectTransform>() : null;
-                if (holderRect == null) return DetailPageRebuildOutcome.Stale;
-                // 新页先建到**临时 inactive holder**（同 space/同 rect）：全部 SpawnIcon 完成且身份未变才切换；
-                // 失败只销毁临时 clone，旧页/pager 原样保留（无半页、不提前 destroy 旧 icons）。
-                var tempGo = new GameObject("KEM_MapResourceIcons_page");
-                tempGo.SetActive(false);
-                RectTransform tempRect = tempGo.AddComponent<RectTransform>();
-                tempRect.SetParent(holderRect.parent, false);
-                tempRect.anchorMin = holderRect.anchorMin;
-                tempRect.anchorMax = holderRect.anchorMax;
-                tempRect.pivot = holderRect.pivot;
-                tempRect.sizeDelta = holderRect.sizeDelta;
-                tempRect.anchoredPosition = holderRect.anchoredPosition;
-                tempRect.localScale = Vector3.one;
-                var tempIcons = new List<UIMapIcon>(placements.Count);
-                var tempCustomTypes = new List<int>(placements.Count);
-                for (int i = 0; i < placements.Count; i++)
-                {
-                    MapIconPlacement placement = placements[i];
-                    int sourceIndex = placement.RequestIndex + offset;
-                    UIMapIcon source = sourceIndex >= 0 && sourceIndex < sources.Count ? sources[sourceIndex] : null;
-                    UIMapIcon clone = SpawnIcon(source, tempRect, placement);
-                    if (clone == null) continue;
-                    tempIcons.Add(clone);
-                    tempCustomTypes.Add(CustomIconType(placement.Request));
-                }
-                if (tempIcons.Count != placements.Count)
-                {
-                    for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
-                    DestroyQuiet(tempGo);
-                    return DetailPageRebuildOutcome.Stale;
-                }
-                // CAS：pager/view/holder 仍是当次身份才切换（旧回调/换代 view 不得改新代次）。
-                if (!IsCurrentDetailPager(pager) || view.Holder == null
-                    || !SameInstance(holderRect.gameObject, view.Holder))
-                {
-                    for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
-                    DestroyQuiet(tempGo);
-                    return DetailPageRebuildOutcome.Stale;
-                }
-                // 整个新页 group（tempGo + tempIcons）已在旧页仍活时构造/变换完成；切换 = 引用交换 + activate，
-                // 旧 group 保留到交换全部成功后才销毁（任何中间失败 → 销 temp、旧页/pager/租约原样）。
-                List<UIMapIcon> oldIcons = view.Icons;
-                List<int> oldCustomTypes = view.IconCustomTypes;
-                GameObject oldHolder = view.Holder;
-                try
-                {
-                    view.Icons = tempIcons;
-                    view.IconCustomTypes = tempCustomTypes;
-                    Repaint(view, pager.PhysicalLand, reign);   // 数据态先在新页就绪（temp 仍 inactive 不可见）
-                }
-                catch (Exception e)
-                {
-                    view.Icons = oldIcons;
-                    view.IconCustomTypes = oldCustomTypes;
-                    for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
-                    DestroyQuiet(tempGo);
-                    MapIconLog.Once("detail-page-repaint-" + e.GetType().Name, "detail page repaint failed: " + e.Message);
-                    return DetailPageRebuildOutcome.Stale;
-                }
-                // CAS 复核（含 repaint 期间可能发生的换代）
-                if (!IsCurrentDetailPager(pager) || view.Holder == null
-                    || !SameInstance(holderRect.gameObject, oldHolder))
-                {
-                    view.Icons = oldIcons;
-                    view.IconCustomTypes = oldCustomTypes;
-                    for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
-                    DestroyQuiet(tempGo);
-                    return DetailPageRebuildOutcome.Stale;
-                }
-                // 事务（production helper，与 tests 同源）：swapRefs → activate → destroyOld；
-                // activate 异常 → 回滚 view refs、销 temp、旧页保持 active、pager 保留（不吞为成功）。
-                bool committed = MountIslandPageHolderTransaction.TryRunPageSwap(
-                    () => { view.Holder = tempGo; },
-                    () => { tempGo.SetActive(true); },
-                    () =>
-                    {
-                        for (int i = 0; i < oldIcons.Count; i++)
-                        {
-                            UIMapIcon icon = oldIcons[i];
-                            if (icon != null) DestroyQuiet(icon.gameObject);
-                        }
-                        if (oldHolder != null && !SameInstance(oldHolder, tempGo)) DestroyQuiet(oldHolder);
-                    },
-                    () =>
-                    {
-                        view.Holder = oldHolder;
-                        view.Icons = oldIcons;
-                        view.IconCustomTypes = oldCustomTypes;
-                        for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
-                        DestroyQuiet(tempGo);
-                    });
-                if (!committed)
-                {
-                    MapIconLog.Once("detail-page-swap-" + pager.PhysicalLand,
-                        "detail page swap rolled back; old page + pager retained (context still valid)");
-                    return DetailPageRebuildOutcome.RolledBack;
-                }
-                pager.PageIndex = pageIndex;
-                view.PageIndex = pageIndex;
-                pager.Fingerprint = view.Fingerprint = pager.BaseFingerprint * 31 + pageIndex + 1;
-                UpdatePagerLabel(pager);
-                return DetailPageRebuildOutcome.Committed;
-            }
-            catch (Exception e)
-            {
-                MapIconLog.Once("detail-pager-rebuild-" + e.GetType().Name, "detail page rebuild failed: " + e.Message);
-                return DetailPageRebuildOutcome.Stale;
-            }
         }
 
         /// <summary>安静销毁自有对象（异常不外抛；null/已销毁安全）。</summary>
@@ -7027,13 +6246,13 @@ namespace KingdomEnhancedMod
 
         private static void DestroyHolder(MapMountIconView view)
         {
-            DestroyDetailPagerFor(view);   // 只清本 view 绑定的 detail pager；overview 刷新不影响 detail 页
             if (view == null) return;
             DestroyQuiet(view.Holder);
             view.Holder = null;
             view.Fingerprint = int.MinValue;
             view.Icons.Clear();
             view.IconCustomTypes.Clear();
+            view.IconSlots.Clear();
         }
 
         /// <summary>丢下某 land 的自有显示；restoreNative=true 时只归还已捕获扩展的原生动态槽

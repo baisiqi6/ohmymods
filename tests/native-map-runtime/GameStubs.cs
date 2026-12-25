@@ -170,6 +170,10 @@ namespace KingdomEnhancedMod
         public Image icon;
         public Text text;
         internal int UpdateIconCalls;
+        internal int LastUpdatedSelection;
+        internal int ActiveSpriteIndex;
+        internal Vector2 OwnedSteedUiSize;
+        internal Vector2 LastNativeSize;
 
         public void UpdateIcon(CampaignSaveData.ReignInfo reign, int landIndex)
         {
@@ -181,6 +185,20 @@ namespace KingdomEnhancedMod
                 if (parent.gameObject.Destroyed)
                     throw new NullReferenceException("UIMapIcon.UpdateIcon: Component.get_gameObject()");
             }
+            LastUpdatedSelection = typeSelection;
+            if (BiomeHolder.Inst?.BiomeIndex == 6 && icon != null)
+            {
+                if (sprites != null && sprites.Length > 0)
+                {
+                    int frame = typeSelection == (int)SteedType.TheChariotNight ? 1 : ActiveSpriteIndex;
+                    if (frame < sprites.Length) icon.sprite = sprites[frame];
+                }
+                if (icon.sprite != null)
+                {
+                    LastNativeSize = new Vector2(icon.sprite.rect.width, icon.sprite.rect.height);
+                    GetComponent<RectTransform>().sizeDelta = LastNativeSize;
+                }
+            }
             UpdateIconCalls++;
             ProbeHooks.RepaintCalls++;
         }
@@ -189,7 +207,12 @@ namespace KingdomEnhancedMod
         {
             var src = source as UIMapIcon;
             if (src == null) return;
-            icon = src.icon;
+            iconType = src.iconType;
+            typeSelection = src.typeSelection;
+            sprites = src.sprites;
+            OwnedSteedUiSize = src.OwnedSteedUiSize;
+            icon = src.icon != null ? gameObject.AddComponent<Image>() : null;
+            if (icon != null) icon.sprite = src.icon.sprite;
             text = src.text;
         }
     }
@@ -413,8 +436,9 @@ namespace KingdomEnhancedMod
 
         public static bool TryGetOwnedSteedSize(UIMapIcon icon, out float width, out float height)
         {
-            width = height = 0f;
-            return false;
+            width = icon.OwnedSteedUiSize.x;
+            height = icon.OwnedSteedUiSize.y;
+            return width > 0f && height > 0f;
         }
 
         public static int ResetCalls;

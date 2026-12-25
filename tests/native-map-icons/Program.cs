@@ -85,6 +85,7 @@ namespace KingdomEnhancedMod.Tests
             Presentation();
             WorldCapacity();
             ExtensionShoreShape();
+            DetailSizeAndGrounding();
 
             // ---- r6: 自有图标目录（user-approved 3/4/38；原版图标仍直接移植） ----
             Check(MapCustomIconCatalog.Count == 3, "custom/count-3");
@@ -1300,6 +1301,94 @@ namespace KingdomEnhancedMod.Tests
             Check(longest <= 4, "scatter/" + tag + "-longest-chain n=" + longest);
             Check(rightHalf >= 6, "scatter/" + tag + "-right-half n=" + rightHalf);
             Check(yMax - yMin >= 18f, "scatter/" + tag + "-y-range r=" + (yMax - yMin).ToString("0.#"));
+        }
+
+        private static void DetailSizeAndGrounding()
+        {
+            foreach (var sample in new[] {
+                (13f, 16f, MapIconKind.Steed), (29f, 13f, MapIconKind.Steed),
+                (40f, 28f, MapIconKind.Steed), (40f, 20f, MapIconKind.Steed),
+                (24f, 32f, MapIconKind.Steed), (40f, 25f, MapIconKind.Steed),
+                (40f, 26f, MapIconKind.Steed), (13f, 16f, MapIconKind.Hermit),
+                (21f, 40f, MapIconKind.Statue) })
+            {
+                var (w, h, kind) = sample;
+                MapIconSizePolicy.Normalize(w, h, kind, out float nw, out float nh);
+                MapIconSizePolicy.Normalize(2 * w, 2 * h, kind, out float twiceW, out float twiceH);
+                float maxW = kind == MapIconKind.Steed ? 30 : 24;
+                float maxH = kind == MapIconKind.Steed ? 26 : kind == MapIconKind.Hermit ? 25 : 32;
+                Check(Near(nw / nh, w / h, .00001f) && nw == twiceW && nh == twiceH &&
+                    nw <= maxW + .00001f && nh <= maxH + .00001f &&
+                    Math.Sqrt(nw * nh) <= (kind == MapIconKind.Hermit ? 20 : 22) + .00001f,
+                    $"normalize {kind} {w}x{h} => {nw:F3}x{nh:F3}");
+                MapIconSizePolicy.FitInSlot(200, 350, nw, nh, out float fw, out float fh);
+                Check(Near(fw / fh, 200f / 350f, .00001f) && fw <= nw + .00001f && fh <= nh + .00001f &&
+                    (Near(fw, nw, .00001f) || Near(fh, nh, .00001f)), "fit active sprite ratio");
+            }
+            MapIconSizePolicy.Normalize(40, 20, MapIconKind.Steed, out float chariotW, out float chariotH);
+            Check(chariotW == 30f && chariotH == 15f, "chariot exact maximum");
+            MapIconSizePolicy.Normalize(24, 32, MapIconKind.Steed, out float reindeerW, out float reindeerH);
+            Check(Near(reindeerW, 19.05256f, .001f) && Near(reindeerH, 25.40341f, .001f), "custom reindeer equivalent diameter");
+            foreach (float bad in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            {
+                MapIconSizePolicy.Normalize(bad, 10, MapIconKind.Steed, out float w, out float h);
+                Check(w == 0 && h == 0, "invalid normalization width");
+                MapIconSizePolicy.Normalize(10, bad, MapIconKind.Hermit, out w, out h);
+                Check(w == 0 && h == 0, "invalid normalization height");
+                MapIconSizePolicy.FitInSlot(10, 10, 15, bad, out w, out h);
+                Check(w == 0 && h == 0, "invalid slot");
+                MapIconSizePolicy.FitInSlot(bad, 10, 20, 15, out w, out h);
+                Check(w == 20 && h == 15, "invalid sprite falls back to slot");
+            }
+
+            var shore = new MapIconBox(0, 0, 100, 40);
+            var page = new MapIconBox(-20, -20, 120, 64);
+            Check(MapExtensionShapePlan.TryComputeDetailIconArea(shore, page, 90, out var area) &&
+                area.X0 == -4 && area.X1 == 104 && area.Y0 == 0 && area.Y1 == 62,
+                "detail overhang bounded by page and legend");
+            var pixels = new bool[100 * 40];
+            for (int y = 6; y < 40; y++)
+                for (int x = 0; x < 100; x++) pixels[y * 100 + x] = true;
+            var mask = new MapShoreMask(100, 40, pixels);
+            Check(!MapExtensionIslandLayout.FootGroundedInsideShore(new MapIconBox(10, 4, 30, 24), shore, mask),
+                "front cliff rejected by grounded foot");
+            var north = new MapIconBox(10, 34, 30, 54);
+            Check(MapExtensionIslandLayout.FootGroundedInsideShore(north, shore, mask) &&
+                !MapExtensionIslandLayout.FootprintInsideShore(north, shore, mask), "feet grounded, head naturally overhangs");
+            var two = new List<MapIconRequest> {
+                new MapIconRequest(MapIconKind.Steed, 1, 0, 20, 20),
+                new MapIconRequest(MapIconKind.Steed, 2, 1, 20, 20) };
+            var anchors = new MapIconAnchorSet(new[] { .3f, .7f }, new[] { 1f, .6f },
+                new[] { float.NaN, float.NaN }, new[] { float.NaN, float.NaN });
+            var blocker = new MapIconBox(0, 41, 15, 62);
+            var placements = new List<MapIconPlacement>();
+            Check(MapExtensionIslandLayout.TryPlan(area, two, new List<MapIconBox> { blocker }, shore, mask,
+                placements, out float scale, out _, 1f, anchors, footGrounded: true) &&
+                placements.Count == 2 && placements[0].Y >= placements[1].Y &&
+                placements.Exists(p => p.Y + p.Request.Height * p.Scale > shore.Y1), "grounded layout overhang and north-to-south ordering");
+            foreach (var placed in placements)
+            {
+                var box = new MapIconBox(placed.X, placed.Y, placed.X + placed.Request.Width * scale,
+                    placed.Y + placed.Request.Height * scale);
+                Check(!box.Intersects(blocker, .01f) && box.Y1 <= area.Y1 &&
+                    MapExtensionIslandLayout.FootGroundedInsideShore(box, shore, mask), "full box avoids ship and page bounds");
+            }
+            var noAnchors = new MapIconAnchorSet(new[] { float.NaN, float.NaN }, new[] { float.NaN, float.NaN },
+                new[] { float.NaN, float.NaN }, new[] { float.NaN, float.NaN });
+            var repeated = new List<MapIconPlacement>();
+            Check(MapExtensionIslandLayout.TryPlan(area, two, null, shore, mask, placements, out _, out _, 1f, noAnchors,
+                    footGrounded: true) &&
+                MapExtensionIslandLayout.TryPlan(area, two, null, shore, mask, repeated, out _, out _, 1f, noAnchors,
+                    footGrounded: true), "detail global scan fits disabled anchors");
+            Check(placements.Count == 2 && repeated.Count == 2 &&
+                placements[0].X == repeated[0].X && placements[0].Y == repeated[0].Y &&
+                placements[1].X == repeated[1].X && placements[1].Y == repeated[1].Y &&
+                placements.Exists(p => p.X >= 80f) && placements.Exists(p => p.X <= 1f),
+                "global scan deterministic, selects farthest clearance and grid tie break");
+            var corrupt = new MapIconAnchorSet(new[] { float.PositiveInfinity }, new[] { .5f }, new[] { .5f }, new[] { .5f });
+            Check(!MapExtensionIslandLayout.TryPlan(area, two, null, shore, mask, placements, out _, out int failed,
+                1f, corrupt, footGrounded: true) && placements.Count == 0 && failed == 2,
+                "detail corrupt anchor fails closed before global scan");
         }
 
         /// <summary>
