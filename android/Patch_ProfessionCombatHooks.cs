@@ -292,6 +292,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.World_OnLevelLoaded_SerpentLeashHost_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GrassSpread", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_BarrenGrassReseed", throwOnError: true), expectedTargets: 4),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_BackgroundWallExtend+Hooks", throwOnError: true), expectedTargets: 3),
 
             // M2-E1: PatchEconomy_Shops retries from the initializer, never from ShopPlanner.Start.
             new Registration(assembly.GetType("KingdomEnhancedMod.World_DefenseSpacing_Supervisor_Host_Patch", throwOnError: true), expectedTargets: 1),
