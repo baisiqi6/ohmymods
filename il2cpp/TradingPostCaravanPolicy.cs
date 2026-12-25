@@ -22,6 +22,7 @@ internal static class TradingPostCaravanAtlas
     internal static readonly Layout Chest = new("TradingChestAtlas", 3, 1, 32, 32);
     internal static readonly Layout Stall = new("PortalMarketStallAtlas", 2, 1, 128, 96);
     internal static readonly Layout Banners = new("PortalMarketBannersAtlas", 5, 1, 32, 64);
+    internal static readonly Layout Signs = new("TradingPostSignAtlas", 4, 1, 48, 48);
     internal const float PixelsPerUnit = 32f;
 }
 
@@ -71,6 +72,14 @@ internal static class TradingPostCaravanPolicy
             : 0;
 
     internal static int ChestFrame(int coins) => coins <= 0 ? 0 : coins < 30 ? 1 : 2;
+    internal static int SignFrame(TradingPostCaravanSyncCodec.PurchaseKind kind) => kind switch
+    {
+        TradingPostCaravanSyncCodec.PurchaseKind.Rebuild => 0,
+        TradingPostCaravanSyncCodec.PurchaseKind.Dispatch => 1,
+        TradingPostCaravanSyncCodec.PurchaseKind.Market => 2,
+        TradingPostCaravanSyncCodec.PurchaseKind.Recruit => 3,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
     internal static int ComputeMaxPayableToPlayer(int chestCoins, int playerCoins, int walletTotalCapacity, bool bottomlessPurseEnabled)
         => Math.Min(Math.Clamp(chestCoins, 0, ChestMaxCoins),
             Math.Max(0, Math.Clamp(walletTotalCapacity, 0, bottomlessPurseEnabled ? 1000 : 30) - Math.Max(0, playerCoins)));

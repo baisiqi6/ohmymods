@@ -209,7 +209,22 @@ chestCoins += dcRefund;
 Check(chestCoins == 2, "coin restored on disconnect");
 
 Check(TradingPostCaravanAtlas.Post.FrameOrigin(0) == (0, 96) && TradingPostCaravanAtlas.Post.FrameOrigin(3) == (224, 0), "post frame rects");
-foreach (var layout in new[] { TradingPostCaravanAtlas.Post, TradingPostCaravanAtlas.Chest, TradingPostCaravanAtlas.Stall, TradingPostCaravanAtlas.Banners })
+var signs = TradingPostCaravanAtlas.Signs;
+Check(signs.Width == 192 && signs.Height == 48 && signs.Columns == 4 && signs.Rows == 1
+    && signs.FrameWidth == 48 && signs.FrameHeight == 48, "sign atlas layout");
+Check(Policy.SignFrame(Codec.PurchaseKind.Rebuild) == 0, "rebuild sign");
+Check(Policy.SignFrame(Codec.PurchaseKind.Dispatch) == 1, "dispatch sign");
+Check(Policy.SignFrame(Codec.PurchaseKind.Market) == 2, "market sign");
+Check(Policy.SignFrame(Codec.PurchaseKind.Recruit) == 3, "recruit sign");
+try
+{
+    Policy.SignFrame((Codec.PurchaseKind)255);
+    throw new Exception("invalid purchase kind accepted");
+}
+catch (ArgumentOutOfRangeException) { checks++; }
+for (int frame = 0; frame < 4; frame++)
+    Check(signs.FrameOrigin(frame) == (frame * 48, 0), "sign frame rect " + frame);
+foreach (var layout in new[] { TradingPostCaravanAtlas.Post, TradingPostCaravanAtlas.Chest, TradingPostCaravanAtlas.Stall, TradingPostCaravanAtlas.Banners, signs })
 {
     using var resource = typeof(Policy).Assembly.GetManifestResourceStream(layout.Name + ".png");
     using var png = new MemoryStream();
@@ -261,6 +276,9 @@ foreach (var layout in new[] { TradingPostCaravanAtlas.Post, TradingPostCaravanA
             if (alpha == 255) opaque++;
         }
         Check(opaque > 0 && transparent > 0, "frame " + frame + " contains art and transparent pixels");
+        if (layout == signs)
+            Check(Enumerable.Range(left, layout.FrameWidth).Any(x => pixels[(47 * width + x) * 4 + 3] == 255),
+                "sign frame " + frame + " has opaque ground contact");
     }
 }
 Console.WriteLine($"TradingPostCaravan: {checks} checks passed");

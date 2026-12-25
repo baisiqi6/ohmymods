@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="../../il2cpp/CitizenSettlementPolicy.cs" Link="CitizenSettlementPolicy.cs" />
     <EmbeddedResource Include="../../il2cpp/Assets/CitizenSettlementAtlas.png" LogicalName="CitizenSettlementAtlas.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/CitizenSettlementSignAtlas.png" LogicalName="CitizenSettlementSignAtlas.png" />
   </ItemGroup>
 </Project>

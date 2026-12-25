@@ -45,7 +45,9 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MercM4_EasternGeneralAtlas.png" LogicalName="KingdomEnhancedMod.MercM4_EasternGeneralAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MercM5_LineMusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MercM5_LineMusketeerAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/CitizenSettlementAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/CitizenSettlementSignAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementSignAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/TradingPostAtlas.png" LogicalName="KingdomEnhancedMod.TradingPostAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/TradingPostSignAtlas.png" LogicalName="KingdomEnhancedMod.TradingPostSignAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/TradingChestAtlas.png" LogicalName="KingdomEnhancedMod.TradingChestAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/PortalMarketStallAtlas.png" LogicalName="KingdomEnhancedMod.PortalMarketStallAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/PortalMarketBannersAtlas.png" LogicalName="KingdomEnhancedMod.PortalMarketBannersAtlas.png" />

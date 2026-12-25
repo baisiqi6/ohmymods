@@ -46,6 +46,18 @@ Check(Policy.QuantizeX(-2.34f) == -234 && Policy.QuantizeX(1.25f) == 125, "centi
 Check(Policy.MatchKey(100, 125) && !Policy.MatchKey(100, 126) && !Policy.MatchKey(int.MinValue, int.MaxValue), "key tolerance");
 for (int i = 0; i < 8; i++)
     Check(Policy.FrameOrigin(i) == (i % 2 * 288, (3 - i / 2) * 96), "bottom-up frame origin");
+Check(Policy.SignAtlasWidth == 96 && Policy.SignAtlasHeight == 48 && Policy.SignAtlasColumns == 2 && Policy.SignAtlasRows == 1
+    && Policy.SignFrameWidth == 48 && Policy.SignFrameHeight == 48 && Policy.SignFrameCount == 2, "sign atlas layout");
+Check(Policy.SignFrameOrigin(0) == (0, 0) && Policy.SignFrameOrigin(1) == (48, 0), "sign frame origins");
+foreach (int frame in new[] { -1, 2 })
+{
+    try
+    {
+        Policy.SignFrameOrigin(frame);
+        throw new Exception("invalid sign frame accepted: " + frame);
+    }
+    catch (ArgumentOutOfRangeException) { checks++; }
+}
 
 string campaign = Guid.NewGuid().ToString("N"), other = Guid.NewGuid().ToString("N"), challenge = Guid.NewGuid().ToString("N"),
     third = Guid.NewGuid().ToString("N");
@@ -102,55 +114,64 @@ Check(Codec.TryDecodePurchaseResult(receipt, out var resultRead) && resultRead =
 receipt[13] = 2;
 Check(!Codec.TryDecodePurchaseResult(receipt, out _), "bad result flag");
 
-using var resource = typeof(Policy).Assembly.GetManifestResourceStream("CitizenSettlementAtlas.png");
-using var png = new MemoryStream();
-resource.CopyTo(png);
-byte[] data = png.ToArray();
-Check(data.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }), "PNG signature");
-int width = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(16)), height = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(20));
-Check(width == Policy.AtlasWidth && height == Policy.AtlasHeight && data[24] == 8 && data[25] == 6 && data[28] == 0, "RGBA8 atlas dimensions");
-using var compressed = new MemoryStream();
-for (int offset = 8; offset < data.Length;)
+CheckAtlas("CitizenSettlementAtlas.png", Policy.AtlasWidth, Policy.AtlasHeight, Policy.FrameWidth, Policy.FrameHeight, Policy.FrameCount);
+CheckAtlas("CitizenSettlementSignAtlas.png", Policy.SignAtlasWidth, Policy.SignAtlasHeight, Policy.SignFrameWidth, Policy.SignFrameHeight, Policy.SignFrameCount, checkGround: true);
+
+void CheckAtlas(string name, int expectedWidth, int expectedHeight, int frameWidth, int frameHeight, int frameCount, bool checkGround = false)
 {
-    int length = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(offset));
-    if (data.AsSpan(offset + 4, 4).SequenceEqual("IDAT"u8)) compressed.Write(data, offset + 8, length);
-    offset += 12 + length;
-}
-compressed.Position = 0;
-using var inflater = new ZLibStream(compressed, CompressionMode.Decompress);
-int stride = width * 4;
-byte[] pixels = new byte[stride * height];
-byte[] scanline = new byte[stride];
-int Paeth(int a, int b, int c)
-{
-    int p = a + b - c, da = Math.Abs(p - a), db = Math.Abs(p - b), dc = Math.Abs(p - c);
-    return da <= db && da <= dc ? a : db <= dc ? b : c;
-}
-for (int y = 0; y < height; y++)
-{
-    int filter = inflater.ReadByte();
-    inflater.ReadExactly(scanline);
-    for (int x = 0; x < stride; x++)
+    using var resource = typeof(Policy).Assembly.GetManifestResourceStream(name);
+    using var png = new MemoryStream();
+    resource.CopyTo(png);
+    byte[] data = png.ToArray();
+    Check(data.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }), "PNG signature");
+    int width = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(16)), height = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(20));
+    Check(width == expectedWidth && height == expectedHeight && data[24] == 8 && data[25] == 6 && data[28] == 0, name + " RGBA8 atlas dimensions");
+    using var compressed = new MemoryStream();
+    for (int offset = 8; offset < data.Length;)
     {
-        int a = x >= 4 ? pixels[y * stride + x - 4] : 0;
-        int b = y > 0 ? pixels[(y - 1) * stride + x] : 0;
-        int c = y > 0 && x >= 4 ? pixels[(y - 1) * stride + x - 4] : 0;
-        int predictor = filter switch { 0 => 0, 1 => a, 2 => b, 3 => (a + b) / 2, 4 => Paeth(a, b, c), _ => throw new Exception("PNG filter") };
-        pixels[y * stride + x] = unchecked((byte)(scanline[x] + predictor));
+        int length = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(offset));
+        if (data.AsSpan(offset + 4, 4).SequenceEqual("IDAT"u8)) compressed.Write(data, offset + 8, length);
+        offset += 12 + length;
     }
-}
-Check(inflater.ReadByte() == -1, "RGBA scanline length");
-for (int frame = 0; frame < Policy.FrameCount; frame++)
-{
-    int left = frame % 2 * Policy.FrameWidth, top = frame / 2 * Policy.FrameHeight;
-    int opaque = 0, transparent = 0;
-    for (int y = top; y < top + Policy.FrameHeight; y++)
-    for (int x = left; x < left + Policy.FrameWidth; x++)
+    compressed.Position = 0;
+    using var inflater = new ZLibStream(compressed, CompressionMode.Decompress);
+    int stride = width * 4;
+    byte[] pixels = new byte[stride * height];
+    byte[] scanline = new byte[stride];
+    int Paeth(int a, int b, int c)
     {
-        byte alpha = pixels[(y * width + x) * 4 + 3];
-        if (alpha == 0) transparent++;
-        if (alpha == 255) opaque++;
+        int p = a + b - c, da = Math.Abs(p - a), db = Math.Abs(p - b), dc = Math.Abs(p - c);
+        return da <= db && da <= dc ? a : db <= dc ? b : c;
     }
-    Check(opaque > 0 && transparent > 0, "frame " + frame + " contains art and transparent pixels");
+    for (int y = 0; y < height; y++)
+    {
+        int filter = inflater.ReadByte();
+        inflater.ReadExactly(scanline);
+        for (int x = 0; x < stride; x++)
+        {
+            int a = x >= 4 ? pixels[y * stride + x - 4] : 0;
+            int b = y > 0 ? pixels[(y - 1) * stride + x] : 0;
+            int c = y > 0 && x >= 4 ? pixels[(y - 1) * stride + x - 4] : 0;
+            int predictor = filter switch { 0 => 0, 1 => a, 2 => b, 3 => (a + b) / 2, 4 => Paeth(a, b, c), _ => throw new Exception("PNG filter") };
+            pixels[y * stride + x] = unchecked((byte)(scanline[x] + predictor));
+        }
+    }
+    Check(inflater.ReadByte() == -1, "RGBA scanline length");
+    for (int frame = 0; frame < frameCount; frame++)
+    {
+        int left = frame % (width / frameWidth) * frameWidth, top = frame / (width / frameWidth) * frameHeight;
+        int opaque = 0, transparent = 0;
+        for (int y = top; y < top + frameHeight; y++)
+        for (int x = left; x < left + frameWidth; x++)
+        {
+            byte alpha = pixels[(y * width + x) * 4 + 3];
+            if (alpha == 0) transparent++;
+            if (alpha == 255) opaque++;
+        }
+        Check(opaque > 0 && transparent > 0, name + " frame " + frame + " contains art and transparent pixels");
+        if (checkGround)
+            Check(Enumerable.Range(left, frameWidth).Any(x => pixels[((top + frameHeight - 1) * width + x) * 4 + 3] == 255),
+                name + " frame " + frame + " has opaque ground contact");
+    }
 }
 Console.WriteLine($"CitizenSettlement: {checks} checks passed");

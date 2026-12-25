@@ -13,6 +13,7 @@
     <Compile Include="../../il2cpp/TradingPostCaravanSync.cs" Link="TradingPostCaravanSync.cs" />
     <Compile Include="../../il2cpp/CoopRpcTransport.cs" Link="CoopRpcTransport.cs" />
     <EmbeddedResource Include="../../il2cpp/Assets/TradingPostAtlas.png" LogicalName="TradingPostAtlas.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/TradingPostSignAtlas.png" LogicalName="TradingPostSignAtlas.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/TradingChestAtlas.png" LogicalName="TradingChestAtlas.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/PortalMarketStallAtlas.png" LogicalName="PortalMarketStallAtlas.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/PortalMarketBannersAtlas.png" LogicalName="PortalMarketBannersAtlas.png" />

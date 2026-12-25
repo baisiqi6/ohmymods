@@ -10,6 +10,8 @@ internal static class CitizenSettlementPolicy
 {
     internal const int AtlasWidth = 576, AtlasHeight = 384, AtlasColumns = 2, AtlasRows = 4,
         FrameWidth = 288, FrameHeight = 96, FrameCount = 8, FramesPerLevel = 4;
+    internal const int SignAtlasWidth = 96, SignAtlasHeight = 48, SignAtlasColumns = 2, SignAtlasRows = 1,
+        SignFrameWidth = 48, SignFrameHeight = 48, SignFrameCount = 2;
     internal const float PixelsPerUnit = 32f, FrameSeconds = 0.35f;
     internal const int MinLevel = 1, MaxLevel = 3, Level2UpgradePrice = 12, Level3UpgradePrice = 16,
         MaxLevel3Capacity = 6;
@@ -46,6 +48,11 @@ internal static class CitizenSettlementPolicy
     {
         if (frame < 0 || frame >= FrameCount) throw new ArgumentOutOfRangeException(nameof(frame));
         return (frame % AtlasColumns * FrameWidth, (AtlasRows - 1 - frame / AtlasColumns) * FrameHeight);
+    }
+    internal static (int X, int Y) SignFrameOrigin(int frame)
+    {
+        if (frame < 0 || frame >= SignFrameCount) throw new ArgumentOutOfRangeException(nameof(frame));
+        return (frame * SignFrameWidth, 0);
     }
     internal static int QuantizeX(float x) => checked((int)MathF.Round(x * 100f));
     internal static bool MatchKey(int a, int b, int tolerance = 25) => Math.Abs((long)a - b) <= tolerance;

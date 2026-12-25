@@ -617,7 +617,9 @@
     <EmbeddedResource Include="../il2cpp/Assets/MercM4_EasternGeneralAtlas.png" LogicalName="KingdomEnhancedMod.MercM4_EasternGeneralAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MercM5_LineMusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MercM5_LineMusketeerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/CitizenSettlementAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/CitizenSettlementSignAtlas.png" LogicalName="KingdomEnhancedMod.CitizenSettlementSignAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/TradingPostAtlas.png" LogicalName="KingdomEnhancedMod.TradingPostAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/TradingPostSignAtlas.png" LogicalName="KingdomEnhancedMod.TradingPostSignAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/TradingChestAtlas.png" LogicalName="KingdomEnhancedMod.TradingChestAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/PortalMarketStallAtlas.png" LogicalName="KingdomEnhancedMod.PortalMarketStallAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/PortalMarketBannersAtlas.png" LogicalName="KingdomEnhancedMod.PortalMarketBannersAtlas.png" />
