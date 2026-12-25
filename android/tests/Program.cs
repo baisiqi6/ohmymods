@@ -959,7 +959,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 105, "all other 105 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 106, "all other 106 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -993,7 +993,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 107, "Initialize creates 107 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 108, "Initialize creates 108 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1365,6 +1365,11 @@ internal static class Program
         Config.ToggleCitizenSettlement();
         Checks.Check(Config.CitizenSettlementEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
             "Citizen settlement toggles ON and saves");
+        Checks.Check(Config.TradingPostCaravanEnabled.Value && MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/TradingPostCaravanEnabled default=True"), "Trading post defaults ON");
+        Config.ToggleTradingPostCaravan();
+        Checks.Check(!Config.TradingPostCaravanEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "Trading post toggles OFF and saves");
+        Config.ToggleTradingPostCaravan();
+        Checks.Check(Config.TradingPostCaravanEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "Trading post toggles ON and saves");
         Config.ToggleGreedHurler();
         Checks.Check(!Config.GreedHurlerEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
             "Greed Hurler toggle OFF saves once");
@@ -1379,7 +1384,7 @@ internal static class Program
                 $"Greed Hurler day {current} advances to {next} and saves once");
         }
 
-        Checks.Check(saves - initialSaves == 105, "105 setting actions produced 105 saves");
+        Checks.Check(saves - initialSaves == 107, "107 setting actions produced 107 saves");
         WorkerSpeedToggleChecks();
     }
 
@@ -1812,6 +1817,8 @@ internal static class MenuChecks
             && menus["MobileWorldMenu.cs"].Contains("ToggleForeignMercenaries"), "world menu exposes foreign mercenaries toggle");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"国民厅三阶段聚落进化\", ModConfig.CitizenSettlementEnabled.Value")
             && menus["MobileWorldMenu.cs"].Contains("ToggleCitizenSettlement"), "world menu exposes the citizen settlement toggle");
+        Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"商站与商队\", ModConfig.TradingPostCaravanEnabled.Value")
+            && menus["MobileWorldMenu.cs"].Contains("ToggleTradingPostCaravan"), "world menu exposes trading post caravans");
         var egyptMenu = menus["MobileWorldMenu.cs"];
         foreach (string label in new[] { "埃及舰队小船", "埃及举旗强化" })
         {
@@ -3478,7 +3485,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "4e57651d05de2cad488cd387ba244b63d9100946d81e224897f4d7d18ef641d7" },
+            { "android/MobileWorldMenu.cs", "506e37a73d36ef56375df7551fcd30a8a38c1aa790f8188bfa719ce22b4c4b37" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -4027,7 +4034,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 539 : isAndroid245 ? 578 : 577;
+        int expectedOwnerCount = !hasLurkerHooks ? 554 : isAndroid245 ? 593 : 592;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -4090,6 +4097,21 @@ internal static class ArtifactChecks
             ("PatchWorld_CitizenSettlement+DespawnSendPatch", 1, false),
             ("PatchWorld_CitizenSettlement+CanPayPatch", 1, false),
             ("PatchWorld_CitizenSettlement+PaymentHooks", 4, false),
+            ("TradingPostCaravanPersistence+IslandSavePatch", 1, false),
+            ("TradingPostCaravanPersistence+IslandDeletePatch", 1, false),
+            ("TradingPostCaravanPersistence+WorldUnloadPatch", 1, false),
+            ("TradingPostCaravanPersistence+PrefsPreparePatch", 1, false),
+            ("TradingPostCaravanPersistence+CampaignCreatePatch", 1, false),
+            ("TradingPostCaravanPersistence+CampaignSlotPatch", 1, false),
+            ("TradingPostCaravanPersistence+CampaignDeleteAsyncPatch", 1, false),
+            ("TradingPostCaravanPersistence+CampaignDeleteRoutinePatch", 1, false),
+            ("TradingPostCaravanPersistence+ChallengeDeletePatch", 1, false),
+            ("TradingPostCaravanPersistence+ChallengeDeleteRoutinePatch", 1, false),
+            ("PatchWorld_TradingPostCaravan+SpawnerStartPatch", 1, false),
+            ("PatchWorld_TradingPostCaravan+ForestRemovePatch", 1, false),
+            ("PatchWorld_TradingPostCaravan+SpawnerDestroyPatch", 1, false),
+            ("PatchWorld_TradingPostCaravan+WalletSendSuckPatch", 1, false),
+            ("PatchWorld_TradingPostCaravan+PaymentHooks", 4, false),
             ("PatchWorld_GreedHurler+WavePatch", 1, false),
             ("PatchWorld_GreedHurler+BlueprintPatch", 1, false),
             ("PatchWorld_GreedHurler+PortalSavePatch", 1, false),
@@ -4652,6 +4674,19 @@ internal static class ArtifactChecks
                 Checks.Check(!members.Any(member => member.Contains(banned, StringComparison.Ordinal)),
                     "Citizen settlement avoids stripped " + banned);
         }
+        foreach (string owner in new[] { "PatchWorld_TradingPostCaravan", "TradingPostCaravanVisuals", "TradingPostCaravanPersistence" })
+        {
+            var type = FindType(reader, "KingdomEnhancedMod", owner);
+            Checks.Check(!type.IsNil, "Android links " + owner);
+            if (type.IsNil) continue;
+            var definition = reader.GetTypeDefinition(type);
+            var members = BodyReferencedMembers(pe, reader, definition);
+            foreach (var nested in definition.GetNestedTypes())
+                members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nested)));
+            foreach (string banned in new[] { "forceRenderingOff", "flipY", "maskInteraction", "unscaledTimeAsDouble",
+                "Rigidbody2D::set_mass", "Animator::get_speed", "Collider2D::ClosestPoint", "BaseSpriteFX", "Shader::Find" })
+                Checks.Check(!members.Any(member => member.Contains(banned, StringComparison.Ordinal)), owner + " avoids stripped " + banned);
+        }
         var giantVisuals = FindType(reader, "KingdomEnhancedMod", "GiantificationVisuals");
         Checks.Check(!giantVisuals.IsNil, "Android links giantification visuals");
         if (!giantVisuals.IsNil)
@@ -5138,7 +5173,7 @@ internal static class ArtifactChecks
                 "ClassifyGoods", "IsCurrentPavilionMuNiuShop", mod + ".ZhugeRuntime"),
             "Android hold purchase classifies the current Zhuge Pavilion workshop");
         foreach (string asset in new[] { "ZhugeStargazePavilion.png", "ZhugeMuNiuTool.png",
-            "FarmPastureBucketTool.png", "FarmPasturePitchforkTool.png", "CitizenSettlementAtlas.png", "MercM10_SengokuSamuraiAtlas.png", "MercM1_SultanCannoneerAtlas.png", "MercM3_HeavyCrossbowAtlas.png", "MercM4_EasternGeneralAtlas.png", "MercM5_LineMusketeerAtlas.png" })
+            "FarmPastureBucketTool.png", "FarmPasturePitchforkTool.png", "CitizenSettlementAtlas.png", "MercM10_SengokuSamuraiAtlas.png", "MercM1_SultanCannoneerAtlas.png", "MercM3_HeavyCrossbowAtlas.png", "MercM4_EasternGeneralAtlas.png", "MercM5_LineMusketeerAtlas.png", "TradingPostAtlas.png", "TradingChestAtlas.png", "PortalMarketStallAtlas.png", "PortalMarketBannersAtlas.png" })
         {
             string name = mod + "." + asset;
             Checks.Check(reader.ManifestResources.Any(handle =>

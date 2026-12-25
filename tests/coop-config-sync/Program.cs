@@ -249,21 +249,22 @@ static byte[] Encode(CoopSyncPayload payload)
 
 static void SchemaAndPayload()
 {
-    Check(LocalSchemaHash == 0xBAE795D7u && SnapshotBytes == 237, "schema hash/size changed");
+    Check(LocalSchemaHash == 0x9DD30617u && SnapshotBytes == 238, "schema hash/size changed");
     foreach (int biome in new[] { WorldConfigProfiles.GreeceBiomeIndex, WorldConfigProfiles.EgyptBiomeIndex })
     {
         var sample = Sample(biome);
         byte[] bytes = Encode(sample);
-        Check(bytes[^9] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(bytes.Length - 8)) == 2,
+        Check(bytes[^10] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(bytes.Length - 9)) == 2,
             "Greed Hurler settings are appended to the snapshot");
-        Check(bytes[^4] == 1 && bytes[^3] == 1 && bytes[^2] == 1 && bytes[^1] == 1, "unified enemy and teleporter network tail fields");
+        Check(bytes[^5] == 1 && bytes[^4] == 1 && bytes[^3] == 1 && bytes[^2] == 1 && bytes[^1] == 1, "unified enemy and teleporter network tail fields");
         var disabled = sample;
         disabled.Snapshot.UnifiedBiomeEnemiesEnabled = false;
         disabled.Snapshot.TeleporterNetworkEnabled = false;
         disabled.Snapshot.CitizenSettlementEnabled = false;
         disabled.Snapshot.ForeignMercenariesEnabled = false;
+        disabled.Snapshot.TradingPostCaravanEnabled = false;
         Check(TryDecode(Encode(disabled), out var disabledDecoded)
-            && !disabledDecoded.Snapshot.UnifiedBiomeEnemiesEnabled && !disabledDecoded.Snapshot.TeleporterNetworkEnabled && !disabledDecoded.Snapshot.CitizenSettlementEnabled && !disabledDecoded.Snapshot.ForeignMercenariesEnabled, "unified enemy and teleporter network disable round trip");
+            && !disabledDecoded.Snapshot.UnifiedBiomeEnemiesEnabled && !disabledDecoded.Snapshot.TeleporterNetworkEnabled && !disabledDecoded.Snapshot.CitizenSettlementEnabled && !disabledDecoded.Snapshot.ForeignMercenariesEnabled && !disabledDecoded.Snapshot.TradingPostCaravanEnabled, "unified enemy and teleporter network disable round trip");
         var expected = sample;
         expected.Snapshot.ShowCalendarHud = expected.Snapshot.ShowPopulationHud = expected.Snapshot.IslandMapEnabled = false;
         Check(bytes.SequenceEqual(Encode(expected)), "HUD flags leaked to wire");
@@ -315,7 +316,7 @@ static void Reassembly()
     var request = client.Take(KindRequest).Single();
     Deliver(host, request);
     var chunks = host.Take(KindSnapshotChunk);
-    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 85, "chunk split");
+    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 86, "chunk split");
     Deliver(client, Change(chunks[1], b => b[0] ^= 1));
     Deliver(client, Change(chunks[1], b => b[12] ^= 1));
     Deliver(client, Change(chunks[1], b => b[16] ^= 1));
@@ -340,6 +341,7 @@ static void Reassembly()
     host.State.Snapshot.NativeGemChestBonus = 9;
     host.State.Snapshot.UnifiedBiomeEnemiesEnabled = false;
     host.State.Snapshot.TeleporterNetworkEnabled = false;
+    host.State.Snapshot.TradingPostCaravanEnabled = false;
     host.Core.NotifyHostConfigChanged();
     host.Tick(2);
     var newer = host.Take(KindSnapshotChunk);
@@ -351,7 +353,7 @@ static void Reassembly()
     Deliver(client, newer[0]);
     foreach (var chunk in chunks) Deliver(client, chunk);
     Check(client.Applies == 2 && client.Applied.Snapshot.NativeGemChestBonus == 9
-        && !client.Applied.Snapshot.UnifiedBiomeEnemiesEnabled && !client.Applied.Snapshot.TeleporterNetworkEnabled
+        && !client.Applied.Snapshot.UnifiedBiomeEnemiesEnabled && !client.Applied.Snapshot.TeleporterNetworkEnabled && !client.Applied.Snapshot.TradingPostCaravanEnabled
         && Revision(client.Take(KindAck).Single()) == Revision(newer[0]), "out-of-order live update or stale revision");
 }
 
@@ -476,6 +478,7 @@ static void MemoryOnly(bool activeWorld)
         ModConfig.NativeGemChestBonus.Value = 5;
         ModConfig.UnifiedBiomeEnemiesEnabled.Value = true;
         ModConfig.TeleporterNetworkEnabled.Value = false;
+        ModConfig.TradingPostCaravanEnabled.Value = false;
         ModConfig.Enabled.Value = false;
         ModConfig.ShowCalendarHud.Value = true;
         ModConfig.ShowPopulationHud.Value = false;
@@ -507,12 +510,14 @@ static void MemoryOnly(bool activeWorld)
             && ModConfig.Enabled.Value && ModConfig.NativeGemChestBonus.Value == 2
             && ModConfig.BottomlessPurseEnabled.Value && ModConfig.NonNorseWorkerSpeedEnabled.Value
             && ModConfig.NorsePeasantSpeedEnabled.Value && ModConfig.UnifiedBiomeEnemiesEnabled.Value
-            && ModConfig.TeleporterNetworkEnabled.Value, "real override values");
+            && ModConfig.TeleporterNetworkEnabled.Value && ModConfig.TradingPostCaravanEnabled.Value, "real override values");
         Check(ModConfig.ShowCalendarHud.Value && !ModConfig.ShowPopulationHud.Value && ModConfig.IslandMapEnabled.Value
             && !config.SaveOnConfigSet, "preserve local HUD and suppress autosave");
 
         ModConfig.TeleporterNetworkEnabled.Value = false;
         Check(ModConfig.TeleporterNetworkEnabled.Value, "teleporter network edit immediately reverted");
+        ModConfig.TradingPostCaravanEnabled.Value = false;
+        Check(ModConfig.TradingPostCaravanEnabled.Value, "trading post edit immediately reverted");
         ModConfig.NativeGemChestBonus.Value = 10;
         Check(ModConfig.NativeGemChestBonus.Value == 2, "profile edit immediately reverted");
         ModConfig.BottomlessPurseEnabled.Value = false;
@@ -531,18 +536,20 @@ static void MemoryOnly(bool activeWorld)
         host.State.Snapshot.NativeGemChestBonus = 8;
         host.State.Snapshot.UnifiedBiomeEnemiesEnabled = false;
         host.State.Snapshot.TeleporterNetworkEnabled = false;
+        host.State.Snapshot.TradingPostCaravanEnabled = false;
         host.Core.NotifyHostConfigChanged();
         host.Tick(1);
         foreach (var chunk in host.Take(KindSnapshotChunk)) Deliver(client, chunk);
         Deliver(host, client.Take(KindAck).Single());
         Check(ModConfig.NativeGemChestBonus.Value == 8 && !ModConfig.UnifiedBiomeEnemiesEnabled.Value
-            && !ModConfig.TeleporterNetworkEnabled.Value, "real live override");
+            && !ModConfig.TeleporterNetworkEnabled.Value && !ModConfig.TradingPostCaravanEnabled.Value, "real live override");
         host.State.Snapshot.TeleporterNetworkEnabled = true;
+        host.State.Snapshot.TradingPostCaravanEnabled = true;
         host.Core.NotifyHostConfigChanged();
         host.Tick(1.5f);
         foreach (var chunk in host.Take(KindSnapshotChunk)) Deliver(client, chunk);
         Deliver(host, client.Take(KindAck).Single());
-        Check(ModConfig.TeleporterNetworkEnabled.Value, "teleporter network live re-enable");
+        Check(ModConfig.TeleporterNetworkEnabled.Value && ModConfig.TradingPostCaravanEnabled.Value, "teleporter network and trading post live re-enable");
         if (activeWorld) client.Core.OnSessionReset();
         else client.Core.Tick(online: false, host: false, client.Generation, now: 2);
 
@@ -550,7 +557,7 @@ static void MemoryOnly(bool activeWorld)
             && !ModConfig.BottomlessPurseEnabled.Value && !ModConfig.NonNorseWorkerSpeedEnabled.Value
             && !ModConfig.NorsePeasantSpeedEnabled.Value && !ModConfig.ShowCalendarHud.Value
             && ModConfig.ShowPopulationHud.Value && !ModConfig.IslandMapEnabled.Value
-            && ModConfig.UnifiedBiomeEnemiesEnabled.Value && !ModConfig.TeleporterNetworkEnabled.Value, "restore original gameplay, keep edited HUD");
+            && ModConfig.UnifiedBiomeEnemiesEnabled.Value && !ModConfig.TeleporterNetworkEnabled.Value && !ModConfig.TradingPostCaravanEnabled.Value, "restore original gameplay, keep edited HUD");
         Check(config.SaveOnConfigSet == !activeWorld && WorldConfigProfiles.PanelSubtitleText ==
             WorldConfigProfiles.FormatPanelSubtitle(activeWorld ? WorldConfigProfiles.ClassicBiomeIndex : -1), "restore config ownership");
         Check(ConfigFile.Saves == saves && cfg.SequenceEqual(File.ReadAllBytes(cfgPath)), "zero cfg writes");

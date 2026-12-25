@@ -13,7 +13,7 @@ var cases = new Action[]
     CfgMigrationTests.SpeedMultiplierMigration,
     CfgMigrationTests.LegacyInfiniteMoneyMigration,
     CrossWorldArtefactsOverlay, FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
-    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, GreedHurlerProfiles, UnifiedBiomeEnemiesProfiles, TeleporterNetworkProfiles, CitizenSettlementProfiles, ForeignMercenaryProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
+    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, GreedHurlerProfiles, UnifiedBiomeEnemiesProfiles, TeleporterNetworkProfiles, CitizenSettlementProfiles, ForeignMercenaryProfiles, TradingPostCaravanProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -45,6 +45,7 @@ static WorldConfigSnapshot Universal() => new()
     FarmPastureEnabled = true,
     CitizenSettlementEnabled = true,
     ForeignMercenariesEnabled = true,
+    TradingPostCaravanEnabled = true,
     CoinCourierRecruitPrice = 8,
     CoinCourierPurseCapacity = 12,
     CoinCourierMaxCoinsPerVisit = 4,
@@ -311,7 +312,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(92, fields);
+        Equal(93, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -622,6 +623,18 @@ static void UnifiedBiomeEnemiesProfiles() => WithPath(path =>
     Equal(true, reloaded.Update(5, greece));
     Equal(true, reloaded.Save());
     Equal(true, new WorldConfigProfileStore(path).GetOrCreate(5, out _).UnifiedBiomeEnemiesEnabled);
+});
+
+static void TradingPostCaravanProfiles() => WithPath(path =>
+{
+    ModConfig.Init(new BepInEx.Configuration.ConfigFile(new()));
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    Equal(true, WorldConfigPresets.CreateDefaultForBiome(5).TradingPostCaravanEnabled);
+    Equal(true, ModConfig.TradingPostCaravanEnabled.Value);
+    File.WriteAllText(path, """{"version":1,"profiles":{"greece":{"TradingPostCaravanEnabled":false},"egypt":{}}}""");
+    var store = new WorldConfigProfileStore(path);
+    Equal(false, store.GetOrCreate(5, out _).TradingPostCaravanEnabled);
+    Equal(true, store.GetOrCreate(6, out _).TradingPostCaravanEnabled);
 });
 
 static void CitizenSettlementProfiles() => WithPath(path =>
@@ -1023,7 +1036,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(92, properties.Length);
+    Equal(93, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);
