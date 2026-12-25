@@ -1825,6 +1825,8 @@ internal static class MusketeerNativeSave
                 if (verdict == WriterVerdict.Pass) { __state = call; return true; }
 #if ANDROID
                 ReportAndroidWriterRejection("SaveFileToDiskAsync", verdict, reason);
+#else
+                LogOnce("async-writer-rejected:" + verdict + ":" + (reason ?? "unknown"), "SaveFileToDiskAsync save rejected: " + verdict + ":" + (reason ?? "unknown"));
 #endif
                 __result = RejectTask(verdict == WriterVerdict.Busy ? ResultBusyCode : ResultFailureCode);
                 if (__result == null) LogOnce("async-reject-unavailable", reason ?? "?");

@@ -117,6 +117,28 @@ internal static class HeroNativeRights
 
     internal static string GetAndroidDiagnosticSummary()
         => $"HeroNativeRights bound={_document != null} fault={_fault} dirty={_dirty} pending={Pending.Count} invalidCaptures={InvalidCaptures.Count} lastReject={_lastRejectReason ?? "-"}";
+#else
+    private static volatile string _lastRejectReason;
+    private static readonly HashSet<string> LoggedRejections = new(StringComparer.Ordinal);
+
+    private static bool Reject(string reason)
+    {
+        _lastRejectReason = reason;
+        return false;
+    }
+
+    private static void ReportRejection()
+    {
+        string reason = _lastRejectReason ?? "unknown";
+        try
+        {
+            bool log;
+            lock (LoggedRejections)
+                log = LoggedRejections.Count < 32 && LoggedRejections.Add(reason);
+            if (log) KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[HeroNative] save rejected: " + reason);
+        }
+        catch (Exception) { }
+    }
 #endif
 
     private static bool Current(GlobalSaveData value)
@@ -646,9 +668,12 @@ internal static class HeroNativeRights
         if (InvalidCaptures.Count != 0) return RejectAndroid("invalid-captures=" + InvalidCaptures.Count);
         return !_dirty || Write(_archive, _document.SidecarContexts) || RejectAndroid("write-failed");
 #else
-        if (!Current(value) || !Bind() || Pending.Count != 0 || InvalidCaptures.Count != 0) return false;
+        if (!Current(value)) return Reject("not-current");
+        if (!Bind()) return Reject("bind-failed:fault=" + _fault);
+        if (Pending.Count != 0) return Reject("pending=" + Pending.Count);
+        if (InvalidCaptures.Count != 0) return Reject("invalid-captures=" + InvalidCaptures.Count);
         if (_stored == null && !_dirty) return true;
-        return !_dirty || Write(_archive, _document.SidecarContexts);
+        return !_dirty || Write(_archive, _document.SidecarContexts) || Reject("write-failed");
 #endif
     }
 
@@ -671,6 +696,8 @@ internal static class HeroNativeRights
             if (Prepare(__instance)) return true;
 #if ANDROID
             ReportAndroidRejection();
+#else
+            ReportRejection();
 #endif
             if (first)
             {
