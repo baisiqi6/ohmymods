@@ -343,6 +343,27 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.18.0.0`）与 `AssemblyInformationalVersion`（`11.18.0+<最终合入SHA>`）、Git 标签 `v11.18.0`、三份发布包名、`RELEASE_MANIFEST_v11.18.0*.json`、`release/MOD_V11.18.0版本更新说明.txt` 与 `release/MOD_V11.18.0功能与玩法说明.md` 统一使用 `11.18.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.11` 封包回执、Windows 镜像同步及 Windows 2.5.1 双副本空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.18.0+<最终合入SHA>`、新增 10 张 PNG 图集打入三端 DLL（桌面 `356` / Android `110`）、零游戏文件泄漏扫描 0 命中后再打标发布。传送门网络多站切换、国民厅村庄/城镇水井与双人联机、商队陆运/传送门跃迁与宝箱取币、五位外国雇佣兵 48 帧战斗演出与独立随船跨岛实玩，连同 Windows 2.5.1 / 2.5.3 现场长局、Steam 双人联机、Android 真机实玩、Intel x86_64 实体 Mac 及既定仅单机边界，均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端 11.19.0 批次（2026-12-25）
+
+- 用户已授权基于 `v11.18.0`（`1161f902`）至 `origin/release/v9.5.13 @ c8660742` 合入的 PR `#767`（关闭 Issue `#766`），按三端最新发版矩阵同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）** 与 **Android 2.5.3 纯 Mod（产物 A）** 三端正式版，并同步交付升级版《MOD V11.19.0 玩法图鉴》（HTML / PDF）。本批全面将三端设置面板重构为 **「营火账簿（Campfire Ledger）」** 并新增 **营火酒红 / 月夜石青** 双色主题一键切换与移动端防误触交互升级（桌面按世界独立配置档保持 **`93`** 项，另在桌面本地全局 `KingdomEnhancedMod.cfg` `[Display]` 新增本地不联机同步的 `PanelMoonlitTheme` 配置项，不改变 2 项 `[Giantification]` 全局配置；Android 端设备配置由 `110` 项扩至 **`111`** 项，含 109 项跨平台配置 + 2 项 `#if ANDROID` 专属配置；全部 21 枚 12×12 像素图标与双主题台阶框/虚线框/小旗滑块均由 `ModPanelTheme.cs` 程序化生成，内置 PNG 资源保持桌面 **`356`** / Android **`110`**；Android 2.5.3 Harmony Hook owners 保持 **`592`** + 5 条常规 ARM64 NativeDetour 与 1 条按需 `Mover.Update`；共享联机总线 `CoopRpcTransport` 保持 **`Channel 1..19`**；完全兼容旧存档，无重开档要求）：
+  1. **三端设置面板「营火账簿（Campfire Ledger）」视觉与架构重构（Issue `#766` / PR `#767`）**：
+     - 新增共享像素主题与资产引擎 `il2cpp/ModPanelTheme.cs`（程序化生成 8×8 台阶像素角块、64×2 橙色虚线框 `#C8622A`、21 枚 12×12 像素分类/功能图标、12×18 小旗滑块游标与羊皮纸底部说明带 `#E6D5B4` / `#2C1B14`）；
+     - **桌面端（PC / Mac F5 面板，`ModPanelLayout.CampfireFrame`）**：重构为左栏 `204px` 木牌导航（顶部王冠与「营火账簿」版本标识、11 大分类木牌带图标与选中连接桥、底部「世界档案」主城金库/世界档位显示及一键主题切换按钮）+ 右侧无套娃扁平条目区（悬停高亮与小旗滑块、顶栏分区标题/联机只读提示/返回键）+ 底部固定 `44px` 羊皮纸说明栏（悬停或点击任意条目实时更新说明）；
+     - **移动端（Android 9 页悬浮面板，`FloatLayout` + `MobileModPanel`）**：宽屏（`PanelWidth >= 460 * Scale`）启用左侧 `2×5` 拇指区图标导航格（9 个分类页 + `返回` 格）与底部一键主题切换按钮 + 右侧内容区与底部羊皮纸说明栏，窄屏自动回退顶部双行导航网格；
+  2. **营火酒红 ↔ 月夜石青双色主题一键切换与本地持久化**：
+     - 桌面左下与 Android 导栏底部提供一键切换按钮，在 **营火酒红（Campfire，`#4A2B28` 主底色）** 与 **月夜石青（Moonlit，`#2B2433` 主底色）** 间即时热切换（按需懒加载主题纹理）；通过本地配置项 `PanelMoonlitTheme`（默认 `false` 即营火酒红）持久化于桌面 `KingdomEnhancedMod.cfg`（`[Display]`，列入 `IsLocalGlobalSetting` 不随联机覆写客机偏好）与 Android `MelonPreferences.cfg`；
+  3. **移动端防误触交互升级**：
+     - 开关行（双列/单列瓦片）将点按热区清晰拆分：点按左侧标题区仅在底部羊皮纸栏显示完整说明而不误触开关，**仅点按右侧勾选方块区**才触发切换；步进/数量/缩放行点按标题区仅看说明，仅点按 `◀` / `▶`（或双箭头数值槽重置）触发调整；继续保留 `PanelGesture` 14px 滚动/点按分离阈值与缩放页按放一致性校验。
+  整批包含三端重要向后兼容交互与双色主题新功能且无旧存档或既有配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.18.0` → **`11.19.0`**。
+- 本批在单一 GitHub Public Release `v11.19.0` 提供三份 **100% 独立纯 Mod 正式包**、全量中文更新/玩法说明及同步升级的《MOD V11.19.0 玩法图鉴》（HTML / PDF）（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.19.0_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.19.0_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.19.0_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）；
+  4. **视觉玩法图鉴**：`MOD_V11.19.0玩法图鉴.html` 与 `MOD_V11.19.0玩法图鉴.pdf`。
+  一体化私测 APK `android-253-beta.12`（沿用原版 `versionCode=25978` 与同私钥签名支持直接原地覆盖升级）严格仅保留本机 `.local/releases/android-253-beta.12/`，不入仓亦不公开上传。已停更历史基线保留归档：`Android 2.4.5` 封版于 `v11.15.1 / android-245-beta.18`，Mac 2.4.0 IL2CPP 为 `v11.0.0`，Windows 2.4.3 为 `v11.1.0`，Windows 2.4.0 为 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.19.0.0`）与 `AssemblyInformationalVersion`（`11.19.0+<最终合入SHA>`）、Git 标签 `v11.19.0`、三份发布包名、`RELEASE_MANIFEST_v11.19.0*.json`、`release/MOD_V11.19.0版本更新说明.txt`、`release/MOD_V11.19.0功能与玩法说明.md` 与《MOD V11.19.0 玩法图鉴》统一使用 `11.19.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包及图鉴体积与 SHA256、Mac 冒烟（如本机无运行中实例则执行洁净解包冒烟，否则沿用 `c8660742` `[Mono smoke UI] rendered=11/11` 基线并注明）、本机 `android-253-beta.12` 封包回执、Windows 镜像同步及 Windows 2.5.1 空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.19.0+<最终合入SHA>`、内置资源保持桌面 `356` / Android `110`、零游戏文件泄漏扫描 0 命中后再打标发布。Windows 2.5.1 / 2.5.3 与 Android 真机现场体验营火账簿 UI 排版、双色主题切换与防误触手感，连同 Steam 双人联机、Android 局域网直连、Intel x86_64 实体 Mac 及既定仅单机边界，均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
