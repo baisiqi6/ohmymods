@@ -1120,13 +1120,14 @@ namespace RuntimeProbe
                 int placementInside = 0, pageInside = 0;
                 foreach (MapIconBox box in boxes)
                 {
-                    if (MapExtensionIslandLayout.FootprintInsideShore(box, shoreBox, mask)) placementInside++;
+                    if (MapExtensionIslandLayout.FootGroundedInsideShore(box, shoreBox, mask)) placementInside++;
                     if (box.X0 >= page.X0 - 0.01f && box.X1 <= page.X1 + 0.01f &&
                         box.Y0 >= page.Y0 - 0.01f && box.Y1 <= page.Y1 + 0.01f) pageInside++;
                 }
                 Check(placementInside == 16, "S11/all-placement-inside got=" + placementInside + "/16");
                 Check(pageInside == 16, "S11/all-page-inside got=" + pageInside + "/16");
-                ScatterBoxes(boxes, shoreBox, "S11");
+                for (int i = 1; i < boxes.Count; i++)
+                    Check(boxes[i - 1].Y0 >= boxes[i].Y0, "S11/north-to-south sibling order");
                 MapExtensionIslandArt.ShorePrep prep = MapExtensionIslandArt.Prep;
                 bool maskMatchesPrep = true;
                 for (int y = 0; y < prep.Height; y++)
@@ -1152,15 +1153,14 @@ namespace RuntimeProbe
                 for (int i = 0; i < types.Length; i++)
                 {
                     Vector2 size = SixteenSizes[types[i]];
-                    requests.Add(new MapIconRequest(MapIconKind.Steed, types[i], i, size.x, size.y));
+                    MapIconSizePolicy.Normalize(size.x, size.y, MapIconKind.Steed, out float w, out float h);
+                    requests.Add(new MapIconRequest(MapIconKind.Steed, types[i], i, w, h));
                 }
-                float inset = MapExtensionShapePlan.Margin;
-                var area = new MapIconBox(
-                    Math.Max(shoreBox.X0 + inset, page.X0), Math.Max(shoreBox.Y0 + inset, page.Y0),
-                    Math.Min(shoreBox.X1 - inset, page.X1), Math.Min(shoreBox.Y1 - inset, page.Y1));
+                Check(MapExtensionShapePlan.TryComputeDetailIconArea(shoreBox, page, centerX, out MapIconBox area),
+                    "S11/detail area");
                 var expected = new List<MapIconPlacement>(16);
                 bool ok = MapExtensionIslandLayout.TryPlan(area, requests, blockers, shoreBox, mask,
-                    expected, out float expectedScale, out int expectedFailed, MapExtensionIslandLayout.PreferScale);
+                    expected, out float expectedScale, out int expectedFailed, MapExtensionIslandLayout.PreferScale, footGrounded: true);
                 Check(ok && expectedFailed == 0 && expectedScale >= MapExtensionIslandLayout.PreferScale,
                     "S11/pure-scatter scale=" + expectedScale);
                 int matched = 0;
@@ -2185,7 +2185,7 @@ namespace RuntimeProbe
 
         private static void ScenarioS19UnvisitedDetailPreview()
         {
-            Console.WriteLine("== S19 unvisited Egypt detail preview and pagination ==");
+            Console.WriteLine("== S19 unvisited Egypt detail preview single page ==");
             Fixture f = BuildEgyptWorld();
             f.Current.landData = MakeReign("native Egypt slots", 6, 0, 0).landData;
             f.Greek.focusedReign = 0;
@@ -2212,7 +2212,7 @@ namespace RuntimeProbe
                 {
                     if (land == 7 && reign == f.Current) hermitRepaints++;
                 };
-                // The Egypt shore fixture fits these ten requests as two pages of eight and two.
+                // The Egypt shore fixture must fit all ten requests on one page.
                 MapIconSources.Resolver = (land, kind, type) => land == land8 && kind == 1
                     ? MakeSourceIcon(kind + "_" + type, type == 1 ? new Vector2(36f, 26f) : new Vector2(30f, 24.25f))
                     : fallbackSource(land, kind, type);
@@ -2240,12 +2240,6 @@ namespace RuntimeProbe
                 MapMountIconView View(UILand land) => ViewsList().Find(view => view.Land == land);
                 bool NoHolder(UILand land) => View(land)?.Holder == null;
                 int[] IconTypes(List<RectTransform> icons) => icons.ConvertAll(icon => ParseIconType(icon.name)).ToArray();
-                bool Centered(RectTransform rect)
-                {
-                    var center = new Vector2(0.5f, 0.5f);
-                    return rect.anchorMin.Equals(center) && rect.anchorMax.Equals(center) && rect.pivot.Equals(center);
-                }
-
                 Tick(f, 4);
                 int beforeOverview = previewCalls;
                 f.Map._lands[8].UpdateLand(f.Current, 8);
@@ -2270,67 +2264,25 @@ namespace RuntimeProbe
                 var logs = KingdomEnhancedPlugin.Instance.LogSource.Lines;
                 logs.Clear();
                 Open(land8, 8, f.Current);
-                var pager = land8.transform.Find("KEM_DetailPager");
-                var firstPage = Icons(land8, 8);
-                Check(pager != null && !logs.Exists(line => line.Contains("pager-fail"))
-                    && firstPage.Count == 8 && firstPage.TrueForAll(i => i.GetComponent<UIMapIcon>().UpdateIconCalls > 0),
-                    "S19/land8 first page repaints eight previews: " + string.Join(" | ", logs));
-                if (pager != null)
-                {
-                    // Match Unity's bottom anchor for the pager label/buttons in the stub's geometry.
-                    RectTransform paper = land8.GetComponent<RectTransform>();
-                    pager.localPosition += new Vector3(0f, paper.rect.yMin, 0f);
-                    var buttons = pager.GetComponentsInChildren<Button>(true);
-                    var prev = Array.Find(buttons, b => b.GetComponent<RectTransform>().anchoredPosition.x < 0f);
-                    var next = Array.Find(buttons, b => b.GetComponent<RectTransform>().anchoredPosition.x > 0f);
-                    Text label = pager.Find("KEM_DetailPagerLabel")?.GetComponent<Text>();
-                    Check(prev != null && next != null && label != null
-                        && prev.gameObject.activeSelf && next.gameObject.activeSelf && label.gameObject.activeSelf
-                        && prev.transform.localScale.x > 0f && next.transform.localScale.x < 0f
-                        && Centered(prev.GetComponent<RectTransform>()) && Centered(next.GetComponent<RectTransform>())
-                        && Centered(label.rectTransform) && label.text == "1/2"
-                        && !prev.interactable && next.interactable,
-                        "S19/pager activates and centers both arrows and the 1/2 label");
-
-                    int beforeNext = previewCalls;
-                    int[] firstPageTypes = IconTypes(firstPage);
-                    var pageTypes = new List<int>(firstPageTypes);
-                    var view = View(land8);
-                    GameObject firstHolder = view.Holder;
-                    next?.onClick.Invoke();
-                    pageTypes.AddRange(view.Icons.ConvertAll(icon => ParseIconType(icon.gameObject.name)));
-                    pageTypes.Sort();
-                    int[] expected = (int[])steeds8.Clone();
-                    Array.Sort(expected);
-                    Transform secondPage = land8.transform.Find("KEM_MapResourceIcons_page");
-                    Check(view.Icons.Count == 2 && view.Holder != firstHolder && secondPage != null
-                        && view.Holder == secondPage.gameObject && view.Holder.activeSelf
-                        && view.Icons.TrueForAll(icon => icon.transform.parent == secondPage)
-                        && view.PageIndex == 1 && label?.text == "2/2" && prev != null && prev.interactable
-                        && string.Join(",", pageTypes) == string.Join(",", expected) && previewCalls == beforeNext + 1
-                        && f.Current.landData.Count == 7, "S19/next page rebuilds the same preview and preserves the slot count"
-                        + $" (second page={view.Icons.Count}, types={string.Join(",", pageTypes)})");
-
-                    // The component Instantiate stub leaves the icon's Graphic on its source object.
-                    foreach (UIMapIcon icon in view.Icons) icon.gameObject.AddComponent<Image>();
-                    foreach (Transform ownedRoot in new[] { pager, secondPage })
-                    {
-                        var boxes = new List<MapIconBox>();
-                        CollectObstaclesViaProduction(paper, ownedRoot, boxes, false, null);
-                        bool measured = boxes.Count > 0;
-                        boxes.Clear();
-                        CollectObstaclesViaProduction(paper, ownedRoot, boxes, true, null);
-                        Check(measured && boxes.Count == 0, "S19/native blockers exclude " + ownedRoot?.name);
-                    }
-
-                    prev?.onClick.Invoke();
-                    Check(view.PageIndex == 0 && label?.text == "1/2" && secondPage != null
-                        && view.Holder != secondPage.gameObject && view.Icons.Count == 8
-                        && view.Icons.TrueForAll(icon => icon.transform.parent == view.Holder.transform && icon.UpdateIconCalls > 0)
-                        && string.Join(",", view.Icons.ConvertAll(icon => ParseIconType(icon.gameObject.name)))
-                            == string.Join(",", firstPageTypes),
-                        "S19/prev restores every first-page preview and the 1/2 label");
-                }
+                var allIcons = Icons(land8, 10);
+                int[] expected = (int[])steeds8.Clone();
+                Array.Sort(expected);
+                int[] actual = IconTypes(allIcons);
+                Array.Sort(actual);
+                var view = View(land8);
+                Check(land8.transform.Find("KEM_DetailPager") == null && allIcons.Count == 10 &&
+                    string.Join(",", actual) == string.Join(",", expected) &&
+                    view.Icons.TrueForAll(icon => icon.UpdateIconCalls > 0) && f.Current.landData.Count == 7,
+                    "S19/land8 single page contains all preview identities: " + string.Join(" | ", logs));
+                Check(view.IconSlots.TrueForAll(slot => slot.Scale >= .8f), "S19/readable detail scale");
+                RectTransform paper = land8.GetComponent<RectTransform>();
+                foreach (UIMapIcon icon in view.Icons) icon.gameObject.AddComponent<Image>();
+                var boxes = new List<MapIconBox>();
+                CollectObstaclesViaProduction(paper, view.Holder.transform, boxes, false, null);
+                bool measured = boxes.Count > 0;
+                boxes.Clear();
+                CollectObstaclesViaProduction(paper, view.Holder.transform, boxes, true, null);
+                Check(measured && boxes.Count == 0, "S19/native blockers exclude owned holder");
 
                 var history = MakeReign("historical Egypt", 6, 0, 0);
                 history.isCurrent = false;
@@ -2345,9 +2297,8 @@ namespace RuntimeProbe
                 Check(menuRoot.GetComponentsInChildren<Text>(true).Length == 0, "S19/no-text fixture has no fallback template");
                 logs.Clear();
                 Open(land8, 8, f.Current);
-                Check(logs.Exists(line => line.Contains("reason=pager-fail"))
-                    && land8.transform.Find("KEM_DetailPager") == null && NoHolder(land8),
-                    "S19/no-text pagination fails without leaving a pager or partial page");
+                Check(land8.transform.Find("KEM_DetailPager") == null && Icons(land8, 10).Count == 10,
+                    "S19/no-text still displays all previews");
 
                 f.Current.landData.Add(null);
                 f.Current.landData.Add(null);

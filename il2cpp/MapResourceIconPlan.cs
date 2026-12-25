@@ -11,13 +11,44 @@ namespace KingdomEnhancedMod
         Statue = 2,
     }
 
+    internal static class MapIconSizePolicy
+    {
+        internal static void Normalize(float rawW, float rawH, MapIconKind kind, out float normW, out float normH)
+        {
+            normW = normH = 0f;
+            if (!float.IsFinite(rawW) || !float.IsFinite(rawH) || rawW <= 0f || rawH <= 0f) return;
+
+            float targetEq = kind == MapIconKind.Hermit ? 20f : 22f;
+            float maxW = kind == MapIconKind.Steed ? 30f : 24f;
+            float maxH = kind == MapIconKind.Steed ? 26f : kind == MapIconKind.Hermit ? 25f : 32f;
+            float factor = Math.Min(targetEq / (float)Math.Sqrt(rawW * rawH), Math.Min(maxW / rawW, maxH / rawH));
+            normW = rawW * factor;
+            normH = rawH * factor;
+        }
+
+        internal static void FitInSlot(float spriteW, float spriteH, float slotW, float slotH, out float fitW, out float fitH)
+        {
+            fitW = fitH = 0f;
+            if (!float.IsFinite(slotW) || !float.IsFinite(slotH) || slotW <= 0f || slotH <= 0f) return;
+            if (!float.IsFinite(spriteW) || !float.IsFinite(spriteH) || spriteW <= 0f || spriteH <= 0f)
+            {
+                fitW = slotW;
+                fitH = slotH;
+                return;
+            }
+            float factor = Math.Min(slotW / spriteW, slotH / spriteH);
+            fitW = spriteW * factor;
+            fitH = spriteH * factor;
+        }
+    }
+
     /// <summary>一条待显示的扩展资源（来自真实 LandMapData 数组的某个下标；不含任何推测数据）。</summary>
     internal struct MapIconRequest
     {
         internal MapIconKind Kind;
         internal int TypeId;
         internal int ArrayIndex;
-        /// <summary>原生 prefab 显示尺寸（单位：UI 单位；已含 prefab 自身 localScale）。</summary>
+        /// <summary>图标规划槽位尺寸（UI 单位）。</summary>
         internal float Width;
         internal float Height;
 
@@ -447,6 +478,22 @@ namespace KingdomEnhancedMod
         /// <summary>detail 岸线垂直中心（相对 land 中心；保留旧 shore 的 −4 锚点）。shape 与船位共用。</summary>
         internal const float DetailCenterY = -4f;
 
+        internal const float MaxUpperOverhangUi = 25f;
+        internal const float DetailHorizontalOverhangUi = 4f;
+
+        internal static bool TryComputeDetailIconArea(in MapIconBox shoreBox, in MapIconBox page,
+            float centerX, out MapIconBox area)
+        {
+            float inset = Margin;
+            float x0 = Math.Max(page.X0 + inset, Math.Max(centerX + DetailLegendRight + 1f,
+                shoreBox.X0 - DetailHorizontalOverhangUi));
+            float y0 = Math.Max(shoreBox.Y0, page.Y0 + inset);
+            float x1 = Math.Min(page.X1 - inset, shoreBox.X1 + DetailHorizontalOverhangUi);
+            float y1 = Math.Min(page.Y1 - 2f, shoreBox.Y1 + MaxUpperOverhangUi);
+            area = new MapIconBox(x0, y0, x1, y1);
+            return x1 > x0 + 1f && y1 > y0 + 1f;
+        }
+
         internal static bool TryFitAspect(float maxWidth, float maxHeight, float aspect,
             out float width, out float height)
         {
@@ -573,9 +620,9 @@ namespace KingdomEnhancedMod
     /// - 候选位置只落在整数 prepared 画布像素格（有 mask 时 = 画布像素；无 mask 的纯矩形调用用
     ///   228×84 虚拟格）：确定性、按整格平移等变；
     /// - **有界确定性局部修正**：以 preferred 为基点按 Chebyshev 半径逐环搜索（≤ SearchRadiusPx），
-    ///   取该环内 (距², 距¹, dy, dx) 字典序最小的可行点；无随机数、无无界搜索、无逐帧随机；
+    ///   取该环内 (距², 距¹, dy, dx) 字典序最小的可行点；详情两锚均无法放置时，按最大净空扫描整格；
     /// - 可行 = 完整 footprint 在 area 内 + 逐像素位于传入 mask（**顶面 PlacementMask**：中心 1px
-    ///   空洞/崖面像素都必须拒绝，只查 4 角/bbox 不够）+ 无 blocker 相交 + 与已放置 footprint 保持 Gutter；
+    ///   空洞/崖面像素都必须拒绝，只查 4 角/bbox 不够），详情仅要求脚掌带落入 mask；完整盒始终避开 blocker 与 Gutter；
     /// - 真实请求**全部**放下才返回 true（绝不部分显示/截断/补假）；RequestIndex = 原 requests 下标；
     /// - scale 取 ScaleLadder 上第一个全量可行档（≥ minScale）；失败 → placements 清空、failed = 全数。
     /// 锚点常量由独立离线推导（review/scatter-design 的固定 seed probe 解为种子 + 确定性坐标下降；
@@ -587,7 +634,7 @@ namespace KingdomEnhancedMod
         internal const float MinScale = 0.36f;
         /// <summary>容量上限：真实集 16；>MaxItems 一律整体 fail-closed（不截断）。</summary>
         internal const int MaxItems = 18;
-        internal static readonly float[] ScaleLadder = { 1f, 0.85f, 0.7f, 0.6f, 0.5f, 0.42f, 0.36f };
+        internal static readonly float[] ScaleLadder = { 1f, 0.9f, 0.85f, 0.8f, 0.7f, 0.6f, 0.5f, 0.42f, 0.36f };
         internal const float Gutter = 1.5f;
         internal const float Margin = 1.5f;
         /// <summary>有界修正半径（prepared 像素）：锚点=优选位置，只做有界邻域纠偏。</summary>
@@ -638,7 +685,7 @@ namespace KingdomEnhancedMod
         /// </summary>
         internal static bool TryPlan(in MapIconBox area, List<MapIconRequest> requests, List<MapIconBox> blockers,
             in MapIconBox shoreFrame, MapShoreMask mask, List<MapIconPlacement> placements, out float scale,
-            out int failed, float minScale = MinScale, MapIconAnchorSet anchors = null)
+            out int failed, float minScale = MinScale, MapIconAnchorSet anchors = null, bool footGrounded = false)
         {
             placements.Clear();
             scale = 0f;
@@ -656,8 +703,18 @@ namespace KingdomEnhancedMod
             {
                 float candidate = ScaleLadder[si];
                 if (candidate < minScale) break;
-                if (TryPlaceAll(area, candidate, requests, order, blockers, shoreFrame, mask, placements, anchors))
+                if (TryPlaceAll(area, candidate, requests, order, blockers, shoreFrame, mask, placements, anchors, footGrounded))
                 {
+                    if (footGrounded)
+                    {
+                        placements.Sort((a, b) =>
+                        {
+                            int y = b.Y.CompareTo(a.Y);
+                            if (y != 0) return y;
+                            int x = a.X.CompareTo(b.X);
+                            return x != 0 ? x : a.RequestIndex.CompareTo(b.RequestIndex);
+                        });
+                    }
                     scale = candidate;
                     failed = 0;
                     return true;
@@ -684,7 +741,7 @@ namespace KingdomEnhancedMod
         /// <summary>单个 scale 档：按排位逐项落位；任一项无可行点 → false（该档整体丢弃，调用方试下一档）。</summary>
         private static bool TryPlaceAll(in MapIconBox area, float scale, List<MapIconRequest> requests,
             List<int> order, List<MapIconBox> blockers, in MapIconBox shoreFrame, MapShoreMask mask,
-            List<MapIconPlacement> placements, MapIconAnchorSet anchors)
+            List<MapIconPlacement> placements, MapIconAnchorSet anchors, bool footGrounded)
         {
             placements.Clear();
             bool pixelMask = mask != null && mask.Width > 0 && mask.Height > 0 &&
@@ -724,7 +781,7 @@ namespace KingdomEnhancedMod
                                 int adx = dx < 0 ? -dx : dx;
                                 if ((adx > ady ? adx : ady) != radius) continue;   // 只扫本环
                                 if (!TryCandidate(baseX + dx, baseY + dy, w, h, sx, sy, reference, area,
-                                        blockers, mask, pixelMask, placements, out float cx, out float cy))
+                                        blockers, mask, pixelMask, placements, footGrounded, out float cx, out float cy))
                                 {
                                     continue;
                                 }
@@ -742,6 +799,49 @@ namespace KingdomEnhancedMod
                             placed = true;
                         }
                     }
+                }
+                if (!placed && footGrounded)
+                {
+                    bool hasAnchor = TryAnchor(slot, 0, anchors, out float ax, out float ay)
+                        || TryAnchor(slot, 1, anchors, out ax, out ay);
+                    double bestGap = -1d, bestDistance = double.PositiveInfinity;
+                    float bestX = 0f, bestY = 0f;
+                    for (int iy = 0; iy < gridH; iy++)
+                    for (int ix = 0; ix < gridW; ix++)
+                    {
+                        if (!TryCandidate(ix, iy, w, h, sx, sy, reference, area,
+                                blockers, mask, pixelMask, placements, true, out float cx, out float cy))
+                            continue;
+                        var box = new MapIconBox(cx, cy, cx + w, cy + h);
+                        double gap;
+                        if (placements.Count == 0)
+                        {
+                            gap = 1e9d;
+                        }
+                        else
+                        {
+                            float minGap = float.PositiveInfinity;
+                            foreach (MapIconPlacement other in placements)
+                            {
+                                float dx = Math.Max(0f, Math.Max(other.X - box.X1,
+                                    box.X0 - (other.X + other.Request.Width * other.Scale)));
+                                float dy = Math.Max(0f, Math.Max(other.Y - box.Y1,
+                                    box.Y0 - (other.Y + other.Request.Height * other.Scale)));
+                                minGap = Math.Min(minGap, (float)Math.Sqrt(dx * dx + dy * dy));
+                            }
+                            gap = Math.Round(minGap * 1000f);
+                        }
+                        float anchorDx = ix + wpx * 0.5f - ax * gridW;
+                        float anchorDy = iy + hpx * 0.5f - ay * gridH;
+                        double distance = hasAnchor ? anchorDx * anchorDx + anchorDy * anchorDy : 0d;
+                        if (gap < bestGap || (gap == bestGap && distance >= bestDistance)) continue;
+                        bestGap = gap;
+                        bestDistance = distance;
+                        bestX = cx;
+                        bestY = cy;
+                        placed = true;
+                    }
+                    if (placed) placements.Add(new MapIconPlacement(req, index, bestX, bestY, scale));
                 }
                 if (!placed) return false;
             }
@@ -769,7 +869,7 @@ namespace KingdomEnhancedMod
         /// 回读的 ±1ulp 会在像素边界翻转覆盖 → 与整点语义不一致）。</summary>
         private static bool TryCandidate(int ix, int iy, float w, float h, float sx, float sy,
             in MapIconBox reference, in MapIconBox area, List<MapIconBox> blockers, MapShoreMask mask,
-            bool pixelMask, List<MapIconPlacement> placements, out float x, out float y)
+            bool pixelMask, List<MapIconPlacement> placements, bool footGrounded, out float x, out float y)
         {
             x = reference.X0 + ix / sx;
             y = reference.Y0 + iy / sy;
@@ -790,7 +890,12 @@ namespace KingdomEnhancedMod
             {
                 int px1 = ix + (int)Math.Ceiling(w * sx) - 1;
                 int py1 = iy + (int)Math.Ceiling(h * sy) - 1;
-                if (!mask.RectAllInside(ix, iy, px1, py1)) return false;
+                if (footGrounded)
+                {
+                    FootPixelBounds(ix, iy, px1, py1, out int fx0, out int fy0, out int fx1, out int fy1);
+                    if (!mask.RectAllInside(fx0, fy0, fx1, fy1)) return false;
+                }
+                else if (!mask.RectAllInside(ix, iy, px1, py1)) return false;
             }
             for (int p = 0; p < placements.Count; p++)
             {
@@ -816,14 +921,43 @@ namespace KingdomEnhancedMod
         {
             if (mask == null || mask.Width <= 0 || mask.Height <= 0) return false;
             if (shoreFrame.Width <= 0f || shoreFrame.Height <= 0f) return false;
+            ToPixelBounds(box, shoreFrame, mask, out int x0, out int y0, out int x1, out int y1);
+            return mask.RectAllInside(x0, y0, x1, y1);
+        }
+
+        internal static bool FootGroundedInsideShore(in MapIconBox box, in MapIconBox shoreFrame, MapShoreMask mask)
+        {
+            if (mask == null || mask.Width <= 0 || mask.Height <= 0) return false;
+            if (shoreFrame.Width <= 0f || shoreFrame.Height <= 0f || box.Width <= 0f || box.Height <= 0f) return false;
+            ToPixelBounds(box, shoreFrame, mask, out int x0, out int y0, out int x1, out int y1);
+            FootPixelBounds(x0, y0, x1, y1, out int fx0, out int fy0, out int fx1, out int fy1);
+            return mask.RectAllInside(fx0, fy0, fx1, fy1);
+        }
+
+        private static void FootPixelBounds(int x0, int y0, int x1, int y1,
+            out int fx0, out int fy0, out int fx1, out int fy1)
+        {
+            int pw = x1 - x0 + 1;
+            int ph = y1 - y0 + 1;
+            int footH = Math.Min(6, Math.Max(3, (int)Math.Round(ph * 0.24f)));
+            if (footH > ph) footH = ph;
+            int insetX = Math.Min(Math.Max(0, (pw - 2) / 2), (int)Math.Floor(pw * 0.13f));
+            fx0 = x0 + insetX;
+            fx1 = x1 - insetX;
+            fy0 = y0;
+            fy1 = y0 + footH - 1;
+        }
+
+        private static void ToPixelBounds(in MapIconBox box, in MapIconBox shoreFrame, MapShoreMask mask,
+            out int x0, out int y0, out int x1, out int y1)
+        {
             const float Align = 1e-3f;
             float sx = mask.Width / shoreFrame.Width;
             float sy = mask.Height / shoreFrame.Height;
-            int x0 = (int)Math.Floor((box.X0 - shoreFrame.X0) * sx + Align);
-            int y0 = (int)Math.Floor((box.Y0 - shoreFrame.Y0) * sy + Align);
-            int x1 = (int)Math.Ceiling((box.X1 - shoreFrame.X0) * sx - Align) - 1;
-            int y1 = (int)Math.Ceiling((box.Y1 - shoreFrame.Y0) * sy - Align) - 1;
-            return mask.RectAllInside(x0, y0, x1, y1);
+            x0 = (int)Math.Floor((box.X0 - shoreFrame.X0) * sx + Align);
+            y0 = (int)Math.Floor((box.Y0 - shoreFrame.Y0) * sy + Align);
+            x1 = (int)Math.Ceiling((box.X1 - shoreFrame.X0) * sx - Align) - 1;
+            y1 = (int)Math.Ceiling((box.Y1 - shoreFrame.Y0) * sy - Align) - 1;
         }
 
         private static bool Intersects(in MapIconBox a, in MapIconBox b, float eps)

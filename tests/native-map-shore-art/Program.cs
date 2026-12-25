@@ -599,6 +599,9 @@ namespace ShoreArtTests
                         "cliff/alpha-inside-true");
                     Check(!KingdomEnhancedMod.MapExtensionIslandLayout.FootprintInsideShore(cliff, lastShape, liveMask),
                         "cliff/placement-inside-false");
+                    Check(KingdomEnhancedMod.MapExtensionIslandLayout.FootGroundedInsideShore(cliff, lastShape, alphaMask) &&
+                        !KingdomEnhancedMod.MapExtensionIslandLayout.FootGroundedInsideShore(cliff, lastShape, liveMask),
+                        "cliff/grounded-foot-rejects-real-front-cliff");
                     var probe = new List<KingdomEnhancedMod.MapIconRequest>
                     {
                         new KingdomEnhancedMod.MapIconRequest(KingdomEnhancedMod.MapIconKind.Steed, 199, 0, 14f, 7f),
