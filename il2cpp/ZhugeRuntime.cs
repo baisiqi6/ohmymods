@@ -64,8 +64,8 @@ internal static class ZhugeRuntime
     private static int _land = -1, _reign = -1, _actorFrame = -1;
     private static float? _pavilionX;
     private static float _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
-    private static string _lastPavilionLogKey;
-    private static float _visualClock, _doorElapsed = -1f, _nextPavilionSiteCheck;
+    private static string _lastPavilionLogKey, _lastCottageLogKey;
+    private static float _visualClock, _doorElapsed = -1f, _nextPavilionSiteCheck, _nextCottageSiteCheck;
     private static bool _inMenu, _clearing, _warned;
 
 #if BIE || (ANDROID && IL2CPP)
@@ -295,18 +295,42 @@ internal static class ZhugeRuntime
         }
         if (_cottage == null)
         {
+            if (!unlocked && NetworkPostbox.Instance == null) return;
             float x;
+            var mode = ZhugeCottagePlacementMode.None;
+            float nearestTree = float.PositiveInfinity;
+            int treeCount = 0;
             if (_record.CottageLand == _land && _record.CottageX is float savedX
                 && (unlocked || (savedX >= snap.GroundMinX && savedX <= snap.GroundMaxX)))
                 x = savedX;
-            else if (payables == null || !TryPlaceCottage(in snap, payables, unlocked, out x))
-                return;
+            else
+            {
+                if (payables == null || Time.unscaledTime < _nextCottageSiteCheck) return;
+                var forestRanges = new List<ZhugePlacementRange>();
+                var treeXs = new List<float>();
+                var strictRanges = CollectPlacementRanges(payables, ignoreNonBlockingPayables: false,
+                    forestRanges: forestRanges, treeXs: treeXs);
+                AddPortalPlacementRanges(strictRanges, forestRanges);
+                treeCount = treeXs.Count;
+                if (!ZhugeCottagePlacementPlanner.TryPlaceCottage(_land, unlocked, snap.CampfireX,
+                    snap.GroundMinX, snap.GroundMaxX, strictRanges,
+                    (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width),
+                    forestRanges, (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width, ignoreTrees: true),
+                    treeXs, out x, out mode, out nearestTree))
+                {
+                    _nextCottageSiteCheck = Time.unscaledTime + 0.5f;
+                    if (CottageLogChanged($"failed:{_land}"))
+                        LogCottage($"cottage placement failed land={_land} bounds=[{snap.GroundMinX:F2},{snap.GroundMaxX:F2}] campfire={snap.CampfireX:F2} strictRanges={strictRanges.Count} forestRanges={forestRanges.Count} trees={treeCount}");
+                    return;
+                }
+            }
 
-            if (!unlocked && NetworkPostbox.Instance == null) return;
+            if (_reference == null) _reference = ZhugeVisuals.FindReferenceRenderer(_layer);
+            float cottageZ = _reference != null ? _reference.transform.position.z : snap.LayerZ;
             _cottage = new Site { Kind = SiteKind.Cottage };
             try
             {
-                CreateSite(_cottage, "KEM_ZhugeCottage", _layer, new Vector3(x, snap.GroundTopY, snap.LayerZ),
+                CreateSite(_cottage, "KEM_ZhugeCottage", _layer, new Vector3(x, snap.GroundTopY, cottageZ),
                     worldPosition: true, withPayment: !unlocked);
                 _cottage.Renderer = _cottage.Root.AddComponent<SpriteRenderer>();
                 ZhugeVisuals.ApplyAppearance(_cottage.Renderer, _reference, 0);
@@ -321,19 +345,33 @@ internal static class ZhugeRuntime
             }
             _record.CottageLand = _land;
             _record.CottageX = x;
+            if (mode == ZhugeCottagePlacementMode.None)
+            {
+                if (CottageLogChanged($"restored:{_land}"))
+                    LogCottage($"cottage restored land={_land} x={x:F2} unlocked={unlocked}");
+            }
+            else if (CottageLogChanged($"placed:{_land}"))
+                LogCottage($"cottage placed land={_land} mode={(mode == ZhugeCottagePlacementMode.ForestFallback ? "forest-fallback" : "strict")} x={x:F2} campfire={snap.CampfireX:F2} nearestTree={FormatDistance(nearestTree)} trees={treeCount}");
 #if BIE || (ANDROID && IL2CPP)
             ZhugeNetwork.NotifyHostDirty();
 #endif
         }
         SetFrame(_cottage, frame);
         if (_cottage.Payable != null) _cottage.Payable.forceBlockPayment = unlocked;
-
-        // Allocate the placement predicate only when the cottage needs a new location.
-        static bool TryPlaceCottage(in ZhugeWorldTimeSnapshot time, PayableManager manager, bool isUnlocked, out float x)
-            => ZhugeCottagePlacementPlanner.TryPlaceCottage(_land, isUnlocked, time.CampfireX,
-                time.GroundMinX, time.GroundMaxX, CollectPlacementRanges(manager, ignoreNonBlockingPayables: false),
-                (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(manager, center, width), out x);
     }
+
+    private static bool CottageLogChanged(string key)
+    {
+        if (_lastCottageLogKey == key) return false;
+        _lastCottageLogKey = key;
+        return true;
+    }
+
+    private static void LogCottage(FormattableString message)
+        => KingdomEnhancedPlugin.Instance?.LogSource?.LogInfo("[Zhuge] " + FormattableString.Invariant(message));
+
+    private static string FormatDistance(float distance)
+        => float.IsFinite(distance) ? distance.ToString("F2", CultureInfo.InvariantCulture) : "none";
 
     private static void EnsurePavilion(in ZhugeWorldTimeSnapshot snap, PayableManager payables)
     {
@@ -382,14 +420,7 @@ internal static class ZhugeRuntime
                 float x = _cottage.Root.transform.position.x;
                 ranges.Add(new ZhugePlacementRange(x - 1.625f, x + 1.625f));
             }
-            var portals = _kingdom.AllPortals;
-            if (portals != null)
-                foreach (var portal in portals)
-                    if (portal != null && portal.gameObject.activeInHierarchy && portal.transform.IsChildOf(_layer))
-                    {
-                        float x = portal.transform.position.x;
-                        ranges.Add(new ZhugePlacementRange(x - 2f, x + 2f));
-                    }
+            AddPortalPlacementRanges(ranges);
             if (!ZhugeCottagePlacementPlanner.TryPlacePavilion(_land, true, snap.CampfireX, snap.GroundMinX,
                 snap.GroundMaxX, townLeft, townRight, shops, ranges,
                 (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width),
@@ -639,28 +670,62 @@ internal static class ZhugeRuntime
 #endif
     }
 
-    private static List<ZhugePlacementRange> CollectPlacementRanges(PayableManager payables, bool ignoreNonBlockingPayables = true)
+    private static bool IsTreePayable(Payable payable)
+    {
+#if MONO
+        return payable is PayableTree;
+#else
+        return payable.TryCast<PayableTree>() != null;
+#endif
+    }
+
+    private static List<ZhugePlacementRange> CollectPlacementRanges(PayableManager payables,
+        bool ignoreNonBlockingPayables = true, List<ZhugePlacementRange> forestRanges = null, List<float> treeXs = null)
     {
         var ranges = new List<ZhugePlacementRange>();
-        var all = payables.AllPayables;
+        var all = payables?.AllPayables;
         for (int i = 0; all != null && i < all.Length; i++)
         {
             var payable = all[i];
             if (payable == null || !payable.isActiveAndEnabled || !payable.transform.IsChildOf(_layer)) continue;
+            bool tree = (treeXs != null || forestRanges != null) && IsTreePayable(payable);
+            if (tree && treeXs != null)
+            {
+                float treeX = payable.PlayerPayPoint();
+                if (float.IsFinite(treeX)) treeXs.Add(treeX);
+            }
             float distance = payable.payablePlacementExclusionDistance;
-            if (distance <= 0f || (ignoreNonBlockingPayables && IsIgnoredPlacementPayable(payable))) continue;
+            if (!(distance > 0f) || (ignoreNonBlockingPayables && IsIgnoredPlacementPayable(payable))) continue;
             float x = payable.PayableExclusionPoint();
-            ranges.Add(new ZhugePlacementRange(x - distance, x + distance));
+            var range = new ZhugePlacementRange(x - distance, x + distance);
+            ranges.Add(range);
+            if (forestRanges != null && !tree && !IsIgnoredPlacementPayable(payable)) forestRanges.Add(range);
         }
-        var blockers = payables._allBlockers;
+        var blockers = payables?._allBlockers;
         for (int i = 0; blockers != null && i < blockers.Count; i++)
         {
             var blocker = blockers[i];
             if (blocker == null || !blocker.isActiveAndEnabled || !blocker.transform.IsChildOf(_layer)) continue;
             float x = blocker.GetExclusionPoint(), distance = blocker.exclusionDistance;
-            ranges.Add(new ZhugePlacementRange(x - distance, x + distance));
+            var range = new ZhugePlacementRange(x - distance, x + distance);
+            ranges.Add(range);
+            forestRanges?.Add(range);
         }
         return ranges;
+    }
+
+    private static void AddPortalPlacementRanges(List<ZhugePlacementRange> ranges, List<ZhugePlacementRange> forestRanges = null)
+    {
+        var portals = _kingdom?.AllPortals;
+        if (portals == null) return;
+        foreach (var portal in portals)
+        {
+            if (portal == null || !portal.gameObject.activeInHierarchy || !portal.transform.IsChildOf(_layer)) continue;
+            float x = portal.transform.position.x;
+            var range = new ZhugePlacementRange(x - 2f, x + 2f);
+            ranges.Add(range);
+            forestRanges?.Add(range);
+        }
     }
 
     private static void CreateSite(Site site, string name, Transform parent, Vector3 position,
@@ -1579,6 +1644,8 @@ internal static class ZhugeRuntime
             _pavilionX = null;
             _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
             _lastPavilionLogKey = null;
+            _lastCottageLogKey = null;
+            _nextCottageSiteCheck = 0f;
             _land = _reign = _actorFrame = -1;
             _visualClock = _nextPavilionSiteCheck = 0f;
             _doorElapsed = -1f;

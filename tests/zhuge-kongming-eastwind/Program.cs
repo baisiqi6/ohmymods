@@ -8,6 +8,10 @@ var tests = new (string Name, Action Body)[]
     ("Workshop snapshot v1 compatibility and deep isolation", WorkshopPersistence),
     ("Online host save preserves the last offline workshop snapshot", OnlineWorkshopPersistence),
     ("Cottage and altar placement exclusions", Placement),
+    ("Cottage dense forest falls back after strict placement fails (#769)", CottageDenseForest),
+    ("Cottage forest fallback preserves hard exclusions (#769)", CottageForestHardExclusions),
+    ("Cottage forest fallback prefers tree interaction clearance (#769)", CottageForestTreeClearance),
+    ("Cottage strict placement and eligibility remain compatible (#769)", CottageStrictPriority),
     ("Pavilion strict town placement and clearance", PavilionPlacement),
     ("Pavilion clearance tiers and compact wall bounds", PavilionClearanceTiers),
     ("Pavilion finds an off-grid gap between closed exclusions", PavilionClosedExclusionGap),
@@ -127,6 +131,105 @@ static void Placement()
             "could not deploy the unlocked altar");
         Check(new[] { -3f, 3f, -6f, 6f }.All(shop => MathF.Abs(shop - x) >= 2.5f), "altar crowded a shop");
     }
+}
+
+static void CottageDenseForest()
+{
+    var trees = Enumerable.Range(-20, 41).Select(i => i * 2f).ToArray();
+    var forest = trees.Select(x => new ZhugePlacementRange(x - 0.5f, x + 0.5f)).ToArray();
+    bool TreeExclusion(float x, float halfWidth) => trees.Any(tree => MathF.Abs(x - tree) < halfWidth + 0.5f);
+    Check(!ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -40, 40, forest, TreeExclusion, out _),
+        "dense forest unexpectedly permitted strict placement");
+    foreach (int land in new[] { 1, 2 })
+    {
+        Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(land, false, 0, -40, 40, forest, TreeExclusion,
+            null, (_, _) => false, trees, out var x, out var mode, out var nearest)
+            && mode == ZhugeCottagePlacementMode.ForestFallback, "dense forest prevented cottage fallback");
+        Near(land == 1 ? 15f : -15f, x, "dense forest did not choose the nearest widest gap on the preferred side");
+        Near(1f, nearest, "dense forest tree clearance");
+    }
+}
+
+static void CottageForestHardExclusions()
+{
+    const float halfCottage = ZhugeAtlasContract.CottageCellWidth / ZhugeAtlasContract.PixelsPerUnit / 2f;
+    var hard = new[]
+    {
+        new ZhugePlacementRange(12, 16), // Portal
+        new ZhugePlacementRange(-16, -12), // Wall
+        new ZhugePlacementRange(17, 19), // Tower foundation
+        new ZhugePlacementRange(-19, -17), // Refugee camp
+        new ZhugePlacementRange(20, 22), // Blocker
+    };
+    static bool NativeHardExclusion(float x, float half) => x + half > -24f && x - half < -20f;
+    var trees = Enumerable.Range(-20, 41).Select(i => i * 2f).ToArray();
+    var strict = hard.Concat(trees.Select(x => new ZhugePlacementRange(x - 0.5f, x + 0.5f))).ToArray();
+    Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -40, 40, strict, NativeHardExclusion,
+        hard, NativeHardExclusion, trees, out var x, out var mode, out var nearest)
+        && mode == ZhugeCottagePlacementMode.ForestFallback, "hard landmarks prevented valid forest placement");
+    Check(hard.All(o => x + halfCottage <= o.MinX || x - halfCottage >= o.MaxX)
+        && !NativeHardExclusion(x, halfCottage) && x - halfCottage > -40f && x + halfCottage < 40f,
+        "forest cottage overlapped a hard exclusion or island boundary");
+    Near(25f, x, "forest cottage did not skip all competing hard exclusions");
+    Near(1f, nearest, "hard exclusion cottage tree clearance");
+
+    var fullIsland = new[] { new ZhugePlacementRange(-40f, 40f) };
+    Check(!ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -40, 40, strict, NativeHardExclusion,
+        fullIsland, (_, _) => false, trees, out x, out mode, out nearest)
+        && mode == ZhugeCottagePlacementMode.None && x == 0f && float.IsPositiveInfinity(nearest),
+        "forest fallback ignored a fully blocked island");
+    Check(!ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -40, 40, strict, NativeHardExclusion,
+        null, (_, _) => true, trees, out x, out mode, out nearest)
+        && mode == ZhugeCottagePlacementMode.None && x == 0f && float.IsPositiveInfinity(nearest),
+        "forest fallback ignored native hard exclusions covering the island");
+}
+
+static void CottageForestTreeClearance()
+{
+    var trees = new[] { 14.25f, -14.25f, float.NaN, float.PositiveInfinity };
+    int forestChecks = 0;
+    bool ForestClear(float x, float half) { forestChecks++; return false; }
+    Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -40, 40, null, (_, _) => true,
+        null, ForestClear, trees, out var x, out var mode, out var nearest)
+        && mode == ZhugeCottagePlacementMode.ForestFallback, "no forest point with preferred tree clearance");
+    Near(15.5f, x, "forest did not select the first point meeting preferred tree clearance");
+    Near(ZhugeCottagePlacementPlanner.ForestTreePreferredClearance, nearest, "preferred tree clearance");
+    Check(forestChecks == 7, "forest scan continued after finding preferred clearance");
+
+    trees = Enumerable.Range(-40, 81).Where(i => Math.Abs(i) != 17).Select(i => (float)i).ToArray();
+    Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -40, 40, null, (_, _) => true,
+        null, (_, _) => false, trees, out x, out mode, out nearest)
+        && mode == ZhugeCottagePlacementMode.ForestFallback, "no forest point below preferred clearance");
+    Near(17f, x, "forest did not select the widest tree gap when no preferred clearance existed");
+    Near(1f, nearest, "widest tree gap clearance");
+
+    Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -40, 40, null, (_, _) => true,
+        null, (_, _) => false, new[] { float.NaN, float.NegativeInfinity }, out x, out mode, out nearest)
+        && mode == ZhugeCottagePlacementMode.ForestFallback && x == 14f && float.IsPositiveInfinity(nearest),
+        "non-finite tree points affected forest clearance");
+}
+
+static void CottageStrictPriority()
+{
+    var trees = new[] { -14f, 14f };
+    var strict = trees.Select(x => new ZhugePlacementRange(x - 2f, x + 2f)).ToArray();
+    static bool Clear(float x, float half) => false;
+    static bool UnexpectedFallback(float x, float half) => throw new InvalidOperationException("strict placement entered forest fallback");
+    foreach (int land in new[] { 1, 2 })
+    {
+        Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(land, false, 0, -40, 40, strict, Clear, out var legacyX),
+            "legacy cottage placement failed");
+        Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(land, false, 0, -40, 40, strict, Clear,
+            null, UnexpectedFallback, trees, out var x, out var mode, out var nearest)
+            && mode == ZhugeCottagePlacementMode.Strict, "strict cottage site did not take priority");
+        Near(legacyX, x, "two-stage strict placement changed the legacy position");
+        Near(trees.Min(tree => MathF.Abs(x - tree)), nearest, "strict tree clearance");
+    }
+    foreach (var (land, unlocked) in new[] { (0, false), (1, true) })
+        Check(!ZhugeCottagePlacementPlanner.TryPlaceCottage(land, unlocked, 0, -40, 40, strict, UnexpectedFallback,
+            null, UnexpectedFallback, trees, out var x, out var mode, out var nearest)
+            && mode == ZhugeCottagePlacementMode.None && x == 0f && float.IsPositiveInfinity(nearest),
+            "ineligible island or unlocked cottage entered placement");
 }
 
 static void WorkshopPersistence()

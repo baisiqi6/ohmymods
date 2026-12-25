@@ -268,24 +268,42 @@ internal static class ZhugeVisuals
 
         var all = Managers.Inst?.payables?.AllPayables;
         if (all == null) return null;
-        SpriteRenderer powDiffuse = null, firstVisible = null;
-        for (int i = 0; i < all.Length; i++)
+        // Prefer the native building plane, even if vegetation has a Pow-Diffuse renderer.
+        for (int pass = 0; pass < 2; pass++)
         {
-            Payable p = all[i];
-            if (p == null || !p.isActiveAndEnabled) continue;
-            if (layer != null && !p.transform.IsChildOf(layer)) continue;
-            var renderers = p.GetComponentsInChildren<SpriteRenderer>(false);
-            for (int j = 0; renderers != null && j < renderers.Length; j++)
+            SpriteRenderer powDiffuse = null, firstVisible = null;
+            for (int i = 0; i < all.Length; i++)
             {
-                var r = renderers[j];
-                if (!IsVisible(r)) continue;
-                if (firstVisible == null) firstVisible = r;
-                if (!HasPowDiffuse(r)) continue;
-                if (r.sortingOrder == 0) return r;
-                if (powDiffuse == null) powDiffuse = r;
+                Payable p = all[i];
+                if (p == null || !p.isActiveAndEnabled) continue;
+                if (layer != null && !p.transform.IsChildOf(layer)) continue;
+                if (IsVegetationOrMobilePayable(p) != (pass == 1)) continue;
+                var renderers = p.GetComponentsInChildren<SpriteRenderer>(false);
+                for (int j = 0; renderers != null && j < renderers.Length; j++)
+                {
+                    var r = renderers[j];
+                    if (!IsVisible(r)) continue;
+                    if (firstVisible == null) firstVisible = r;
+                    if (!HasPowDiffuse(r)) continue;
+                    if (r.sortingOrder == 0) return r;
+                    if (powDiffuse == null) powDiffuse = r;
+                }
             }
+            if (powDiffuse != null) return powDiffuse;
+            if (firstVisible != null) return firstVisible;
         }
-        return powDiffuse != null ? powDiffuse : firstVisible;
+        return null;
+    }
+
+    private static bool IsVegetationOrMobilePayable(Payable payable)
+    {
+#if MONO
+        return payable is PayableTree or PayableBush or Steed or PayablePlayer or Merchant;
+#else
+        return payable.TryCast<PayableTree>() != null || payable.TryCast<PayableBush>() != null
+            || payable.TryCast<Steed>() != null || payable.TryCast<PayablePlayer>() != null
+            || payable.TryCast<Merchant>() != null;
+#endif
     }
 
     private static SpriteRenderer FirstVisibleRenderer(Component root, bool requirePowDiffuse = false)

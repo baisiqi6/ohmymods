@@ -10,9 +10,12 @@ internal readonly struct ZhugePlacementRange
     internal ZhugePlacementRange(float minX, float maxX) => (MinX, MaxX) = (minX, maxX);
 }
 
+internal enum ZhugeCottagePlacementMode { None, Strict, ForestFallback }
+
 internal static class ZhugeCottagePlacementPlanner
 {
     internal const float AltarShopSpacing = 2.5f;
+    internal const float ForestTreePreferredClearance = 1.25f;
     private const float CottageHalfWidth = ZhugeAtlasContract.CottageCellWidth / ZhugeAtlasContract.PixelsPerUnit / 2f;
     private const float AltarHalfWidth = ZhugeAtlasContract.AltarCellWidth / ZhugeAtlasContract.PixelsPerUnit / 2f;
 
@@ -27,6 +30,63 @@ internal static class ZhugeCottagePlacementPlanner
         // Favor the woods away from the camp. Scan both sides before moving farther out.
         return TryPlace(campfireX, 14f, minX, maxX, CottageHalfWidth, preferRight: (land & 1) != 0,
             landmarks, overlapsPayables, null, out x);
+    }
+
+    internal static bool TryPlaceCottage(int land, bool unlocked, float campfireX, float minX, float maxX,
+        IReadOnlyList<ZhugePlacementRange> strictLandmarks, Func<float, float, bool> overlapsStrictPayables,
+        IReadOnlyList<ZhugePlacementRange> forestLandmarks, Func<float, float, bool> overlapsForestPayables,
+        IReadOnlyList<float> treeXs, out float x, out ZhugeCottagePlacementMode mode, out float nearestTreeDistance)
+    {
+        x = 0f;
+        mode = ZhugeCottagePlacementMode.None;
+        nearestTreeDistance = float.PositiveInfinity;
+        if (unlocked || land <= 0 || !float.IsFinite(campfireX)) return false;
+
+        if (overlapsStrictPayables != null && TryPlace(campfireX, 14f, minX, maxX, CottageHalfWidth,
+            preferRight: (land & 1) != 0, strictLandmarks, overlapsStrictPayables, null, out x))
+        {
+            mode = ZhugeCottagePlacementMode.Strict;
+            nearestTreeDistance = NearestTreeDistance(x, treeXs);
+            return true;
+        }
+
+        if (!float.IsFinite(minX) || !float.IsFinite(maxX) || maxX <= minX || overlapsForestPayables == null)
+            return false;
+
+        int dir = (land & 1) != 0 ? 1 : -1;
+        float limit = Math.Max(campfireX - minX, maxX - campfireX);
+        float bestX = 0f, bestDistance = -1f;
+        for (float offset = 14f; offset <= limit && offset + 0.5f > offset; offset += 0.5f)
+        {
+            if (Consider(campfireX + dir * offset) || Consider(campfireX - dir * offset)) break;
+        }
+        if (bestDistance < 0f) return false;
+        x = bestX;
+        mode = ZhugeCottagePlacementMode.ForestFallback;
+        nearestTreeDistance = bestDistance;
+        return true;
+
+        bool Consider(float candidate)
+        {
+            if (!(candidate - CottageHalfWidth > minX && candidate + CottageHalfWidth < maxX)
+                || !ClearsObstacles(candidate, CottageHalfWidth, forestLandmarks, overlapsForestPayables)) return false;
+
+            float distance = NearestTreeDistance(candidate, treeXs);
+            if (distance > bestDistance)
+            {
+                bestX = candidate;
+                bestDistance = distance;
+            }
+            return distance >= ForestTreePreferredClearance;
+        }
+    }
+
+    private static float NearestTreeDistance(float x, IReadOnlyList<float> treeXs)
+    {
+        float distance = float.PositiveInfinity;
+        for (int i = 0; treeXs != null && i < treeXs.Count; i++)
+            if (float.IsFinite(treeXs[i])) distance = Math.Min(distance, Math.Abs(x - treeXs[i]));
+        return distance;
     }
 
     internal static bool TryPlaceAltar(int land, bool unlocked, float campfireX, float minX, float maxX,
@@ -211,8 +271,8 @@ internal static class ZhugeCottagePlacementPlanner
     }
 
 #if !ZHUGE_CORE_ONLY
-    internal static bool OverlapsPayables(PayableManager manager, float center, float halfWidth)
-        => manager == null || manager.OverlapsAnyExclusions(center, halfWidth);
+    internal static bool OverlapsPayables(PayableManager manager, float center, float halfWidth, bool ignoreTrees = false)
+        => manager == null || manager.OverlapsAnyExclusions(center, halfWidth, ignoreTrees);
 #endif
 }
 
