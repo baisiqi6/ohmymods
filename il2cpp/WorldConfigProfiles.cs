@@ -104,6 +104,7 @@ internal struct WorldConfigSnapshot
     public int AutoRestockFireTowerAmmoLeftTarget { get; set; }
     public int AutoRestockFireTowerAmmoRightTarget { get; set; }
     public bool ZhugeKongmingEnabled { get; set; }
+    public bool TeleporterNetworkEnabled { get; set; }
 }
 
 internal static class WorldConfigPresets
@@ -174,7 +175,8 @@ internal static class WorldConfigPresets
             AutoRestockFireTowerAmmoLeftTarget = 15,
             AutoRestockFireTowerAmmoRightTarget = 15,
             IslandMapEnabled = true,
-            ZhugeKongmingEnabled = true
+            ZhugeKongmingEnabled = true,
+            TeleporterNetworkEnabled = true
         };
 
         switch (biomeIndex)
@@ -674,6 +676,7 @@ internal static partial class WorldConfigProfiles
         PatchWorld_GreedGrowBoss.ClearAll();
 #if BIE || ANDROID
         PatchWorld_GreedHurler.ClearAll();
+        PatchWorld_TeleporterNetwork.ClearAll();
 #endif
         ClearHostOverride();
         if (_onlineClientProfileActive) RestoreLocalProfile();
@@ -699,6 +702,7 @@ internal static partial class WorldConfigProfiles
         PatchWorld_GreedGrowBoss.ClearAll();
 #if BIE || ANDROID
         PatchWorld_GreedHurler.ClearAll();
+        PatchWorld_TeleporterNetwork.ClearAll();
 #endif
         bool keepOnline = _onlineClientProfileActive && IsOnlineClient();
         if (_hostOverrideActive || (_onlineClientProfileActive && !keepOnline))
@@ -793,6 +797,7 @@ internal static partial class WorldConfigProfiles
         PatchWorld_GreedGrowBoss.Tick();
 #if BIE || ANDROID
         PatchWorld_GreedHurler.Tick();
+        PatchWorld_TeleporterNetwork.Tick();
 #endif
         EgyptKnightSquiresTick?.Invoke();
         CoopRpcTransport.Tick();
@@ -1135,6 +1140,7 @@ internal static partial class WorldConfigProfiles
         AutoRestockFireTowerAmmoLeftTarget = ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value,
         AutoRestockFireTowerAmmoRightTarget = ModConfig.AutoRestockFireTowerAmmoRightTarget.Value,
         ZhugeKongmingEnabled = ModConfig.ZhugeKongmingEnabled.Value,
+        TeleporterNetworkEnabled = ModConfig.TeleporterNetworkEnabled.Value,
     };
 
 #if BIE
@@ -1240,6 +1246,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = profile.AutoRestockFireTowerAmmoLeftTarget;
             ModConfig.AutoRestockFireTowerAmmoRightTarget.Value = profile.AutoRestockFireTowerAmmoRightTarget;
             ModConfig.ZhugeKongmingEnabled.Value = profile.ZhugeKongmingEnabled;
+            ModConfig.TeleporterNetworkEnabled.Value = profile.TeleporterNetworkEnabled;
             if (syncedGlobals is CoopSyncPayload globals)
             {
                 ModConfig.NonNorseWorkerSpeedEnabled.Value = globals.NonNorseWorkerSpeedEnabled;

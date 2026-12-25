@@ -42,6 +42,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> WorldLayoutEnabled;
     internal static MelonPreferences_Entry<bool> CrossWorldMountsEnabled;
     internal static MelonPreferences_Entry<bool> ZhugeKongmingEnabled;
+    internal static MelonPreferences_Entry<bool> TeleporterNetworkEnabled;
 #if ANDROID
     internal static MelonPreferences_Entry<bool> EgyptFleetBoatsEnabled;
     internal static MelonPreferences_Entry<bool> EgyptBannerBoostEnabled;
@@ -340,6 +341,7 @@ internal static class ModConfig
         EgyptBannerBoostEnabled = category.CreateEntry<bool>("EgyptBannerBoostEnabled", true);
 #endif
         ZhugeKongmingEnabled = category.CreateEntry<bool>("ZhugeKongmingEnabled", true);
+        TeleporterNetworkEnabled = category.CreateEntry<bool>("TeleporterNetworkEnabled", true);
         IslandMapEnabled = category.CreateEntry<bool>("IslandMapEnabled", true);
 
         MigrateSidedRestockTargets();
@@ -805,6 +807,13 @@ internal static class ModConfig
     {
         ZhugeKongmingEnabled.Value = !ZhugeKongmingEnabled.Value;
         MelonLogger.Msg("ANDROID_WORLD_ZHUGE_KONGMING enabled=" + ZhugeKongmingEnabled.Value);
+        Save();
+    }
+
+    internal static void ToggleTeleporterNetwork()
+    {
+        TeleporterNetworkEnabled.Value = !TeleporterNetworkEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_TELEPORTER_NETWORK enabled=" + TeleporterNetworkEnabled.Value);
         Save();
     }
 

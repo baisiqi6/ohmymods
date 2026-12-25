@@ -656,6 +656,8 @@ public class ModPanel : MonoBehaviour
 #endif
                 Toggle(ref y, width, "诸葛亮 · 木牛流马", ModConfig.ZhugeKongmingEnabled,
                     "所有原版世界（单机 · 挑战除外）：非主岛草庐三顾茅庐解锁诸葛亮、木牛专田、流马辎重与借东风。关闭仅停用新行为，已解锁保留。");
+                Toggle(ref y, width, "传送门网络与灯标", ModConfig.TeleporterNetworkEnabled,
+                    "已配对传送门可左右切选全岛任意活跃传送门落地，并显示码头锚标与彩色像素灯笼；未配对门保持原版建门。");
                 break;
             case CategoryCombat:
                 FloatSlider(ref y, width, "每波怪物数量", ModConfig.EnemyCountMultiplier, 1, 5, false,

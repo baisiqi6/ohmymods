@@ -311,6 +311,8 @@
     <Compile Include="../il2cpp/KnightStylePanel.cs" Link="Shared/KnightStylePanel.cs" />
     <Compile Include="../il2cpp/IslandMapAtlasContract.cs" Link="Shared/IslandMapAtlasContract.cs" />
     <Compile Include="../il2cpp/IslandMapLayoutPolicy.cs" Link="Shared/IslandMapLayoutPolicy.cs" />
+    <Compile Include="../il2cpp/TeleporterNetworkPolicy.cs" Link="Production/TeleporterNetworkPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_TeleporterNetwork.cs" Link="Production/PatchWorld_TeleporterNetwork.cs" />
     <Compile Include="../il2cpp/WorldConfigProfiles.cs" Link="Shared/WorldConfigProfiles.cs" />
     <Compile Include="../il2cpp/PlayerSpeedPolicy.cs" Link="Shared/PlayerSpeedPolicy.cs" />
     <Compile Include="../il2cpp/PatchRoles_Ninja.cs" Link="Shared/PatchRoles_Ninja.cs" />
@@ -513,6 +515,7 @@
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameInteropDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AnimationModule"><HintPath>$(GameInteropDir)/UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AudioModule"><HintPath>$(GameInteropDir)/UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppRewired_Core"><HintPath>$(GameInteropDir)/Il2CppRewired_Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.Physics2DModule"><HintPath>$(GameInteropDir)/UnityEngine.Physics2DModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameInteropDir)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UI"><HintPath>$(GameInteropDir)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
@@ -524,7 +527,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <_RequiredGameInterop Include="Assembly-CSharp.dll;UnityEngine.AndroidJNIModule.dll;UnityEngine.ImageConversionModule.dll;UnityEngine.JSONSerializeModule.dll;UnityEngine.CoreModule.dll;UnityEngine.AnimationModule.dll;UnityEngine.AudioModule.dll;UnityEngine.IMGUIModule.dll;UnityEngine.UI.dll;UnityEngine.UIModule.dll;UnityEngine.InputLegacyModule.dll;UnityEngine.TextRenderingModule.dll;UnityEngine.Physics2DModule.dll;Il2Cppmscorlib.dll;Il2CppSystem.Core.dll" />
+    <_RequiredGameInterop Include="Assembly-CSharp.dll;UnityEngine.AndroidJNIModule.dll;UnityEngine.ImageConversionModule.dll;UnityEngine.JSONSerializeModule.dll;UnityEngine.CoreModule.dll;UnityEngine.AnimationModule.dll;UnityEngine.AudioModule.dll;UnityEngine.IMGUIModule.dll;UnityEngine.UI.dll;UnityEngine.UIModule.dll;UnityEngine.InputLegacyModule.dll;UnityEngine.TextRenderingModule.dll;UnityEngine.Physics2DModule.dll;Il2Cppmscorlib.dll;Il2CppSystem.Core.dll;Il2CppRewired_Core.dll" />
     <_RequiredLoaderRuntime Include="MelonLoader.dll;0Harmony.dll;Il2CppInterop.Runtime.dll;Il2CppInterop.Common.dll" />
     <_RequiredSupportModule Include="Il2Cpp.dll" />
   </ItemGroup>

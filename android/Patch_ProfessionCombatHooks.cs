@@ -609,6 +609,9 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+DisbandPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+DepartPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+ArrivePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_TeleporterNetwork+CanPayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_TeleporterNetwork+PayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_TeleporterNetwork+NetworkHooks", throwOnError: true), expectedTargets: 7),
         };
     }
 }
