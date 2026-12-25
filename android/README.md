@@ -27,6 +27,35 @@ MelonLoader 0.7.3（net6 loader 目录）。产物 `OhMyMods.AndroidProbe.dll` �
   生成或安装任何依赖，也不会把游戏/loader 二进制复制进输出（`Private=false`）。
 - 仓库不分发原版 APK、loader（含 winhttp/native host）或 interop 二进制；本目录只含 mod 源码。
 
+## Android 2.5.3 / 2.5.4 纯 Mod 构建与重签边界（Issue #781）
+
+`OhMyMods.AndroidProbe.csproj` 通过 `-p:GameInteropVersion=<ver>` 支持 `2.4.0`（默认）、`2.4.5`（`KTC_GAME_248`，已于 `v11.15.1 / beta.18` 封版）、`2.5.3`（`KTC_GAME_250`）与 `2.5.4`（`KTC_GAME_250`，Unity `6000.3.8f1` / IL2CPP `arm64-v8a` / Metadata v39 / `versionCode=26034`），并在产物中写入 `[AssemblyMetadata("GameInteropVersion", ...)]`，由 `AdapterTests --strict --version <ver>` 结合 IL/元数据 ABI 结构双向交叉核验，防止 `2.5.3` 与 `2.5.4` 产物混装：
+
+```bash
+# 2.5.3 纯 Mod Release 构建与严苛门控（保留兼容）
+.local/toolchains/dotnet10/dotnet build -c Release -t:Rebuild \
+  -p:GameInteropVersion=2.5.3 \
+  -p:GameInteropDir=<ANDROID_253_INTEROP_DIR> \
+  -p:LoaderRuntimeDir=<LOADER_NET6_DIR> \
+  -p:SupportModuleDir=<SUPPORT_MODULES_DIR> \
+  android/OhMyMods.AndroidProbe.csproj
+.local/toolchains/dotnet10/dotnet run --project android/tests/AdapterTests.csproj -c Release -- \
+  --strict --version 2.5.3 android/bin/Release/net6.0/OhMyMods.AndroidProbe.dll
+
+# 2.5.4 纯 Mod Release 构建与严苛门控
+.local/toolchains/dotnet10/dotnet build -c Release -t:Rebuild \
+  -p:GameInteropVersion=2.5.4 \
+  -p:GameInteropDir=<ANDROID_254_INTEROP_DIR> \
+  -p:LoaderRuntimeDir=<LOADER_NET6_DIR> \
+  -p:SupportModuleDir=<SUPPORT_MODULES_DIR> \
+  android/OhMyMods.AndroidProbe.csproj
+.local/toolchains/dotnet10/dotnet run --project android/tests/AdapterTests.csproj -c Release -- \
+  --strict --version 2.5.4 android/bin/Release/net6.0/OhMyMods.AndroidProbe.dll
+```
+
+- **2.5.3 → 2.5.4 ABI 与 ICall 核验结论**：`libunity.so`（`2,232` 项，`Rigidbody2D::set_mass` 仍裁切）与 `libil2cpp.so`（`8` 项）ICall 0 增删；`UnityEngine.*` 0 变更；`Assembly-CSharp` 仅 20 个类型增量变化（`JavelinThrower`、`StaffOfRa`、`Wharf`、`LockIndicator` 等均核验 0 hook 损坏），无需改动共享 `il2cpp/*.cs`。
+- **私有重签 APK 边界（暂留 `android-253-beta.13` / `ca4d`）**：已核验的 `2.5.4` APKVISION 源包（`versionCode=26034`，SHA-256 `6f4e7769...`）仍保留激活态 `com.pairip.SignatureCheck.verifyIntegrity` 与 `libAPKVISION.so` / `libstub.so` / `libpairipcore.so`，沿用长期私钥（`8d2067e5...`）重签启动会触发 `SignatureTamperedException`。按合规红线不绕过 PairIP 校验、不向 `scripts/prepare_android_embedded_startup.py` 登记不可启动的 `android-254-*` profile（`2.5.4` `libil2cpp.so` 的 `#323` 重定址坐标 `patch_va=0x2ce964c / patch_offset=0x2ce564c` 仅归档于 Issue #781 备查）。私有签名内测包继续沿用可稳定冷启的 `android-253-beta.13`（`ca4d`）；严禁使用 `latestmodapks.com` 夹带恶意库的假 `2.5.4` 包。
+
 ## 建筑点位（Issue #217，0.0.29，有限模拟器验证通过）
 
 本批将箭塔基底密度、墙基密度及塔基已有的同址重复塔清理合并接入，直接链接 PC 共享算法，

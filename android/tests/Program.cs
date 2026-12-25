@@ -3999,6 +3999,23 @@ internal static class ArtifactChecks
             "stale Android Harmony patch owner exceptions: " + string.Join(", ", stale));
     }
 
+    private static string[] ReadAssemblyMetadataValues(MetadataReader reader, string key)
+    {
+        var values = new List<string>();
+        foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
+        {
+            var attribute = reader.GetCustomAttribute(handle);
+            if (AttributeTypeName(reader, attribute.Constructor) != "System.Reflection.AssemblyMetadataAttribute")
+                continue;
+            var blob = reader.GetBlobReader(attribute.Value);
+            if (blob.ReadUInt16() != 1) continue;
+            string entryKey = blob.ReadSerializedString();
+            string entryValue = blob.ReadSerializedString();
+            if (entryKey == key) values.Add(entryValue);
+        }
+        return values.ToArray();
+    }
+
     private static void CheckProfessionCombatRegistrations(PEReader pe, MetadataReader reader, string expectedVersion)
     {
         var installer = FindType(reader, "KingdomEnhancedMod", "AndroidProfessionCombatHooks");
@@ -4029,10 +4046,21 @@ internal static class ArtifactChecks
         bool isAndroid245 = hasLurkerHooks && !fastRead.IsNil
             && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(fastRead),
                 "LocalPosition", "UnityEngine.Transform", "get_localPosition_Injected");
-        bool isAndroid253 = hasLurkerHooks && !isAndroid245 && !fastRead.IsNil
+        bool isAndroid25x = hasLurkerHooks && !isAndroid245 && !fastRead.IsNil
             && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(fastRead),
                 "LocalPosition", "UnityEngine.Transform", "get_localPosition");
-        string actualVersion = !hasLurkerHooks ? "2.4.0" : isAndroid245 ? "2.4.5" : isAndroid253 ? "2.5.3" : null;
+        string[] declaredVersions = ReadAssemblyMetadataValues(reader, "GameInteropVersion");
+        Checks.Check(declaredVersions.Length == 1,
+            "artifact declares a single GameInteropVersion assembly metadata entry");
+        string declaredVersion = declaredVersions.Length == 1 ? declaredVersions[0] : null;
+        string structuralVersion = !hasLurkerHooks ? "2.4.0" : isAndroid245 ? "2.4.5" : isAndroid25x ? "2.5.x" : null;
+        string actualVersion = structuralVersion switch
+        {
+            "2.4.0" when declaredVersion == "2.4.0" => "2.4.0",
+            "2.4.5" when declaredVersion == "2.4.5" => "2.4.5",
+            "2.5.x" when declaredVersion is "2.5.3" or "2.5.4" => declaredVersion,
+            _ => null
+        };
         Checks.Check(actualVersion != null, "artifact matches a supported Android interop version");
         CheckHarmonyPatchOwnerCoverage(reader, ownerNames, hasLurkerHooks);
         if (expectedVersion != null)

@@ -75,7 +75,32 @@ Mac 开发机同步的 Windows 2.5.5 Interop 与 BepInEx core 引用位于 `.loc
   -p:BepInExCoreDir=/Applications/ohmymods-247-mono/BepInEx/core
 ```
 
-多端编译回归与发布矩阵现精简为 **3 端最新 Release（2026-12-23 定案）**：Windows IL2CPP（`win255`，覆盖 2.5.5）、Mac Mono（`mac247-mono`）与 Android IL2CPP（`android-2.5.3`）；已停发旧游戏版本（`mac240 / win243 / win248 / android-2.4.0 / android-2.4.5`）不再作为日常强制回归与发版目标（`android-2.4.5` 于 `v11.15.1 / beta.18` 封版归档）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
+多端编译回归与发布矩阵现精简为 **3 端最新 Release（2026-12-23 定案，2026-12-25 扩展 Android 2.5.4 纯 Mod）**：Windows IL2CPP（`win255`，覆盖 2.5.5）、Mac Mono（`mac247-mono`）与 Android IL2CPP（`android-2.5.3` 与 `android-2.5.4` 纯 Mod；私有重签 APK 暂沿用 `android-253-beta.13` / `ca4d`）；已停发旧游戏版本（`mac240 / win243 / win248 / android-2.4.0 / android-2.4.5`）不再作为日常强制回归与发版目标（`android-2.4.5` 于 `v11.15.1 / beta.18` 封版归档）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
+
+### Android IL2CPP 纯 Mod 构建与门控（2.5.3 / 2.5.4，2026-12-25，Issue #781）
+
+Android 线同时保留 `2.5.3` 与 `2.5.4`（`versionCode=26034`，Unity `6000.3.8f1` / IL2CPP `arm64-v8a` / Metadata v39）纯 Mod 编译与严苛闸门，均映射到 `KTC_GAME_250` 并通过 `[AssemblyMetadata("GameInteropVersion", ...)]` + IL 结构双检防止版本混装：
+
+```bash
+# 本机 Interop 引用（仅保留在 .local/，不入仓）：
+#   2.5.3: .local/tasks/android-253-ca4d-candidate/patcher-interop
+#   2.5.4: .local/tasks/android-254-port/patcher-interop（132 DLL）
+# Loader / SupportModules:
+#   .local/tasks/android-inprocess-probe-20261003/loader-payload/assets/LemonLoader/runtime/loader/net6
+#   .local/tasks/android-inprocess-probe-20261003/loader-payload/assets/LemonLoader/runtime/loader/Dependencies/SupportModules
+
+.local/toolchains/dotnet10/dotnet build -c Release -t:Rebuild \
+  -p:GameInteropVersion=2.5.4 \
+  -p:GameInteropDir=<ANDROID_254_INTEROP_DIR> \
+  -p:LoaderRuntimeDir=<LOADER_NET6_DIR> \
+  -p:SupportModuleDir=<SUPPORT_MODULES_DIR> \
+  android/OhMyMods.AndroidProbe.csproj
+
+.local/toolchains/dotnet10/dotnet run --project android/tests/AdapterTests.csproj -c Release -- \
+  --strict --version 2.5.4 android/bin/Release/net6.0/OhMyMods.AndroidProbe.dll
+```
+
+- **2.5.4 私有重签边界**：已核验源包 `Kingdom-Two-Crowns-v2.5.4-unlocked-apkvision.apk`（SHA-256 `6f4e7769...`）保留原厂激活态 PairIP 签名校验（`com.pairip.SignatureCheck.verifyIntegrity`）与 `libAPKVISION.so`/`libstub.so`/`libpairipcore.so`，不可沿用长期私钥（`8d2067e5...`）重签启动；严禁绕过 PairIP、严禁向 `scripts/prepare_android_embedded_startup.py` 登记不可启动的 `2.5.4` profile、严禁使用 `latestmodapks.com` 恶意假包。私有重签 APK 明确继续停留在可稳定冷启的 `android-253-beta.13`（`ca4d`），详见 [android/README.md](../../android/README.md)。
 
 ### Mono 自用线
 
