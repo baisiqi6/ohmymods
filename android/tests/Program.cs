@@ -5194,7 +5194,7 @@ internal static class ArtifactChecks
                 "ClassifyGoods", "IsCurrentPavilionMuNiuShop", mod + ".ZhugeRuntime"),
             "Android hold purchase classifies the current Zhuge Pavilion workshop");
         foreach (string asset in new[] { "ZhugeStargazePavilion.png", "ZhugeMuNiuTool.png",
-            "FarmPastureBucketTool.png", "FarmPasturePitchforkTool.png", "CitizenSettlementAtlas.png", "MercM10_SengokuSamuraiAtlas.png", "MercM1_SultanCannoneerAtlas.png", "MercM3_HeavyCrossbowAtlas.png", "MercM4_EasternGeneralAtlas.png", "MercM5_LineMusketeerAtlas.png", "TradingPostAtlas.png", "TradingChestAtlas.png", "PortalMarketStallAtlas.png", "PortalMarketBannersAtlas.png" })
+            "FarmPastureBucketTool.png", "FarmPasturePitchforkTool.png", "CitizenSettlementAtlas.png", "CitizenSettlementSignAtlas.png", "MercM10_SengokuSamuraiAtlas.png", "MercM1_SultanCannoneerAtlas.png", "MercM3_HeavyCrossbowAtlas.png", "MercM4_EasternGeneralAtlas.png", "MercM5_LineMusketeerAtlas.png", "TradingPostAtlas.png", "TradingPostSignAtlas.png", "TradingChestAtlas.png", "PortalMarketStallAtlas.png", "PortalMarketBannersAtlas.png" })
         {
             string name = mod + "." + asset;
             Checks.Check(reader.ManifestResources.Any(handle =>

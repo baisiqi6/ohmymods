@@ -330,7 +330,7 @@ internal static class PatchWorld_TradingPostCaravan
         if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(TradingPostPurchaseOwner)))
             ClassInjector.RegisterTypeInIl2Cpp(typeof(TradingPostPurchaseOwner), new RegisterTypeOptions { Interfaces = new[] { typeof(IPayableComponentOwner) } });
 #endif
-        var created = new Sign { Kind = kind, Key = key, Mercenary = mercenary, X = x, Root = _visuals.CreateSign(x) };
+        var created = new Sign { Kind = kind, Key = key, Mercenary = mercenary, X = x, Root = _visuals.CreateSign(kind, x) };
         created.Root.SetActive(false);
         created.Owner = created.Root.AddComponent<TradingPostPurchaseOwner>();
         created.Callback = (PayAction)((Player player) => Complete(created, player));

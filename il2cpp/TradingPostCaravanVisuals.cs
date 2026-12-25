@@ -23,7 +23,7 @@ internal sealed class TradingPostCaravanVisuals
     private readonly Dictionary<SpriteRenderer, CustomShopLighting> _lights = new();
     private readonly GameObject _root;
     private readonly Sprite[] _post, _chest, _stall, _banners;
-    private readonly Sprite _sign;
+    private readonly Sprite[] _signs;
     private readonly Flight[] _flights = new Flight[6];
     private int _nextFlight;
     private CaravanState _displayedState = CaravanState.Idle;
@@ -58,7 +58,7 @@ internal sealed class TradingPostCaravanVisuals
         {
             _post = Load(TradingPostCaravanAtlas.Post); _chest = Load(TradingPostCaravanAtlas.Chest);
             _stall = Load(TradingPostCaravanAtlas.Stall); _banners = Load(TradingPostCaravanAtlas.Banners);
-            _sign = CreateSignSprite();
+            _signs = Load(TradingPostCaravanAtlas.Signs);
         }
         catch { Clear(); throw; }
     }
@@ -83,27 +83,6 @@ internal sealed class TradingPostCaravanVisuals
             if (hit.collider != null) best = Math.Max(best, start - hit.distance);
         }
         return float.IsFinite(best) ? best : top;
-    }
-
-    private Sprite CreateSignSprite()
-    {
-        var texture = new Texture2D(24, 32, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-        _textures.Add(texture);
-        var pixels = new Color32[24 * 32];
-        for (int y = 0; y < 32; y++)
-        for (int x = 0; x < 24; x++)
-        {
-            if (x >= 10 && x <= 13 && y < 20) pixels[y * 24 + x] = new Color32(83, 51, 31, 255);
-            if (x >= 2 && x <= 21 && y >= 13 && y <= 30)
-                pixels[y * 24 + x] = x == 2 || x == 21 || y == 13 || y == 30
-                    ? new Color32(69, 43, 30, 255) : new Color32(152, 102, 63, 255);
-            if (x >= 9 && x <= 14 && y >= 19 && y <= 25) pixels[y * 24 + x] = new Color32(231, 185, 92, 255);
-        }
-        texture.SetPixels32(pixels);
-        texture.Apply();
-        var sprite = Sprite.Create(texture, new Rect(0, 0, 24, 32), new Vector2(0.5f, 0f), 32f);
-        _atlases.Add(new[] { sprite });
-        return sprite;
     }
 
     internal float Ground => _ground;
@@ -150,7 +129,7 @@ internal sealed class TradingPostCaravanVisuals
         return renderer;
     }
 
-    internal GameObject CreateSign(float x) => Renderer("KEM_TradingPurchase", x, 0, _sign, 2).gameObject;
+    internal GameObject CreateSign(TradingPostCaravanSyncCodec.PurchaseKind kind, float x) => Renderer("KEM_TradingPurchase", x, 0, _signs[TradingPostCaravanPolicy.SignFrame(kind)], 2).gameObject;
     internal SpriteRenderer CreatePost(float x) => Renderer("KEM_TradingPost", x, 0, _post[0], 0);
     internal SpriteRenderer CreateChest(Vector3 postBottom, bool built)
     {
@@ -251,7 +230,7 @@ internal sealed class TradingPostCaravanVisuals
             GameObject prefab = i < 3 ? merchant?.gameObject : mule?.gameObject;
             var animator = prefab?.GetComponentInChildren<Animator>(true);
             var source = animator?.GetComponent<SpriteRenderer>() ?? prefab?.GetComponentInChildren<SpriteRenderer>(true);
-            var renderer = _caravan[i] = Renderer("KEM_CaravanMember", 0, 0, source?.sprite ?? _sign, 3, false);
+            var renderer = _caravan[i] = Renderer("KEM_CaravanMember", 0, 0, source?.sprite ?? _signs[0], 3, false);
             if (source != null) renderer.sharedMaterial = source.sharedMaterial;
             if (animator != null && animator.runtimeAnimatorController != null)
             {

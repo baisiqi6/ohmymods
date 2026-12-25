@@ -518,6 +518,13 @@ internal static class PatchWorld_CitizenSettlement
         _atlas = new Texture2D(Policy.AtlasWidth, Policy.AtlasHeight, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
         if (!ImageConversion.LoadImage(_atlas, bytes.ToArray(), false) || _atlas.width != Policy.AtlasWidth || _atlas.height != Policy.AtlasHeight)
             throw new InvalidDataException("Citizen settlement atlas dimensions");
+        using var signStream = typeof(PatchWorld_CitizenSettlement).Assembly.GetManifestResourceStream("KingdomEnhancedMod.CitizenSettlementSignAtlas.png");
+        if (signStream == null) throw new InvalidDataException("CitizenSettlementSignAtlas.png");
+        using var signBytes = new MemoryStream();
+        signStream.CopyTo(signBytes);
+        _signTexture = new Texture2D(Policy.SignAtlasWidth, Policy.SignAtlasHeight, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+        if (!ImageConversion.LoadImage(_signTexture, signBytes.ToArray(), false) || _signTexture.width != Policy.SignAtlasWidth || _signTexture.height != Policy.SignAtlasHeight)
+            throw new InvalidDataException("Citizen settlement sign atlas dimensions");
         _frames = new Sprite[Policy.FrameCount];
         for (int i = 0; i < _frames.Length; i++)
         {
@@ -525,28 +532,13 @@ internal static class PatchWorld_CitizenSettlement
             _frames[i] = Sprite.Create(_atlas, new Rect(origin.X, origin.Y, Policy.FrameWidth, Policy.FrameHeight),
                 new Vector2(0.5f, 0f), Policy.PixelsPerUnit);
         }
-        _signTexture = new Texture2D(48, 34, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-        var pixels = new Color32[48 * 34];
-        for (int level = 0; level < 2; level++)
-            for (int y = 0; y < 34; y++)
-                for (int x = 0; x < 24; x++)
-                {
-                    Color32 color = default;
-                    if (x >= 10 && x <= 13 && y < 24) color = new Color32(89, 54, 36, 255);
-                    if (x >= 2 && x <= 21 && y >= 16 && y <= 32)
-                    {
-                        color = x == 2 || x == 21 || y == 16 || y == 32
-                            ? new Color32(69, 43, 30, 255) : new Color32(151, 101, 62, 255);
-                        if (y >= 21 && y <= 27 && x >= 5 && x <= 18 && (x - 5) % (level == 0 ? 7 : 5) < 3)
-                            color = level == 0 ? new Color32(224, 205, 157, 255) : new Color32(190, 213, 223, 255);
-                    }
-                    pixels[y * 48 + x + level * 24] = color;
-                }
-        _signTexture.SetPixels32(pixels);
-        _signTexture.Apply();
-        _signs = new Sprite[2];
-        for (int i = 0; i < 2; i++)
-            _signs[i] = Sprite.Create(_signTexture, new Rect(i * 24, 0, 24, 34), new Vector2(0.5f, 0f), Policy.PixelsPerUnit);
+        _signs = new Sprite[Policy.SignFrameCount];
+        for (int i = 0; i < _signs.Length; i++)
+        {
+            var origin = Policy.SignFrameOrigin(i);
+            _signs[i] = Sprite.Create(_signTexture, new Rect(origin.X, origin.Y, Policy.SignFrameWidth, Policy.SignFrameHeight),
+                new Vector2(0.5f, 0f), Policy.PixelsPerUnit);
+        }
         _dropTexture = new Texture2D(3, 4, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
         var blue = new Color32(99, 194, 240, 255);
         _dropTexture.SetPixels32(new Color32[] { default, blue, default, blue, blue, blue, blue, blue, blue, default, blue, default });
