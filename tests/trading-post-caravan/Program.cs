@@ -63,6 +63,27 @@ Check(!Policy.BuildRoute(-10, 0, Array.Empty<float>(), 40, new[] { 40f }, portal
 Check(Policy.BuildRoute(-10, 0, Array.Empty<float>(), null, Array.Empty<float>(), new[] { new CaravanPortal(5, false), new CaravanPortal(10, false) }).All(s => !s.Warp), "no original");
 Check(Policy.Profit(4, 2) == 42 && Policy.RetreatProfit(4, 2) == 21 && Policy.RetreatProfit(0, 0) == 0 && Policy.RetreatProfit(1, 0) == 9, "profits");
 Check(Policy.MarketSideSign(20, 25) == -1 && Policy.MarketSideSign(20, 30) == 1, "market side");
+Check(Policy.MarketSignOffsetX == 7.45f, "market sign offset");
+Check(Policy.MarketSignOffsetX - 0.625f > Policy.StallOffsetX + 1.906f, "sign clears tent opaque span");
+Check(Policy.MarketSignOffsetX - 0.625f > Policy.BannerOffsetX + 0.438f, "sign clears banner opaque span");
+Check(Policy.MarketSignX(20f, 1) == 20f + Policy.MarketSignOffsetX
+    && Policy.MarketSignX(20f, -1) == 20f - Policy.MarketSignOffsetX, "market sign symmetry");
+float rightEdge = 20f + Policy.MarketSignOffsetX + 1f;
+Check(Policy.MarketSideSign(20f, rightEdge - 0.01f) == -1, "just inside market margin");
+Check(Policy.MarketSideSign(20f, rightEdge) == 1, "exact market margin");
+Check(Policy.MarketSideSign(20f, rightEdge + 0.01f) == 1, "beyond market margin");
+// Ground [-100, 100] with the 8-unit playable inset gives [-92, 92].
+int rightPortalSide = Policy.MarketSideSign(87f, 92f);
+Check(rightPortalSide == -1 && Policy.MarketSignX(87f, rightPortalSide) <= 92f, "right-edge market stays inside playable bounds");
+int leftPortalSide = Policy.MarketSideSign(-87f, 92f);
+Check(leftPortalSide == 1 && Policy.MarketSignX(-87f, leftPortalSide) >= -92f, "left-edge market stays inside playable bounds");
+Check(Policy.ShouldShowRecruitSign(true, true, 3, 4), "recruit sign below cap");
+Check(!Policy.ShouldShowRecruitSign(false, true, 0, 4), "unbuilt market");
+Check(!Policy.ShouldShowRecruitSign(true, false, 0, 4), "recruit unavailable");
+Check(!Policy.ShouldShowRecruitSign(true, true, 4, 4), "recruit at cap");
+Check(!Policy.ShouldShowRecruitSign(true, true, 5, 4), "recruit above cap");
+Check(!Policy.ShouldShowRecruitSign(true, true, 0, 0), "zero cap");
+Check(!Policy.ShouldShowRecruitSign(true, true, 0, -1), "negative cap");
 
 var islandLeftFirst = new TradingPostCaravanSaveDocument.Island { Post = new(-1000, true, 35) };
 var islandRightFirst = new TradingPostCaravanSaveDocument.Island { Post = new(-1000, true, 35) };

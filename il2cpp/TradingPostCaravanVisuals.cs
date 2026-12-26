@@ -12,6 +12,7 @@ namespace KingdomEnhancedMod;
 
 internal sealed class TradingPostCaravanVisuals
 {
+    private const float ChestZOffset = -0.002f, BannerZOffset = -0.002f, SignZOffset = -0.004f, CaravanZOffset = -0.01f;
     private readonly Transform _layer;
     private readonly float _ground, _z;
     private readonly Material _material;
@@ -50,12 +51,15 @@ internal sealed class TradingPostCaravanVisuals
     internal TradingPostCaravanVisuals(Transform layer, SpriteRenderer reference, float anchorX)
     {
         _layer = layer; _ground = ResolveGroundY(anchorX); _z = reference.transform.position.z;
-        _material = reference.sharedMaterial; _sortingLayer = reference.sortingLayerID;
+        _material = new Material(reference.sharedMaterial) { name = "KEM TradingPostCaravan Pow-Diffuse" };
+        _sortingLayer = reference.sortingLayerID;
         _sortingOrder = reference.sortingOrder; _gameLayer = reference.gameObject.layer;
         _root = new GameObject("KEM_TradingPostCaravan");
         _root.transform.SetParent(layer, false);
         try
         {
+            if (_material.HasProperty("_Overlay")) _material.SetColor("_Overlay", Color.clear);
+            if (_material.HasProperty("_Flash")) _material.SetFloat("_Flash", 0f);
             _post = Load(TradingPostCaravanAtlas.Post); _chest = Load(TradingPostCaravanAtlas.Chest);
             _stall = Load(TradingPostCaravanAtlas.Stall); _banners = Load(TradingPostCaravanAtlas.Banners);
             _signs = Load(TradingPostCaravanAtlas.Signs);
@@ -120,27 +124,30 @@ internal sealed class TradingPostCaravanVisuals
         return root;
     }
 
-    private SpriteRenderer Renderer(string name, float x, float y, Sprite sprite, int order, bool resolveGround = true)
+    private SpriteRenderer Renderer(string name, float x, float y, Sprite sprite, float zOffset, bool resolveGround = true)
     {
         var renderer = Node(name, x, y, resolveGround).AddComponent<SpriteRenderer>();
         renderer.sprite = sprite; renderer.sharedMaterial = _material;
         renderer.sortingLayerID = _sortingLayer;
-        renderer.sortingOrder = _sortingOrder + order;
+        renderer.sortingOrder = _sortingOrder;
+        var position = renderer.transform.position;
+        position.z = _z + zOffset;
+        renderer.transform.position = position;
         return renderer;
     }
 
-    internal GameObject CreateSign(TradingPostCaravanSyncCodec.PurchaseKind kind, float x) => Renderer("KEM_TradingPurchase", x, 0, _signs[TradingPostCaravanPolicy.SignFrame(kind)], 2).gameObject;
-    internal SpriteRenderer CreatePost(float x) => Renderer("KEM_TradingPost", x, 0, _post[0], 0);
+    internal GameObject CreateSign(TradingPostCaravanSyncCodec.PurchaseKind kind, float x) => Renderer("KEM_TradingPurchase", x, 0, _signs[TradingPostCaravanPolicy.SignFrame(kind)], SignZOffset).gameObject;
+    internal SpriteRenderer CreatePost(float x) => Renderer("KEM_TradingPost", x, 0, _post[0], 0f);
     internal SpriteRenderer CreateChest(Vector3 postBottom, bool built)
     {
-        var chest = Renderer("KEM_TradingChest", postBottom.x + TradingPostCaravanPolicy.ChestOffsetX, 0, _chest[0], 1, false);
-        chest.transform.position = postBottom + new Vector3(TradingPostCaravanPolicy.ChestOffsetX, TradingPostCaravanPolicy.ChestOffsetY, 0);
+        var chest = Renderer("KEM_TradingChest", postBottom.x + TradingPostCaravanPolicy.ChestOffsetX, 0, _chest[0], ChestZOffset, false);
+        chest.transform.position = postBottom + new Vector3(TradingPostCaravanPolicy.ChestOffsetX, TradingPostCaravanPolicy.ChestOffsetY, ChestZOffset);
         Lit(chest);
         chest.gameObject.SetActive(built);
         return chest;
     }
-    internal SpriteRenderer CreateStall(float x) => Lit(Renderer("KEM_PortalMarketStall", x, 0, _stall[0], 0));
-    internal SpriteRenderer CreateBanner(float x, ForeignMercenaryKind kind) => Renderer("KEM_PortalMarketBanner", x, 0, _banners[(int)kind], 1);
+    internal SpriteRenderer CreateStall(float x) => Lit(Renderer("KEM_PortalMarketStall", x, 0, _stall[0], 0f));
+    internal SpriteRenderer CreateBanner(float x, ForeignMercenaryKind kind) => Renderer("KEM_PortalMarketBanner", x, 0, _banners[(int)kind], BannerZOffset);
     private SpriteRenderer Lit(SpriteRenderer renderer)
     {
         var light = new CustomShopLighting("TradingPostCaravan");
@@ -230,7 +237,7 @@ internal sealed class TradingPostCaravanVisuals
             GameObject prefab = i < 3 ? merchant?.gameObject : mule?.gameObject;
             var animator = prefab?.GetComponentInChildren<Animator>(true);
             var source = animator?.GetComponent<SpriteRenderer>() ?? prefab?.GetComponentInChildren<SpriteRenderer>(true);
-            var renderer = _caravan[i] = Renderer("KEM_CaravanMember", 0, 0, source?.sprite ?? _signs[0], 3, false);
+            var renderer = _caravan[i] = Renderer("KEM_CaravanMember", 0, 0, source?.sprite ?? _signs[0], CaravanZOffset, false);
             if (source != null) renderer.sharedMaterial = source.sharedMaterial;
             if (animator != null && animator.runtimeAnimatorController != null)
             {
@@ -264,7 +271,7 @@ internal sealed class TradingPostCaravanVisuals
             if (renderer.gameObject.activeSelf != (state != CaravanState.Idle)) renderer.gameObject.SetActive(state != CaravanState.Idle);
             if (state == CaravanState.Idle) continue;
             if (moved) NativeCoinFlightVisual.SetPosition(renderer.transform,
-                new Vector3(x - direction * i * TradingPostCaravanPolicy.FormationSpacing, y, _z));
+                new Vector3(x - direction * i * TradingPostCaravanPolicy.FormationSpacing, y, _z + CaravanZOffset));
             if (directionChanged) renderer.transform.localScale = new Vector3(direction, 1f, 1f);
             if (stateChanged && _animators[i] != null) _animators[i].SetFloat(Speed, state == CaravanState.Trading ? 0f : 1f);
         }
@@ -308,6 +315,7 @@ internal sealed class TradingPostCaravanVisuals
         if (_root != null) { _root.SetActive(false); Object.Destroy(_root); }
         foreach (var atlas in _atlases) foreach (var sprite in atlas) if (sprite != null) Object.Destroy(sprite);
         foreach (var texture in _textures) if (texture != null) Object.Destroy(texture);
+        if (_material != null) Object.Destroy(_material);
     }
 }
 

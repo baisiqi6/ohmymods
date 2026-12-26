@@ -37,7 +37,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         private static string _campaign;
     private static int _land = -1, _activeWarcryCount;
     private static bool _registered, _available, _loaded, _wasHost, _clientSnapshotReceived;
-    private static float _nextScan, _nextSnapshot, _nextReference, _groundY, _leftWall, _rightWall, _center;
+    private static float _nextScan, _nextSnapshot, _nextReference, _groundY, _leftWall, _rightWall, _center, _worldMinX, _worldMaxX;
     private static MercSide _nextSide;
 
     internal static bool Enabled => ModConfig.Enabled.Value && ModConfig.ForeignMercenariesEnabled.Value;
@@ -56,10 +56,16 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         var spec = Policy.Combat(kind);
         var side = ChooseSide(kind);
         var row = new MercRecord(_campaign, _land, Persistence.Document.NextId(_campaign), kind, side, spec.HP, spec.Shield);
+        float now = Time.time;
+        float spawnX = Policy.ClampSpawnX(worldX, _worldMinX, _worldMaxX);
+        int rank = Units.Count(u => u.Record.Side == side);
+        float anchorX = Anchor(side, rank);
         Unit unit = null;
         try
         {
-            unit = Create(row, Mathf.Clamp(worldX, _leftWall, _rightWall), _groundY, Time.time);
+            unit = Create(row, spawnX, _groundY, now);
+            unit.Left = anchorX < spawnX;
+            ForeignMercenaryVisuals.Pose(unit.View, kind, unit.Frame, unit.Left, unit.X, unit.Y, Warcry(unit.X, unit.Y, now));
             if (!Persistence.Recruit(row))
             {
                 ForeignMercenaryVisuals.Destroy(unit.View);
@@ -77,6 +83,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         else Units.Add(unit);
         _nextSide = side == MercSide.Left ? MercSide.Right : MercSide.Left;
         _nextSnapshot = 0f;
+        try { Emit(MercFx.Recruit, unit, spawnX, _groundY, now); } catch (Exception e) { Warn(e); }
         try { Managers.Inst?.game?.TriggerSave(); } catch (Exception e) { Warn(e); }
         return true;
     }
@@ -204,6 +211,16 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         _groundY = bounds.max.y;
         if (!float.IsFinite(_groundY) || !float.IsFinite(_center) || !float.IsFinite(_leftWall) || !float.IsFinite(_rightWall)
             || _leftWall < bounds.min.x || _rightWall > bounds.max.x || _leftWall >= _center || _rightWall <= _center) return;
+        float worldMin = bounds.min.x + WorldBoundsCompat.PlayableInset;
+        float worldMax = bounds.max.x - WorldBoundsCompat.PlayableInset;
+        if (WorldBoundsCompat.TryGetPlayableBounds(out float playableLeft, out float playableRight))
+        {
+            worldMin = playableLeft;
+            worldMax = playableRight;
+        }
+        _worldMinX = Math.Min(worldMin, _leftWall);
+        _worldMaxX = Math.Max(worldMax, _rightWall);
+        if (!float.IsFinite(_worldMinX) || !float.IsFinite(_worldMaxX) || _worldMinX > _worldMaxX) return;
         if (!ForeignMercenaryVisuals.Ready)
         {
             if (now < _nextReference) return;
@@ -438,7 +455,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
             }
             u.Record = hit.Record;
             float shove = (threat.X < u.X ? 0.35f : -0.35f) * (buff ? Policy.WarcryDamageMultiplier : 1f);
-            u.X = Mathf.Clamp(u.X + shove,_leftWall,_rightWall);
+            u.X = Policy.ClampShoveX(u.X, shove, _leftWall, _rightWall, _worldMinX, _worldMaxX);
             u.ShieldAt = now + Policy.ShieldDelay;
             Persistence.Update(u.Record);
             if (u.Record.HP == 0) Emit(MercFx.Death,u,u.X,u.Y,now);
@@ -591,6 +608,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         ForeignMercenaryVisuals.ClearAll(); ResetRemote();
         _activeWarcryCount = 0; _land = -1; _layer = null; _campaign = null;
         _nextScan = _nextSnapshot = _nextReference = 0f;
+        _worldMinX = _worldMaxX = 0f;
     }
     private static bool _warned;
     internal static void Warn(Exception error)

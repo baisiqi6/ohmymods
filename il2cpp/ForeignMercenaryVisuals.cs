@@ -125,14 +125,16 @@ internal static class ForeignMercenaryVisuals
             MercFx.Cannon => new Color(1f,0.48f,0.14f),
             MercFx.Musket => new Color(0.78f,0.76f,0.68f),
             MercFx.Hit or MercFx.Death => new Color(0.65f,0.34f,0.23f),
+            MercFx.Recruit => new Color(1f, 0.92f, 0.55f),
             _ => new Color(1f,0.86f,0.43f)
         };
         var root = new GameObject("KEM_MercFx_" + fx.Kind);
         root.transform.SetParent(parent,false);
-        Effects.Add((root, now + (fx.Kind == MercFx.Warcry ? 0.8f : 0.35f)));
+        Effects.Add((root, now + (fx.Kind == MercFx.Warcry ? 0.8f : fx.Kind == MercFx.Recruit ? 0.55f : 0.35f)));
         bool ray = fx.Kind is MercFx.Bolt or MercFx.Musket;
         bool ring = fx.Kind is MercFx.Warcry or MercFx.Parry;
-        float radius = fx.Kind == MercFx.Warcry ? 6f : fx.Kind == MercFx.Cannon ? 1.3f : 0.65f;
+        float radius = fx.Kind == MercFx.Warcry ? 6f : fx.Kind == MercFx.Cannon ? 1.3f
+            : fx.Kind == MercFx.Recruit ? 0.95f : 0.65f;
         int count = ray ? 18 : 16;
         for (int i = 0; i < count; i++)
         {
@@ -148,12 +150,17 @@ internal static class ForeignMercenaryVisuals
             sr.sprite = Pixel();
             sr.color = fx.Kind switch
             {
-                MercFx.Parry when i % 2 == 0 => Color.white,
+                MercFx.Parry or MercFx.Recruit when i % 2 == 0 => Color.white,
                 MercFx.Cannon when i % 3 == 0 => new Color(0.38f,0.35f,0.32f),
                 MercFx.Bolt when i % 2 == 0 => Color.white,
                 _ => color
             };
             Configure(sr,_order+1);
+        }
+        if (fx.Kind == MercFx.Recruit)
+        {
+            try { ArtefactOrbitVisuals.PlayChime(parent, new Vector3(fx.TargetX, fx.TargetY, Z)); }
+            catch (Exception error) { PatchRoles_ForeignMercenaries.Warn(error); }
         }
     }
     internal static void Tick(float now)

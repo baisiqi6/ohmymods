@@ -42,14 +42,26 @@ namespace KingdomEnhancedMod
         private static readonly MountIslandTransitionHistory Departures = new MountIslandTransitionHistory();
         private static readonly MountIslandRequestEntryTracker EntryTracker = new MountIslandRequestEntryTracker();
         private static readonly HashSet<string> LoggedKeys = new HashSet<string>(StringComparer.Ordinal);
+        private static bool _departureEvidenceFailed;
+        private static ulong _failedDepartureRoutine;
+        private static ulong _lastBenignNoDepartureRoutine;
 
         internal static void BeginDeparture(object show)
         {
+            _departureEvidenceFailed = false;
+            _failedDepartureRoutine = 0UL;
+            _lastBenignNoDepartureRoutine = 0UL;
             Departures.Begin(show);
             Gate.Revoke(); // next show also supersedes an already claimed generation frame.
             EntryTracker.Clear();
         }
-        internal static void CancelDeparture(object show) => Departures.Cancel(show);
+        internal static void CancelDeparture(object show)
+        {
+            _departureEvidenceFailed = false;
+            _failedDepartureRoutine = 0UL;
+            _lastBenignNoDepartureRoutine = 0UL;
+            Departures.Cancel(show);
+        }
 
         // Existing Completed boundary only. Failed evidence must never block the native departure.
         internal static MountIslandDeparturePreimage CaptureDeparture(object show, object confirmation,
@@ -79,12 +91,25 @@ namespace KingdomEnhancedMod
         {
             try
             {
-                if (pre == null) return;
+                if (pre == null)
+                {
+                    _departureEvidenceFailed = true;
+                    _failedDepartureRoutine = 0UL;
+                    return;
+                }
                 bool ownerOk = TryReadRawOwnerIdentitySingle(out MountIslandOwnerIdentity source);
                 bool published = Departures.Publish(pre, confirmation, token, source, committedAndCurrent && ownerOk);
+                _departureEvidenceFailed = !published
+                    && !(committedAndCurrent && ownerOk && pre.History.ReadsOk && pre.History.AnyPositive);
+                _failedDepartureRoutine = 0UL;
                 Log("departure proof published=" + published + " source=" + pre.Source.CurrentLand + " target=" + pre.TargetLand);
             }
-            catch (Exception) { if (pre != null) Departures.Cancel(pre.Show); }
+            catch (Exception)
+            {
+                _departureEvidenceFailed = true;
+                _failedDepartureRoutine = 0UL;
+                if (pre != null) Departures.Cancel(pre.Show);
+            }
         }
 
         internal static bool TryGetCurrentTransitionTime(CrossWorldMountRuntime.Frame frame, int land,
@@ -115,10 +140,11 @@ namespace KingdomEnhancedMod
         /// 则重读前像封印新代次；PC2 只 resume，绝不补 seal；closed/首见 PC2 拒绝。
         /// </summary>
         internal static bool OnLoadStart(LoadRoutine instance, long prefixGeneration,
-            out long issuedGeneration, out string detail)
+            out long issuedGeneration, out string detail, out bool benignNoDeparture)
         {
             issuedGeneration = -1;
             detail = "unreadable";
+            benignNoDeparture = false;
             try
             {
                 if (instance == null) return false;
@@ -148,12 +174,16 @@ namespace KingdomEnhancedMod
                         {
                             // state 0 = 新请求边界：撤旧 envelope/票据（R5 next-state0 语义）。
                             if (!TryBuildEnvelope(instance, out MountIslandRequestEnvelope envelope, out detail,
-                                    out bool outOfExtensionScope))
+                                    out bool outOfExtensionScope, out benignNoDeparture))
                             {
                                 if (Gate.Generation == prefixGeneration) Gate.Revoke();
                                 EntryTracker.ObserveGeneration(Gate.Generation);
                                 if (!outOfExtensionScope)
-                                    LogError("state 0 envelope not sealed; this request stays Unknown: " + detail);
+                                {
+                                    string message = "state 0 envelope not sealed; this request stays Unknown: " + detail;
+                                    if (benignNoDeparture) LogOnce("no-departure-" + input.PreState, message);
+                                    else LogError(message);
+                                }
                                 return false;
                             }
                             if (!Gate.TrySealEnvelope(envelope))
@@ -186,7 +216,7 @@ namespace KingdomEnhancedMod
                         {
                             // PC1 合法复用/restart：在 Native 原执行之前读取当前前像并封印新代次。
                             if (!TryBuildEnvelope(instance, out MountIslandRequestEnvelope envelope, out detail,
-                                    out bool outOfExtensionScope))
+                                    out bool outOfExtensionScope, out benignNoDeparture))
                             {
                                 MountIslandRouteFence fence = EvaluateAttempt(instance, snapshotOk: true,
                                     prefixGeneration: prefixGeneration);
@@ -194,8 +224,12 @@ namespace KingdomEnhancedMod
                                 if (MountIslandAdapterRouteFence.CanRevoke(fence)) EntryTracker.Clear();
                                 else EntryTracker.ObserveGeneration(Gate.Generation);
                                 if (!outOfExtensionScope)
-                                    LogError("state 1 new request envelope not sealed (fence=" + fence
-                                        + ", preState=" + input.PreState + "): " + detail);
+                                {
+                                    string message = "state 1 new request envelope not sealed (fence=" + fence
+                                        + ", preState=" + input.PreState + "): " + detail;
+                                    if (benignNoDeparture) LogOnce("no-departure-" + input.PreState, message);
+                                    else LogError(message);
+                                }
                                 return false;
                             }
                             if (!Gate.TrySealEnvelope(envelope))
@@ -232,6 +266,8 @@ namespace KingdomEnhancedMod
                                 prefixGeneration: prefixGeneration);
                             MountIslandAdapterRouteFence.ApplyRevocation(Gate, fence);
                             if (MountIslandAdapterRouteFence.CanRevoke(fence)) EntryTracker.Clear();
+                            benignNoDeparture = input.PreState == 2 && fence == MountIslandRouteFence.NoEnvelope
+                                && _lastBenignNoDepartureRoutine != 0UL && PointerOf(instance) == _lastBenignNoDepartureRoutine;
                             detail = "request entry rejected (preState=" + input.PreState + ", fence=" + fence + ")";
                             return false;
                         }
@@ -239,6 +275,8 @@ namespace KingdomEnhancedMod
             }
             catch (Exception e)
             {
+                benignNoDeparture = false;
+                _lastBenignNoDepartureRoutine = 0UL;
                 detail = "load start read fault: " + e.GetType().Name;
                 // 读 fault 的 attempt 不可 fence（Unfenced/NoEnvelope → no-op）；不凭空撤新 current。
                 MountIslandRouteFence fence = EvaluateAttempt(instance, snapshotOk: false, prefixGeneration: prefixGeneration);
@@ -427,11 +465,14 @@ namespace KingdomEnhancedMod
                 {
                     MountIslandAdapterRouteFence.ApplyRevocation(Gate, fence);
                     if (MountIslandAdapterRouteFence.CanRevoke(fence)) EntryTracker.Clear();
-                    if (fence != MountIslandRouteFence.NoEnvelope || !observation.SnapshotReadOk || !postOk
+                    string message = "advance Abort (mutated/skipped/invalid postState/no envelope; preState="
+                        + observation.PreState + " postState=" + (postOk ? postState.ToString() : "read-fault")
+                        + " fence=" + fence + ")";
+                    if (fence == MountIslandRouteFence.NoEnvelope && observation.SnapshotReadOk && postOk && observation.BenignNoDeparture)
+                        LogOnce("abort-no-departure-" + observation.PreState, message);
+                    else if (fence != MountIslandRouteFence.NoEnvelope || !observation.SnapshotReadOk || !postOk
                         || (observation.RequestChallengeId == 0 && ExtensionIslandRuntime.IsExtensionLand(ExtensionIslandRuntime.CurrentBiomeIndex, observation.RequestLand)))
-                        LogError("advance Abort (mutated/skipped/invalid postState/no envelope; preState="
-                            + observation.PreState + " postState=" + (postOk ? postState.ToString() : "read-fault")
-                            + " fence=" + fence + ")");
+                        LogError(message);
                     return;
                 }
 
@@ -1002,11 +1043,13 @@ internal static void OnAborted(LoadRoutine instance, MoveNextObservation observa
         }
 
         private static bool TryBuildEnvelope(LoadRoutine instance,
-            out MountIslandRequestEnvelope envelope, out string detail, out bool outOfExtensionScope)
+            out MountIslandRequestEnvelope envelope, out string detail, out bool outOfExtensionScope, out bool benignNoDeparture)
         {
             envelope = default;
             detail = "unreadable";
             outOfExtensionScope = false;
+            benignNoDeparture = false;
+            _lastBenignNoDepartureRoutine = 0UL;
             // Spend at entry even if a getter faults or this request fails scope. A retry cannot reacquire it.
             MountIslandDeparturePreimage departure = Departures.TakePending();
             try
@@ -1054,10 +1097,22 @@ internal static void OnAborted(LoadRoutine instance, MoveNextObservation observa
                 if (!ExtensionIslandRuntime.IsExtensionLand(owner.HolderBiomeIndex, land)) { detail = "unsupported extension land for owner biome"; return false; }
 
                 // The route is now closed. One departure can bind only this routine and next gate generation.
+                if (_departureEvidenceFailed)
+                {
+                    _departureEvidenceFailed = false;
+                    _failedDepartureRoutine = routine;
+                }
                 if (!Departures.TryBindTaken(departure, owner, land, routine, Gate.Generation + 1, pre,
                     out MountIslandTransitionProof transition))
-                { detail = "no usable departure preimage (Unknown)"; return false; }
+                {
+                    bool isFailedDeparture = routine != 0UL && routine == _failedDepartureRoutine;
+                    benignNoDeparture = departure == null && !isFailedDeparture && routine != 0UL;
+                    if (benignNoDeparture) _lastBenignNoDepartureRoutine = routine;
+                    detail = "no usable departure preimage (Unknown)";
+                    return false;
+                }
 
+                _failedDepartureRoutine = 0UL;
                 Log("transition proof bound: source=" + transition.SourceLand + " target=" + land
                     + " epoch=" + transition.Epoch + " routine=0x" + routine.ToString("X")
                     + " issuedGen=" + (Gate.Generation + 1) + " rawEntryPositive=" + pre.AnyPositive
@@ -1287,6 +1342,7 @@ internal static void OnAborted(LoadRoutine instance, MoveNextObservation observa
     {
         internal bool SnapshotReadOk;
         internal bool EnvelopeSealed;
+        internal bool BenignNoDeparture;
         internal int PreState;
         internal int RequestCampaignIndex;
         internal int RequestChallengeId;
@@ -1349,7 +1405,7 @@ internal static void OnAborted(LoadRoutine instance, MoveNextObservation observa
                 long preGeneration = MountIslandFreshObservation.Gate.Generation;
                 observation.PrefixGeneration = preGeneration;
                 observation.EnvelopeSealed = MountIslandFreshObservation.OnLoadStart(__instance, preGeneration,
-                    out long issuedGeneration, out _);
+                    out long issuedGeneration, out _, out observation.BenignNoDeparture);
                 if (observation.EnvelopeSealed && issuedGeneration >= 0)
                     observation.PrefixGeneration = issuedGeneration;   // 本次成功 seal 的 issued generation
             }

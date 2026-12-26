@@ -40,6 +40,7 @@ internal static class TradingPostCaravanPolicy
         ChestMaxCoins = 500, MaxStallCoinsPerStop = 3;
     internal const float ChestOffsetX = 2.1875f, ChestOffsetY = 0.1875f, DispatchOffsetX = -1.75f,
         BannerOffsetX = 2.25f, StallOffsetX = 4.65f, StopSeconds = 2.6f, FormationSpacing = 0.85f;
+    internal const float MarketSignOffsetX = 7.45f;
     internal readonly record struct Exclusion(float X, float Radius);
     internal static int Key(float x) => checked((int)MathF.Round(x * 100f));
     internal static bool ValidX(float x) => float.IsFinite(x) && Math.Abs(x) < 100000f;
@@ -87,7 +88,10 @@ internal static class TradingPostCaravanPolicy
     internal static int Profit(int validStops, int builtPortalMarketStops) => 14 + 5 * validStops + 4 * builtPortalMarketStops;
     internal static int RetreatProfit(int validStops, int builtPortalMarketStops)
         => validStops <= 0 ? 0 : Profit(validStops, builtPortalMarketStops) / 2;
-    internal static int MarketSideSign(float x, float right) => x + StallOffsetX + 2f <= right ? 1 : -1;
+    internal static int MarketSideSign(float x, float right) => x + MarketSignOffsetX + 1f <= right ? 1 : -1;
+    internal static float MarketSignX(float portalX, int side) => portalX + side * MarketSignOffsetX;
+    internal static bool ShouldShowRecruitSign(bool marketBuilt, bool mercenariesAvailable, int activeCount, int maxCap)
+        => marketBuilt && mercenariesAvailable && maxCap > 0 && activeCount < maxCap;
     internal static bool CoinsPaid(int before, int after, int price) => price > 0 && before >= price && after >= 0 && after <= before - price;
 
     internal static string EncodeRoute(IReadOnlyList<CaravanStop> route)

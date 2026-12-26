@@ -158,6 +158,12 @@ public static class PatchPerformance_NightVolley
         Director director = Live(managers) ? managers.director : null;
         Kingdom kingdom = Live(managers) ? managers.kingdom : null;
         if (!Live(director) || !Live(kingdom)) return;
+        Game game = managers.game;
+#if IL2CPP
+        if (Live(game) && Il2CppFastRead.GameState(game) == Game.State.Menu && Il2CppFastRead.TimeScale() <= 0f) return;
+#else
+        if (game != null && game.state == Game.State.Menu && Time.timeScale <= 0f) return;
+#endif
 
         bool isNight = director.IsNight;
 #if IL2CPP
@@ -180,7 +186,6 @@ public static class PatchPerformance_NightVolley
 
         // 仅在真正要输出日志时读取这些只读诊断列（非每帧）。
         EnemyManager enemies = managers.enemies;
-        Game game = managers.game;
 
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
             "[ClockDiag] t=" + director.currentTime.ToString("F2")

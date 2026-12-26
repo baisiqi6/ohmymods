@@ -75,6 +75,14 @@ internal static class ForeignMercenaryPolicy
         float offset = Math.Clamp(distance - 1.1f - rank * 0.7f, distance * 0.15f, distance);
         return center + (side == MercSide.Left ? -offset : offset);
     }
+    internal static float ClampSpawnX(float worldX, float worldMin, float worldMax)
+        => Math.Clamp(worldX, Math.Min(worldMin, worldMax), Math.Max(worldMin, worldMax));
+
+    internal static float ClampShoveX(float currentX, float shove, float leftWall, float rightWall, float worldMin, float worldMax)
+        => currentX >= leftWall && currentX <= rightWall
+            ? Math.Clamp(currentX + shove, leftWall, rightWall)
+            : Math.Clamp(currentX + shove, Math.Min(worldMin, leftWall), Math.Max(worldMax, rightWall));
+
     internal static MercAnimState GuardState(bool daylight, bool threatened)
         => daylight && !threatened ? MercAnimState.Idle : MercAnimState.Alert;
     internal static bool CanRecoverShield(MercRecord row, bool threatened, float now, float next)

@@ -3,7 +3,7 @@ using KingdomEnhancedMod;
 using Policy = KingdomEnhancedMod.ForeignMercenaryPolicy;
 using Codec = KingdomEnhancedMod.ForeignMercenarySync;
 
-Action[] tests = { Catalog, Geometry, Animation, Formation, Cannon, Crossbow, General, Musketeer, Samurai, HitAndRecovery,
+Action[] tests = { Catalog, Geometry, Animation, Formation, SpawnBounds, ShoveBounds, Cannon, Crossbow, General, Musketeer, Samurai, HitAndRecovery,
     Voyage, VoyageFullDestination, ReloadSpecial, SaveRows, BadSaveRows, Snapshot, InvalidSnapshots, Effects };
 int failed = 0;
 foreach (var test in tests)
@@ -83,6 +83,34 @@ static void Formation()
         Check(offsets.Take(2).All(offset => offset <= 2.4f) && offsets.Skip(2).All(offset => offset > offsets[1]),
             "melee anchors within 2.4 units of either wall");
     }
+}
+static void SpawnBounds()
+{
+    const float worldMin = -100f, worldMax = 100f;
+    Check(Policy.ClampSpawnX(15f, worldMin, worldMax) == 15f, "spawn inside walls");
+    Check(Policy.ClampSpawnX(65f, worldMin, worldMax) == 65f, "spawn outside right wall");
+    Check(Policy.ClampSpawnX(-65f, worldMin, worldMax) == -65f, "spawn outside left wall");
+    Check(Policy.ClampSpawnX(120f, worldMin, worldMax) == worldMax, "spawn beyond right world edge");
+    Check(Policy.ClampSpawnX(-120f, worldMin, worldMax) == worldMin, "spawn beyond left world edge");
+    Check(Policy.ClampSpawnX(120f, worldMax, worldMin) == worldMax, "reversed bounds clamp right");
+    Check(Policy.ClampSpawnX(-120f, worldMax, worldMin) == worldMin, "reversed bounds clamp left");
+    Check(Policy.ClampSpawnX(65f, worldMax, worldMin) == 65f, "reversed bounds preserve site");
+}
+static void ShoveBounds()
+{
+    const float leftWall = -30f, rightWall = 30f, worldMin = -100f, worldMax = 100f;
+    Check(Policy.ClampShoveX(0f, 1f, leftWall, rightWall, worldMin, worldMax) == 1f, "interior shove");
+    Check(Policy.ClampShoveX(29f, 2f, leftWall, rightWall, worldMin, worldMax) == rightWall, "right wall defense");
+    Check(Policy.ClampShoveX(-29f, -2f, leftWall, rightWall, worldMin, worldMax) == leftWall, "left wall defense");
+    Check(Policy.ClampShoveX(rightWall, 1f, leftWall, rightWall, worldMin, worldMax) == rightWall, "wall edge defense");
+    Check(Policy.ClampShoveX(65f, -1f, leftWall, rightWall, worldMin, worldMax) == 64f, "return from right bazaar");
+    Check(Policy.ClampShoveX(-65f, 1f, leftWall, rightWall, worldMin, worldMax) == -64f, "return from left bazaar");
+    Check(Policy.ClampShoveX(65f, 1f, leftWall, rightWall, worldMin, worldMax) == 66f, "shove away from right wall");
+    Check(Policy.ClampShoveX(-65f, -1f, leftWall, rightWall, worldMin, worldMax) == -66f, "shove away from left wall");
+    Check(Policy.ClampShoveX(99f, 2f, leftWall, rightWall, worldMin, worldMax) == worldMax, "right world edge");
+    Check(Policy.ClampShoveX(-99f, -2f, leftWall, rightWall, worldMin, worldMax) == worldMin, "left world edge");
+    Check(Policy.ClampShoveX(31f, -2f, leftWall, rightWall, worldMin, worldMax) == 29f, "cross wall naturally");
+    Check(Policy.ClampShoveX(31f, 1f, leftWall, rightWall, -20f, 20f) == rightWall, "world limits include walls");
 }
 static void Cannon()
 {
@@ -244,5 +272,13 @@ static void Effects()
         Check(packet.Length<192 && Codec.TryDecodeFx(packet,out var decoded) && decoded==fx,"fx roundtrip");
         packet[1]=255;Check(!Codec.TryDecodeFx(packet,out _),"fx kind");
     }
+    var recruit = new Codec.Fx(1, MercFx.Recruit, 65f, 1f, 65f, 1f);
+    var recruitPacket = Codec.EncodeFx(recruit);
+    Check(recruitPacket != null && recruitPacket[1] == 7 && Codec.TryDecodeFx(recruitPacket, out var arrival)
+        && arrival == recruit, "recruit fx roundtrip and appended wire value");
+    var invalidKind = (MercFx)((byte)MercFx.Recruit + 1);
+    Check(Codec.EncodeFx(recruit with { Kind = invalidKind }) == null, "encode rejects kind above Recruit");
+    recruitPacket[1] = (byte)invalidKind;
+    Check(!Codec.TryDecodeFx(recruitPacket, out _), "decode rejects kind above Recruit");
     Check(Codec.EncodeFx(new(1,MercFx.Hit,float.NaN,0,0,0))==null,"invalid fx");
 }
