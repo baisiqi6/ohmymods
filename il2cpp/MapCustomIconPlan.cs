@@ -9,7 +9,7 @@ namespace KingdomEnhancedMod
     /// - 表由 `tools/sync_custom_icons.py` 从 `custom-icons/ready.json`（root 实测 PNG/rect/ui）生成，
     ///   纯数值（无 UnityEngine 类型）⇒ 离线测试可直接链接；UI 层负责转 Rect/Vector2；
     /// - 每 type 两个状态帧（normal / locked），rect 为 **Unity bottom-left 像素矩形**（atlas 内），
-    ///   不做任何离线缩放/重画；最终 UI 尺寸由 RectTransform 决定（= UiWidth/UiHeight）。
+    ///   atlas 已按显示尺寸缩小；最终 UI 尺寸由 RectTransform 决定（= UiWidth/UiHeight）。
     /// </summary>
     internal sealed class MapCustomIconDef
     {
@@ -72,9 +72,9 @@ namespace KingdomEnhancedMod
         // ==== BEGIN GENERATED (tools/sync_custom_icons.py) ====
         internal static readonly MapCustomIconDef[] Defs =
         {
-            new MapCustomIconDef(1, 3, "KingdomEnhancedMod.KEM_MapSantaReindeer.png", "Santa Reindeer", 1774, 887, 372f, 122f, 450f, 616f, 1106f, 122f, 450f, 616f, 24f, 32f, 0.5f, 0f, 100f, "debd5d87908761130a40444b42e1288c8c23dedf76b15b3f084e2e27cf789172"),
-            new MapCustomIconDef(1, 4, "KingdomEnhancedMod.KEM_MapSpookyhorse.png", "Spookyhorse", 1774, 887, 93f, 177f, 702f, 435f, 951f, 177f, 702f, 435f, 40f, 25f, 0.5f, 0f, 100f, "dcf9b143b9e5b2eb950e0159c5f4f161ce1a2fc45a0e954512b642bfc1a1b808"),
-            new MapCustomIconDef(1, 38, "KingdomEnhancedMod.KEM_MapRainbowPony.png", "Rainbow Pony", 1774, 887, 193f, 207f, 630f, 409f, 971f, 207f, 630f, 409f, 40f, 26f, 0.5f, 0f, 100f, "65090951f3b29f2f9b54351c15a3907c5cf014dc9a2f9fe9d2418a7eaac97979"),
+            new MapCustomIconDef(1, 3, "KingdomEnhancedMod.KEM_MapSantaReindeer.png", "Santa Reindeer", 444, 222, 93f, 29f, 114f, 158f, 275f, 29f, 116f, 158f, 24f, 32f, 0.5f, 0f, 100f, "b5847b18005c9214f1750bef37bffdbb5eb6841784d7500442ec94e9e2bac824"),
+            new MapCustomIconDef(1, 4, "KingdomEnhancedMod.KEM_MapSpookyhorse.png", "Spookyhorse", 444, 222, 22f, 42f, 179f, 113f, 236f, 42f, 180f, 113f, 40f, 25f, 0.5f, 0f, 100f, "8c1759cebd4bd6254a70f430a2ceb35509fa39a3303c38e3a843f4300c97e113"),
+            new MapCustomIconDef(1, 38, "KingdomEnhancedMod.KEM_MapRainbowPony.png", "Rainbow Pony", 444, 222, 46f, 50f, 162f, 106f, 242f, 50f, 160f, 106f, 40f, 26f, 0.5f, 0f, 100f, "b70a447708fa837f324a3dfd5fd84ff1c8c2f0a2fee5d21766d90087bdaec222"),
         };
         // ==== END GENERATED ====
 

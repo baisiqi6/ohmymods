@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 using HarmonyLib;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using System.Collections.Generic;
 
 namespace KingdomEnhancedMod;
 
@@ -97,7 +97,7 @@ public static class PatchRoles_Castle
     private const int CrossbowSyncIdMin = 31000, CrossbowSyncIdMax = 31999;
     private const int BerserkerLeaderToolSyncId = 30150;
     private const int EgyptNorsePeasantSyncId = 30151;
-    private static Il2CppArrayBase<DroppableTool> _allToolsCache;
+    private static readonly Dictionary<string, DroppableTool> _toolsByName = new();
     private static ShopPlanner _initializedShopPlanner;
 
     // ============================================================
@@ -805,32 +805,25 @@ public static class PatchRoles_Castle
     /// </summary>
     private static DroppableTool LoadDroppableTool(string name)
     {
+        if (_toolsByName.TryGetValue(name, out var cached) && cached != null) return cached;
         const string directory = "Prefabs/Objects";
         GameObject prefab = Resources.Load<GameObject>(directory + "/" + name);
         DroppableTool direct = prefab != null ? prefab.GetComponent<DroppableTool>() : null;
-        if (direct != null && direct.gameObject.name == name) return direct;
+        if (direct != null && direct.gameObject.name == name) return _toolsByName[name] = direct;
 
-        if (_allToolsCache != null)
+        var tools = Resources.LoadAll<DroppableTool>(directory);
+        for (int i = 0; tools != null && i < tools.Length; i++)
         {
-            DroppableTool cached = FindCachedDroppableTool(name);
-            if (cached != null) return cached;
+            var tool = tools[i];
+            if (tool != null && tool.gameObject.name == name) return _toolsByName[name] = tool;
         }
-        _allToolsCache = Resources.LoadAll<DroppableTool>(directory);
-        DroppableTool loaded = FindCachedDroppableTool(name);
-        if (loaded != null) return loaded;
-
-        int count = _allToolsCache != null ? _allToolsCache.Length : 0;
-        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + count + " tools");
+        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + (tools?.Length ?? 0) + " tools");
         return null;
     }
 
-    private static DroppableTool FindCachedDroppableTool(string name)
+    internal static void OnPrepareUnload()
     {
-        for (int i = 0; _allToolsCache != null && i < _allToolsCache.Length; i++)
-        {
-            var t = _allToolsCache[i];
-            if (t != null && t.gameObject.name == name) return t;
-        }
-        return null;
+        _toolsByName.Clear();
+        _initializedShopPlanner = null;
     }
 }

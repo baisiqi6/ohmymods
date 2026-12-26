@@ -461,6 +461,7 @@ internal static class HeavyShieldArt
             }
             if (opaque == 0 || opaque == pixels.Length) throw new InvalidDataException("paid shield alpha invalid");
             texture.filterMode = FilterMode.Point; texture.wrapMode = TextureWrapMode.Clamp; texture.anisoLevel = 0;
+            texture.Apply(false, true);
             created = Sprite.Create(texture, new Rect(0, 0, width, height),
                 new Vector2(HeavyShieldArtLayout.PaidShieldPivotX, HeavyShieldArtLayout.PaidShieldPivotY),
                 coarse ? HeavyShieldArtLayout.ShopCoarsePixelsPerUnit : HeavyShieldArtLayout.ShopPixelsPerUnit,
@@ -662,6 +663,7 @@ internal static class HeavyShieldArt
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.anisoLevel = 0;
+            texture.Apply(false, true);
 
             Vector2 pivot = new Vector2(HeavyShieldArtLayout.PivotX(id), HeavyShieldArtLayout.PivotY(id));
             sprites = new Sprite[frameCount];

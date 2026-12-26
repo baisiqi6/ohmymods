@@ -44,7 +44,7 @@ internal static class PalaceEntryArt
         try
         {
             texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!ImageConversion.LoadImage(texture, bytes, false))
+            if (!ImageConversion.LoadImage(texture, bytes, true))
                 throw new InvalidOperationException("PalaceEntryIdle decode failed: " + ResourceName);
             if (texture.width != ExpectedWidth || texture.height != ExpectedHeight)
                 throw new InvalidOperationException("PalaceEntryIdle size " + texture.width + "x" + texture.height +

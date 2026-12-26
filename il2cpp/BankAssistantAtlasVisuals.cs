@@ -544,6 +544,7 @@ internal static class BankAssistantAtlasVisuals
             created.filterMode = FilterMode.Point;
             created.wrapMode = TextureWrapMode.Clamp;
             created.anisoLevel = 0;
+            created.Apply(false, true);
 
             createdSprites = new Sprite[BankAssistantAtlasMetadata.FrameCount];
             for (int frame = 0; frame < createdSprites.Length; frame++)

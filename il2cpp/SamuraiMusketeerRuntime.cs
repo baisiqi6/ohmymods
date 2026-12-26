@@ -626,6 +626,7 @@ internal static class SamuraiMusketeerRuntime
                 if (sprites[i] == null) return null;
                 sprites[i].hideFlags = HideFlags.DontUnloadUnusedAsset;
             }
+            texture.Apply(false, true);
             var (muzzleX, muzzleY) = layout.AnchorToLocal(layout.MuzzlePixelX, layout.MuzzlePixelY);
             Vector2 muzzle = new(layout.DefaultFacingRight ? muzzleX : -muzzleX, muzzleY);
             ready = true;

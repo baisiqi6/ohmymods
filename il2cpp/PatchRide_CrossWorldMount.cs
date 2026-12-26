@@ -74,16 +74,16 @@ internal static class PatchRide_CrossWorldMount_GetBlocks
 /// - <c>BiomeSpecificAssets.GetSteedByType</c> 前缀：首个查询/读档恢复之前保证映射与技能池存在；
 ///   全部就绪后热路径只做状态/管理器指针比较，不进登记/补池逻辑。
 /// - <c>PoolManager.InitPools</c> 后缀：原生池缓存刚重建，按原生池定义强制重验同步池。
-/// 三个入口都只受模组总开关门（不受"坐骑功能 OFF"影响，OFF 后已拥有的外来坐骑仍要能恢复）；
+/// 坐骑功能 OFF 时跳过无关预加载，已有外来坐骑通过查询入口恢复；
 /// 逐个入口自身幂等、失败在下一次初始化点重试。
 /// </summary>
 [HarmonyPatch(typeof(BiomeSpecificAssets), nameof(BiomeSpecificAssets.InitializeAssets))]
 internal static class PatchRide_CrossWorldMount_AssetsInit
 {
     [HarmonyPostfix]
-    private static void Postfix()
+    private static void Postfix(BiomeSpecificAssets __instance)
     {
-        CrossWorldMountDependencies.OnAssetsInitialized();
+        CrossWorldMountDependencies.OnAssetsInitialized(__instance);
     }
 }
 
@@ -91,9 +91,9 @@ internal static class PatchRide_CrossWorldMount_AssetsInit
 internal static class PatchRide_CrossWorldMount_SteedQuery
 {
     [HarmonyPrefix]
-    private static void Prefix(BiomeSpecificAssets __instance)
+    private static void Prefix(BiomeSpecificAssets __instance, SteedType __0)
     {
-        CrossWorldMountDependencies.BeforeQuery(__instance);
+        CrossWorldMountDependencies.BeforeQuery(__instance, (int)__0);
     }
 
     /// <summary>

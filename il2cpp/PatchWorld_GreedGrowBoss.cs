@@ -388,7 +388,7 @@ internal static class PatchWorld_GreedGrowBoss
                 filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp
             };
-            if (!ImageConversion.LoadImage(texture, buffer.ToArray(), false) || texture.width != 528 || texture.height != 204)
+            if (!ImageConversion.LoadImage(texture, buffer.ToArray(), true) || texture.width != 528 || texture.height != 204)
                 throw new InvalidDataException("GreedGrowBoss atlas must be 528×204.");
             for (int i = 0; i < frames.Length; i++)
             {

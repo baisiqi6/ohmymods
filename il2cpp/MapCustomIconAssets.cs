@@ -251,6 +251,7 @@ namespace KingdomEnhancedMod
                 created.filterMode = FilterMode.Point;
                 created.wrapMode = TextureWrapMode.Clamp;
                 created.anisoLevel = 0;
+                created.Apply(false, true);
 
                 var pivot = new Vector2(def.PivotX, def.PivotY);
                 first = Sprite.Create(created, rectNormal, pivot, def.PixelsPerUnit, 0u, SpriteMeshType.FullRect);

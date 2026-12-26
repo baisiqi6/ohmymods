@@ -497,12 +497,12 @@ namespace KingdomEnhancedMod
                 shoreTex = new Texture2D(prep.Width, prep.Height, TextureFormat.RGBA32, false);
                 shoreTex.SetPixels32(prep.Shore);
                 ApplyTexturePolicy(shoreTex);
-                shoreTex.Apply(false, false);
+                shoreTex.Apply(false, true);
 
                 outlineTex = new Texture2D(prep.Width, prep.Height, TextureFormat.RGBA32, false);
                 outlineTex.SetPixels32(prep.Outline);
                 ApplyTexturePolicy(outlineTex);
-                outlineTex.Apply(false, false);
+                outlineTex.Apply(false, true);
 
                 var rect = new Rect(0f, 0f, prep.Width, prep.Height);
                 var pivot = new Vector2(0.5f, 0.5f);

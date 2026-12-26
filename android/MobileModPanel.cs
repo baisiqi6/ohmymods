@@ -42,6 +42,7 @@ internal sealed class MobileModPanel
     private const string DefaultHelp = "点按标题查看说明，点按开关或右侧按钮生效";
     private static readonly Action CalendarToggle = MobileCalendar.Toggle;
     private static readonly Action PopulationHudToggle = MobilePopulation.ToggleShowPopulationHud;
+    private static readonly Action TargetFrameRateCycle = ModConfig.CycleTargetFrameRate;
     private static readonly Action LanDirectConnectToggle = ModConfig.ToggleLanDirectConnect;
 
     private readonly List<Hit> hits = new();
@@ -513,6 +514,9 @@ internal sealed class MobileModPanel
 
     private void DrawRoot()
     {
+        Step("帧率上限", ModConfig.FormatTargetFrameRate(ModConfig.TargetFrameRate.Value),
+            "默认 60 省电稳定；90/120 需高刷屏且系统/游戏助手未锁 60 Hz，前期小岛更丝滑、中后期大岛受单核限制可能跑不满且更耗电。",
+            TargetFrameRateCycle);
         Info("分世界配置档案", WorldConfigProfiles.PanelSubtitleText, "进入中世纪/幕府/死地/北境/希腊/埃及会自动切换并独立保存该世界配置；退回主菜单后恢复全局默认。");
         Toggle("常驻时间与季节", ModConfig.CalendarEnabled.Value, "顶部显示总天数、整点与季节进度。", CalendarToggle);
         Info("日历状态", MobileCalendar.PanelText, "");

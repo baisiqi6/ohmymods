@@ -1266,7 +1266,7 @@ internal sealed class PalaceWorldExpansion
         byte[] bytes = ReadResource(relative);
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         _textures.Add(texture); // 先登记：其后任何失败由 Clear 统一回滚
-        if (!ImageConversion.LoadImage(texture, bytes, false))
+        if (!ImageConversion.LoadImage(texture, bytes, true))
             throw new InvalidDataException("decode failed: " + relative);
         if (texture.width != width || texture.height != height)
             throw new InvalidDataException(relative + " size " + texture.width + "x" + texture.height

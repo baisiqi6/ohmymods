@@ -3,7 +3,7 @@ using MelonLoader;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
-[assembly: MelonInfo(typeof(OhMyMods.AndroidProbe.Probe), "OhMyMods Android Probe", "0.0.30", "OhMyMods")]
+[assembly: MelonInfo(typeof(OhMyMods.AndroidProbe.Probe), "OhMyMods Android Probe", OhMyMods.AndroidProbe.ProbeBuildInfo.Version, "OhMyMods")]
 namespace OhMyMods.AndroidProbe;
 public sealed class Probe : MelonMod
 {
@@ -21,6 +21,8 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.HeavyShieldNativeKeyReader.BindMainThread();
   KingdomEnhancedMod.KingdomEnhancedPlugin.Initialize();
   KingdomEnhancedMod.ModConfig.Initialize();
+  KingdomEnhancedMod.ModConfig.SetTargetFrameRateCallback(ApplyTargetFrameRate);
+  ApplyTargetFrameRate(KingdomEnhancedMod.ModConfig.TargetFrameRate.Value);
   try { Il2Cpp.Wallet.InfiniteMoney = false; } catch { }
   KingdomEnhancedMod.RoleScaleRuntime.Initialize();
   KingdomEnhancedMod.GiantificationRuntime.Initialize();
@@ -68,7 +70,7 @@ public sealed class Probe : MelonMod
    KingdomEnhancedMod.PatchDivine_FriendlyTroll.InstallNativeDetours();
    KingdomEnhancedMod.PatchWorld_DuskSafeAutosave.InstallNativeDetours();
   }
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit"
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=" + ProbeBuildInfo.Version + " gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit"
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad,egypt_demolisher_hermit,egypt_mount_islands"
 #endif
@@ -345,6 +347,9 @@ public sealed class Probe : MelonMod
  }
  public override void OnDeinitializeMelon()
  {
+  KingdomEnhancedMod.ModConfig.SetTargetFrameRateCallback(null);
+  surfaceFrameRateApplied = 0;
+  surfaceFrameRateUnsupported = false;
   MobileArtefactOrbitHud.Reset();
   MelonActive = false;
   try { MobileCalendar.Release(); } catch { }
@@ -470,8 +475,54 @@ public sealed class Probe : MelonMod
   }
   catch (Exception ex) { LoggerInstance.Error("OHMYMODS_ANDROID_COMPONENT_FAILED " + ex); }
  }
+ private static int surfaceFrameRateApplied;
+ private static bool surfaceFrameRateUnsupported;
+
+ internal static void ApplyTargetFrameRate(int fps)
+ {
+  try
+  {
+   int safeFps = KingdomEnhancedMod.ModConfig.SanitizeTargetFrameRate(fps);
+   Application.targetFrameRate = safeFps;
+   if (surfaceFrameRateUnsupported)
+   {
+    surfaceFrameRateApplied = safeFps;
+    MelonLogger.Msg("ANDROID_TARGET_FRAME_RATE_APPLIED requested=" + fps + " actual=" + Application.targetFrameRate
+     + " surfaces=0 surfaceNote=sdk<30");
+    return;
+   }
+   bool surfaceOk = MobileDiagnosticsJni.TrySetSurfaceFrameRate(safeFps, out int surfaces, out string note);
+   if (note == "sdk<30")
+   {
+    surfaceFrameRateUnsupported = true;
+    surfaceFrameRateApplied = safeFps;
+   }
+   else if (surfaceOk) surfaceFrameRateApplied = safeFps;
+   MelonLogger.Msg("ANDROID_TARGET_FRAME_RATE_APPLIED requested=" + fps + " actual=" + Application.targetFrameRate
+    + " surfaces=" + surfaces + " surfaceNote=" + note);
+  }
+  catch (Exception error) { MelonLogger.Warning("ANDROID_TARGET_FRAME_RATE apply failed: " + error.Message); }
+ }
+
+ internal static void InvalidateSurfaceFrameRate()
+ {
+  if (!surfaceFrameRateUnsupported) surfaceFrameRateApplied = 0;
+ }
+
+ internal static void RecheckTargetFrameRate()
+ {
+  try
+  {
+   var setting = KingdomEnhancedMod.ModConfig.TargetFrameRate;
+   if (setting != null && (Application.targetFrameRate != setting.Value || surfaceFrameRateApplied != setting.Value))
+    ApplyTargetFrameRate(setting.Value);
+  }
+  catch (Exception error) { MelonLogger.Warning("ANDROID_TARGET_FRAME_RATE check failed: " + error.Message); }
+ }
+
  public override void OnSceneWasLoaded(int index, string name)
  {
+  RecheckTargetFrameRate();
   MobileDiagnostics.OnSceneLoaded(name);
   LoggerInstance.Msg("OHMYMODS_ANDROID_SCENE " + index + " " + name);
  }
@@ -499,13 +550,23 @@ public sealed class ProbeTicker : MonoBehaviour
  {
   this.focused = focused;
   MobileDiagnostics.SetBackgrounded(paused || !focused);
-  if (!focused) CancelGesture();
+  if (!focused)
+  {
+   Probe.InvalidateSurfaceFrameRate();
+   CancelGesture();
+  }
+  else if (Probe.MelonActive) Probe.RecheckTargetFrameRate();
  }
  public void OnApplicationPause(bool paused)
  {
   this.paused = paused;
   MobileDiagnostics.SetBackgrounded(paused || !focused);
-  if (paused) CancelGesture();
+  if (paused)
+  {
+   Probe.InvalidateSurfaceFrameRate();
+   CancelGesture();
+  }
+  else if (Probe.MelonActive) Probe.RecheckTargetFrameRate();
  }
  private void CancelGesture() { panel.CancelGesture(); UiReady=false; FloatInput.Reset(); if (ownControlId!=0 && GUIUtility.hotControl==ownControlId) GUIUtility.hotControl=0; Layout.Cancel(); inputSurface.Hide(); }
  public void OnGUI()

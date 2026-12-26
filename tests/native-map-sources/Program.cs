@@ -432,6 +432,7 @@ namespace UnityEngine
 
     internal sealed class Texture2D : Object
     {
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
         internal int width, height, anisoLevel;
         internal FilterMode filterMode;
         internal TextureWrapMode wrapMode;

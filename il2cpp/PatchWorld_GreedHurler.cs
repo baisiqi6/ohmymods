@@ -1280,7 +1280,7 @@ internal static class PatchWorld_GreedHurler
                 ?? throw new InvalidDataException(resource);
             using var buffer = new MemoryStream();
             stream.CopyTo(buffer);
-            if (!ImageConversion.LoadImage(texture, buffer.ToArray(), false) || texture.width != width || texture.height != height)
+            if (!ImageConversion.LoadImage(texture, buffer.ToArray(), true) || texture.width != width || texture.height != height)
                 throw new InvalidDataException(resource + " dimensions");
             float ppu = length == MainFrames ? MainPixelsPerUnit : VictimPixelsPerUnit;
             for (int i = 0; i < length; i++)

@@ -23,8 +23,7 @@ namespace KingdomEnhancedMod;
 /// - 失败不写永久黑名单：状态可在明确初始化点（资产初始化/池重建/生成前/查询前）重试，
 ///   仅做短冷却防查询路径抖动。
 /// - 资产实例换代（换世界回来）或同实例重初始化（InitializeAssets 再次执行）都会强制重验。
-/// - 依赖登记不受"坐骑功能开关"影响（OFF 后已拥有的外来坐骑仍要能查询恢复）；调用方只按
-///   模组总开关与受支持的世界上下文设门。
+/// - 坐骑功能 OFF 时只在已有战役授予或外来类型查询时恢复依赖；原生坐骑查询无需预加载。
 /// - 重入门：登记/补池自身作用域内发生的原生回读（GetSteedByType 会再走我们的查询前缀）仍执行
 ///   真实原生查询，但不会再次启动登记/补池；作用域同步且以 try/finally 归还，异常也不会滞留。
 ///
@@ -87,7 +86,7 @@ internal static class CrossWorldMountDependencies
     private static bool _inDependencyScope;
 
     /// <summary>变体覆盖类型集合（catalog 派生；非该集合的查询/生成走 O(1) 早退）。</summary>
-    private static readonly HashSet<int> VariantTypes = BuildVariantTypes();
+    private static readonly HashSet<int> VariantTypes = BuildSteedTypes(variantsOnly: true);
     /// <summary>查询覆盖 receipt 兜底：正结果按稳定身份（campaign/reign/landData）保持，负结果短冷却。</summary>
     private static readonly HashSet<string> _receiptGranted = new HashSet<string>(StringComparer.Ordinal);
     private static readonly Dictionary<string, int> _receiptNegativeTicks = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -402,14 +401,68 @@ internal static class CrossWorldMountDependencies
     }
 
     /// <summary>资产初始化后（含同实例重初始化）：强制重验所有 SteedType 映射。</summary>
-    internal static void OnAssetsInitialized()
+    internal static void OnAssetsInitialized() => OnAssetsInitialized(null);
+
+    internal static void OnAssetsInitialized(BiomeSpecificAssets assets = null)
     {
+        try
+        {
+            var current = BiomeHolder.Inst?.curBiomeAssets;
+            if (assets != null && current != null && PointerOf(assets) != PointerOf(current)) return;
 #if BIE || ANDROID
-        _hostSyncDirty = true;
+            _hostSyncDirty = true;
 #endif
-        _verified = false;
-        _allSteedsReady = false;
-        EnsureRegistered(true);
+            _verified = false;
+            _allSteedsReady = false;
+            if (ShouldPreload()) EnsureRegistered(true);
+        }
+        catch (Exception e)
+        {
+            LogError("asset initialization hook failed: " + e.GetType().Name + " " + e.Message);
+        }
+    }
+
+    internal static bool ShouldPreload()
+    {
+        if (!MountWorldContext(out _)) return false;
+        if (ModConfig.CrossWorldMountsEnabled.Value || IsOnlineClient()) return true;
+        EnsureStates();
+#if BIE || ANDROID
+        try
+        {
+            var campaign = CampaignSaveData.current;
+            if (campaign != null)
+            {
+                for (int player = 0; player < 2; player++)
+                {
+                    int type = (int)campaign.GetPlayerSteedType(player);
+                    foreach (var state in _steedStates)
+                        if (state.TypeId == type && !state.VariantOverride
+                            && CrossWorldMountPolicy.IsDefinitionAvailableInBiome(campaign.BiomeIndex, state.Definition))
+                            return true;
+                }
+            }
+        }
+        catch (Exception) { }
+#endif
+        for (int i = 0; i < CrossWorldMountCatalog.Definitions.Length; i++)
+            if (GrantedInCurrentCampaign(_steedStates[i])) return true;
+        return false;
+    }
+
+    private static bool NeedsDependencyForQuery(int requestedType)
+    {
+        if (!MountWorldContext(out _)) return false;
+        int biomeIndex = BiomeHolder.Inst.BiomeIndex;
+        EnsureStates();
+        foreach (var state in _steedStates)
+        {
+            if (state.TypeId == requestedType
+                && CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, state.Definition)
+                && (!state.VariantOverride || GrantedInCurrentCampaign(state)))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -417,20 +470,23 @@ internal static class CrossWorldMountDependencies
     /// 全就绪热路径只做状态/管理器指针比较（不扫描资源、不建池）；失败项沿用各自冷却，
     /// 初始化点（InitializeAssets/InitPools/生成前）才强制重试。
     /// </summary>
-    internal static void BeforeQuery(BiomeSpecificAssets assets)
+    internal static void BeforeQuery(BiomeSpecificAssets assets) => BeforeQuery(assets, -1);
+
+    internal static void BeforeQuery(BiomeSpecificAssets assets, int requestedType)
     {
         try
         {
             if (assets == null) return;
-            if (!ModConfig.Enabled.Value) return;
+            if (!ModConfig.Enabled.Value || _inDependencyScope) return;
+            if (!ModConfig.CrossWorldMountsEnabled.Value && !IsOnlineClient()
+                && requestedType >= 0 && !NeedsDependencyForQuery(requestedType)) return;
             bool mappingsReady = _verified && _allSteedsReady && PointerOf(assets) == _verifiedAssetsPointer;
             if (!mappingsReady)
             {
                 EnsureRegistered(false);
-                mappingsReady = _allSteedsReady;
             }
             // 映射齐备不代表技能池就绪（OnAssetsInitialized 只登记映射）：查询入口同时承担池恢复。
-            if (mappingsReady && !PoolsCurrent()) EnsurePools(false);
+            if (!PoolsCurrent()) EnsurePools(false);
         }
         catch (Exception) { /* 查询前缀绝不打断原生调用 */ }
     }
@@ -462,9 +518,10 @@ internal static class CrossWorldMountDependencies
             // Native pools can rebuild while this feature is disabled. Invalidate managed
             // lookup/readiness before the gate; loading/registration remain gated below.
             InvalidatePoolLookupState();
-            if (!ModConfig.Enabled.Value) return;
+            if (!ShouldPreload()) return;
 #if KTC_GAME_248 || KTC_GAME_250
-            if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)
+            if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                && !MappingsCurrent(BiomeHolder.Inst?.curBiomeAssets))
                 EnsureRegistered(true);
 #endif
             EnsurePools(true);
@@ -473,6 +530,44 @@ internal static class CrossWorldMountDependencies
         {
             LogError("pool rebuild hook failed: " + e.GetType().Name + " " + e.Message);
         }
+    }
+
+    private static bool MappingsCurrent(BiomeSpecificAssets assets)
+    {
+        if (!_verified || !_allSteedsReady || assets == null || PointerOf(assets) != _verifiedAssetsPointer)
+            return false;
+        var pairs = assets.objectSteedTypePairs;
+        if (pairs == null) return false;
+        foreach (var state in _steedStates)
+            if (state.Ready && !state.VariantOverride
+                && (!pairs.TryGetValue((SteedType)state.TypeId, out var mapped)
+                    || mapped == null || PointerOf(mapped) != state.ResolvedPointer))
+                return false;
+        return true;
+    }
+
+    internal static void OnPrepareUnload()
+    {
+        InvalidatePoolLookupState();
+        if (_poolStates != null)
+            foreach (var state in _poolStates) state.NextRetryTick = 0;
+        if (_steedStates != null)
+            foreach (var state in _steedStates)
+            {
+                state.Instance = null;
+                state.Ready = false;
+                state.ResolvedPointer = 0;
+                state.NextRetryTick = 0;
+            }
+        _verified = _allSteedsReady = false;
+        _verifiedAssetsPointer = _poolManagerPointer = 0;
+        _poolBiomeIndex = -1;
+        InvalidateGrantCache();
+#if KTC_GAME_248 || KTC_GAME_250
+        var templates = _classicSteedTemplates;
+        _classicSteedTemplates = null;
+        if (templates != null) UnityEngine.Object.Destroy(templates);
+#endif
     }
 
     // ------------------------------------------------------------------ steed registration
@@ -541,7 +636,7 @@ internal static class CrossWorldMountDependencies
             if (changed > 0 || (allReady && !wasReady))
             {
                 Log("steed registration: ready=" + ReadySteedCount + "/" + _steedStates.Length
-                    + (allReady ? " (no pending types)" : " firstGap=" + FirstNotReadyReason()));
+                    + " resolved=" + changed + (allReady ? " (no pending types)" : " firstGap=" + FirstNotReadyReason()));
             }
         }
         catch (Exception e)
@@ -603,7 +698,6 @@ internal static class CrossWorldMountDependencies
                 return false;
             }
 
-            bool first = !state.Ready;
             Steed instance = resolved;
 #if KTC_GAME_248 || KTC_GAME_250
             if (state.Definition.KeepClassicPrefab)
@@ -621,9 +715,6 @@ internal static class CrossWorldMountDependencies
             state.Ready = true;
             state.Failure = null;
             state.NextRetryTick = 0;
-            if (first)
-                Log("variant resource resolved (query override): type " + state.TypeId
-                    + " (" + state.Label + ", " + state.Path + ")");
             return true;
         }
         catch (Exception e)
@@ -758,10 +849,6 @@ internal static class CrossWorldMountDependencies
                 return false;
             }
 
-            if (nativeMapping && !state.Ready)
-                Log("steed type " + state.TypeId + " resolved by equivalent mapping (" + state.Path + ")");
-            else if (!nativeMapping)
-                Log("registered foreign steed type " + state.TypeId + " (" + state.Label + ", " + state.Path + ")");
             state.Ready = true;
             state.NativeMapping = nativeMapping;
             state.ResolvedPointer = pointer;
@@ -790,13 +877,13 @@ internal static class CrossWorldMountDependencies
 
     // ------------------------------------------------------------------ variant query / spawn routing
 
-    private static HashSet<int> BuildVariantTypes()
+    private static HashSet<int> BuildSteedTypes(bool variantsOnly)
     {
         var set = new HashSet<int>();
         for (int i = 0; i < CrossWorldMountCatalog.Definitions.Length; i++)
         {
             CrossWorldMountDefinition definition = CrossWorldMountCatalog.Definitions[i];
-            if (!definition.VariantOverride) continue;
+            if (variantsOnly && !definition.VariantOverride) continue;
             set.Add(definition.SteedTypeId);
             for (int a = 0; a < definition.Aliases.Length; a++) set.Add(definition.Aliases[a].SteedTypeId);
         }
@@ -1219,7 +1306,8 @@ internal static class CrossWorldMountDependencies
             _allPoolsReady = allReady;
             if (registered > 0 || (allReady && !wasReady))
             {
-                Log("skill pool registration: " + (allReady ? "all ready" : "firstGap=" + FirstNotReadyReason()));
+                Log("skill pool registration: " + (allReady ? "all ready" : "firstGap=" + FirstNotReadyReason())
+                    + " defs=" + registered);
             }
         }
         catch (Exception e)
@@ -1229,6 +1317,7 @@ internal static class CrossWorldMountDependencies
         }
         finally
         {
+            _poolCollections = null;
             _inDependencyScope = false;
         }
     }
@@ -1347,8 +1436,6 @@ internal static class CrossWorldMountDependencies
             state.Ready = true;
             state.Failure = null;
             state.NextRetryTick = 0;
-            Log("skill pools ready: def=" + definition.Id + " pools=" + candidates.Count
-                + " collection=" + definition.PoolCollection);
             return true;
         }
         catch (Exception e)
@@ -1390,9 +1477,8 @@ internal static class CrossWorldMountDependencies
 #endif
 
     /// <summary>
-    /// The resource snapshot and Ready bits belong to one native pool generation.
-    /// Keep failures/cooldowns/log state: existing force/managerChanged paths already
-    /// bypass the cooldown at a real rebuild; query retries retain their prior policy.
+    /// Readiness belongs to one native pool generation. The resource snapshot is
+    /// temporary and is always dropped when EnsurePools finishes.
     /// </summary>
     private static void InvalidatePoolLookupState()
     {
@@ -1423,10 +1509,6 @@ internal static class CrossWorldMountDependencies
             if (_poolCollections == null)
             {
                 _poolCollections = Resources.LoadAll<BiomeObjectPools>("Object Pools");
-                if (_poolCollections != null)
-                    Log("native skill pool snapshot loaded: manager=0x" + _poolManagerPointer.ToString("X")
-                        + " snapshot=0x" + PointerOf(_poolCollections).ToString("X")
-                        + " collections=" + _poolCollections.Length);
             }
             Il2CppArrayBase<BiomeObjectPools> collections = _poolCollections;
             if (collections == null) return false;
@@ -1542,8 +1624,6 @@ internal static class CrossWorldMountDependencies
                     return false;
                 }
             }
-            if (created)
-                Log("registered skill pool " + prefab.name + " (syncID=" + syncID + ")");
             return true;
         }
         catch (Exception e)

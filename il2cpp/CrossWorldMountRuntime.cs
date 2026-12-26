@@ -345,7 +345,8 @@ internal static class CrossWorldMountRuntime
         if (!InGenerationContext()) return;
 
         // 希腊世界的外来 SteedType 查询/恢复 + 技能同步池接入（幂等；缺项在初始化点重试）。
-        CrossWorldMountDependencies.EnsureAll();
+        if (CrossWorldMountDependencies.ShouldPreload())
+            CrossWorldMountDependencies.EnsureAll();
 
         // owner 快照：后续写标记只认这一份 reign/campaign，campaign 切换即放弃。
         CampaignSaveData campaign;

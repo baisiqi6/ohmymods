@@ -974,7 +974,7 @@ internal sealed class PalaceDepthScene
             if ((texture.hideFlags & HideFlags.DontUnloadUnusedAsset) == 0)
                 throw new InvalidOperationException("R6 texture retention readback failed: " + label);
         }
-        if (!ImageConversion.LoadImage(texture, bytes, false))
+        if (!ImageConversion.LoadImage(texture, bytes, true))
             throw new InvalidDataException("Palace PNG decode failed: " + label);
         if (texture.width != PalaceScrollCalibration.CanvasWidth || texture.height != PalaceScrollCalibration.CanvasHeight)
             throw new InvalidDataException("Palace PNG dimensions differ from 1448x252: " + label);

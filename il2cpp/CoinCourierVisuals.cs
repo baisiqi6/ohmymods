@@ -566,6 +566,7 @@ internal static class CoinCourierVisuals
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.anisoLevel = 0;
+            texture.Apply(false, true);
 
             sprites = new Sprite[CoinCourierPoseTable.FrameCount];
             Vector2 pivot = new Vector2(

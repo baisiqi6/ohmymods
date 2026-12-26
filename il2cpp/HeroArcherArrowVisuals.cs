@@ -768,6 +768,7 @@ internal static class HeroArcherArrowVisuals
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.anisoLevel = 0;
+            texture.Apply(false, true);
             // 显示缩放（纯显示层）：只抬 PPU —— 世界尺寸 = rect / (32 / 0.65) = 原生的 65%；
             // rect/纹理/碰撞体/transform/弹道全不动，池复用换回原生 sprite 天然还原（无乘叠）。
             float displayPixelsPerUnit = NativePixelsPerUnit / HeroArrowDisplayScale;

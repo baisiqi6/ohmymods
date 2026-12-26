@@ -520,6 +520,7 @@ internal static class PixelFxPlayer
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.anisoLevel = 0;
+            texture.Apply(false, true);
 #if IL2CPP
             texture.hideFlags = HideFlags.DontUnloadUnusedAsset;
 #endif

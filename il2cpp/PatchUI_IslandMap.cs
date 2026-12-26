@@ -609,7 +609,7 @@ internal static class PatchUI_IslandMap
             texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             Textures[(int)atlas] = texture;
             var (width, height) = Size(atlas);
-            if (!ImageConversion.LoadImage(texture, data.ToArray(), false) || texture.width != width || texture.height != height)
+            if (!ImageConversion.LoadImage(texture, data.ToArray(), true) || texture.width != width || texture.height != height)
                 throw new InvalidOperationException("Invalid atlas " + atlas);
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;

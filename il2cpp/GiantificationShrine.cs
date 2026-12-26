@@ -277,7 +277,7 @@ internal static class GiantificationShrine
         resource.CopyTo(bytes);
         var texture = new Texture2D(width, Art.Height, TextureFormat.RGBA32, false)
             { name = name, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-        if (ImageConversion.LoadImage(texture, bytes.ToArray(), false) && texture.width == width && texture.height == Art.Height)
+        if (ImageConversion.LoadImage(texture, bytes.ToArray(), true) && texture.width == width && texture.height == Art.Height)
             return texture;
         Object.Destroy(texture);
         throw new InvalidDataException(name + " dimensions");

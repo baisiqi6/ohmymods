@@ -147,6 +147,8 @@ rights = v.Skip(10).ToList();
 Check(Ranks(rights, new[] { -31, -32, -33, -34, -35, -36, -37, -38, -39, -40 }), "fixture: lf40/rf40 native right -31..-40");
 RunA();
 Check(Ranks(rights, descending9), "lf40/rf40: right ranks corrected to 9..0");
+Check(KingdomEnhancedPlugin.Instance.LogSource.Info.Count(m => m.Contains("reindex:")) == 1,
+    "normal reindex corrections log only the first baseline");
 Check(SidesIntact(lefts, rights), "lf40/rf40: native sides preserved");
 Check(rights.All(u => u._guardDepth >= 0), "lf40/rf40: no negative rank delivered");
 Check(TotalWrites(rights) == 10 && TotalWrites(lefts) == 0, "lf40/rf40: only the ten mismatching right ranks written");

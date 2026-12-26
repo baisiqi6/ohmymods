@@ -1653,6 +1653,7 @@ internal static class HeroArcherVisuals
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.anisoLevel = 0;
+            texture.Apply(false, true);
 
             Sprite[] sprites = new Sprite[HeroArcherPoseAtlas.FrameCount];   // 31：末格空白，不建 sprite
             Vector2 pivot = new Vector2(PivotPixelX / CellWidth, PivotPixelY / CellHeight);

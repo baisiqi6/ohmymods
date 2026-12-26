@@ -118,8 +118,15 @@ namespace KingdomEnhancedMod
         internal static void ClearAll() { }
     }
 
+    internal static class CrossWorldArtefactsRuntime { internal static void OnPrepareUnload() { } }
+    internal static class PatchEconomy_BankAssistants { internal static void OnPrepareUnload() { } }
+    internal static class PatchRoles_Castle { internal static void OnPrepareUnload() { } }
+    internal static class PatchRoles_EgyptDemolisherHermit { internal static void OnPrepareUnload() { } }
+    internal static class PatchWorld_EgyptFleetBoats { internal static void OnPrepareUnload() { } }
+
     internal static class CrossWorldMountDependencies
     {
+        internal static void OnPrepareUnload() { }
         internal static void Tick() { }
     }
 

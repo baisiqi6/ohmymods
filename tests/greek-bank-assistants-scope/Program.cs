@@ -1778,6 +1778,44 @@ static partial class Program
             Eq(0, LogCount(KingdomEnhancedPlugin.Instance.LogSource.Errors, "Refusing syncID"),
                 "no syncID collision error after retiring fake-null owned templates");
         });
+        Test("world unload retires owned pools even if the manager is temporarily unavailable", () =>
+        {
+            foreach (bool managerAvailable in new[] { true, false })
+            {
+                ResetStatics();
+                var greek = Fixture.BuildGreek();
+                RegisterBankerControllers();
+                string[] paths = { null, null, null, null, null, "greece-full", "egypt-full" };
+                BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(paths);
+                UnityEngine.Resources.BiomeAssets["egypt-full"] = () => ControllerAsset("banker_egypt");
+                BankAssistantAtlasVisuals.Available = true;
+                AttachAndSpawn(greek.AddBanker());
+                var old = Enumerable.Range(0, 9).Select(PrefabAt).ToArray();
+                Eq(9, greek.Pools.cachedSyncIdPoolPairs.Count, "all Greek slots registered before unload");
+
+                if (!managerAvailable) Managers.Inst.pools = null;
+                PatchEconomy_BankAssistants.OnPrepareUnload();
+                True(old.All(p => p == null), "unload destroys all old templates");
+                Eq(managerAvailable ? 0 : 9, greek.Pools.cachedSyncIdPoolPairs.Count, "unload unlinks available manager");
+
+                var egypt = Fixture.BuildForeign(biomeIndex: 6);
+                egypt.Pools = greek.Pools;
+                Managers.Inst.pools = egypt.Pools;
+                BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(paths);
+                UnityEngine.Resources.BiomeAssets["greece-full"] = () => ControllerAsset("banker_greece");
+                int spawns = Pool.SpawnGoCalls;
+                AttachAndSpawn(egypt.AddBanker());
+                Eq(spawns + 9, Pool.SpawnGoCalls, "all nine replacements spawn after unload");
+                Eq(9, egypt.Pools.cachedSyncIdPoolPairs.Count, "exactly nine sync registrations");
+                Eq(9, egypt.Pools.cachedNamePoolPairs.Count, "exactly nine name registrations");
+                Eq(9, egypt.Pools.cachedPools.Count, "exactly nine live pools");
+                for (int i = 0; i < 9; i++)
+                    True(egypt.Pools.cachedSyncIdPoolPairs[(short)(30120 + i)].prefab == PrefabAt(i),
+                        "sync ID re-bound to replacement in slot " + i);
+                Eq(0, LogCount(KingdomEnhancedPlugin.Instance.LogSource.Errors, "Refusing syncID"),
+                    "no reserved sync ID collision after unload");
+            }
+        });
         Test("the same name does not give a foreign definition ownership of a reserved sync ID", () =>
         {
             var f = Fixture.BuildGreek();

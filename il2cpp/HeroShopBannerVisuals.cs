@@ -138,7 +138,7 @@ internal static class HeroShopBannerVisuals
         var sprites = new Sprite[20];
         try
         {
-            if (!ImageConversion.LoadImage(texture, bytes.ToArray(), false) || texture.width != 80 || texture.height != 160)
+            if (!ImageConversion.LoadImage(texture, bytes.ToArray(), true) || texture.width != 80 || texture.height != 160)
                 throw new InvalidDataException("banner atlas dimensions");
             texture.filterMode = FilterMode.Point; texture.wrapMode = TextureWrapMode.Clamp; texture.anisoLevel = 0;
             for (int frame = 0; frame < 4; frame++)

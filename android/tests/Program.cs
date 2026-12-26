@@ -62,6 +62,21 @@ internal static class Checks
 
 internal static class Program
 {
+    private static bool TargetFrameRateSeedCase(string argument)
+    {
+        const string prefix = "--seed-target-fps=";
+        if (!argument.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        int seeded = int.Parse(argument.Substring(prefix.Length), CultureInfo.InvariantCulture);
+        MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "TargetFrameRate", seeded);
+        bool valid = seeded is 60 or 90 or 120;
+        Config.Initialize();
+        Checks.Check(Config.TargetFrameRate.Value == (valid ? seeded : 60), "loaded frame rate is validated");
+        Checks.Check(MelonLoader.MelonLogger.WarningCalls == (valid ? 0 : 1)
+            && (valid || MelonLoader.MelonLogger.LastWarning.Contains("entry=TargetFrameRate")), "invalid saved frame rate logs once");
+        Console.WriteLine("target frame rate seed " + seeded + ": " + Checks.Passed + " passed / " + Checks.Failed + " failed");
+        return true;
+    }
+
     private static bool GreedHurlerSeedCase(string argument)
     {
         const string flag = "--seed-greed-hurler";
@@ -78,7 +93,8 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        if (args.Length == 1 && (ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0])
+        if (args.Length == 1 && (TargetFrameRateSeedCase(args[0])
+            || ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0])
             || ProfessionPreferenceChecks.RunHermesHeadwearSeedCase(args[0])
             || ProfessionPreferenceChecks.RunSpeedSeedCase(args[0])
             || ProfessionPreferenceChecks.RunSidedRestockSeedCase(args[0])
@@ -215,6 +231,7 @@ internal static class Program
         MobileDiagnosticsChecks.Run();
         if (seedWallEngineer) MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "WallEngineerEnabled", true);
         ConfigChecks(seededSpeed, seededEnemyCount, seededEnemyTimeline, oldCfg, seedFastBuild, seededCooldown, seedBoat, seededMap, seededStaffCooldown, seedForest, seedRoleScale);
+        TargetFrameRateChecks();
         LanDirectConnectPreferenceChecks(oldCfg);
         PanelThemePreferenceChecks();
         LanDirectConnectPolicyChecks();
@@ -989,7 +1006,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 107, "all other 107 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 108, "all other 108 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -1003,6 +1020,64 @@ internal static class Program
             Checks.Check(object.Equals(pair.Value, pair.Key.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(pair.Key.GetValue(null))),
                 "wall toggle preserves old preference " + pair.Key.Name);
         Checks.Check(Config.Enabled.Value == master, "wall toggle preserves the session master flag");
+    }
+
+    private static void TargetFrameRateChecks()
+    {
+        Checks.Check(Config.TargetFrameRate.Value == 60 && Config.DefaultTargetFrameRate == 60
+            && Config.TargetFrameRateOptions.SequenceEqual(new[] { 60, 90, 120 })
+            && MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/TargetFrameRate default=60"),
+            "frame rate declares a local 60 FPS default and three options");
+        int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        var callbacks = new List<int>();
+        Config.SetTargetFrameRateCallback(fps =>
+        {
+            callbacks.Add(fps);
+            Checks.Check(Config.TargetFrameRate.Value == fps && MelonLoader.MelonPreferencesStub.SaveCalls == saves + callbacks.Count,
+                "frame rate callback fires after saving the selected setting");
+        });
+        foreach (int fps in new[] { 90, 120, 60 })
+        {
+            Config.CycleTargetFrameRate();
+            Checks.Check(Config.TargetFrameRate.Value == fps, "frame rate cycles to " + fps);
+        }
+        Config.SetTargetFrameRateCallback(null);
+        Checks.Check(callbacks.SequenceEqual(new[] { 90, 120, 60 }), "frame rate callback sequence");
+        foreach (int invalid in new[] { 0, -1, 144, 30 })
+        {
+            int warnings = MelonLoader.MelonLogger.WarningCalls;
+            Checks.Check(Config.SanitizeTargetFrameRate(invalid) == 60
+                && MelonLoader.MelonLogger.WarningCalls == warnings + 1
+                && MelonLoader.MelonLogger.LastWarning.Contains("entry=TargetFrameRate"),
+                "invalid frame rate " + invalid + " warns and falls back to 60");
+        }
+        Checks.Check(Config.FormatTargetFrameRate(60) == "60 FPS（默认）"
+            && Config.FormatTargetFrameRate(90) == "90 FPS" && Config.FormatTargetFrameRate(120) == "120 FPS",
+            "frame rate labels");
+        int deviceSaves = 0;
+        Config.SaveInterceptor = _ => throw new InvalidOperationException("device rate must bypass the world save");
+        Config.DeviceSaveInterceptor = category => { category.SaveToFile(false); deviceSaves++; };
+        Config.CycleTargetFrameRate();
+        Checks.Check(deviceSaves == 1 && Config.TargetFrameRate.Value == 90
+            && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 4, "device save is routed independently of world interception");
+        Config.SaveInterceptor = null;
+        Config.DeviceSaveInterceptor = null;
+        Config.CycleTargetFrameRate();
+        Config.CycleTargetFrameRate();
+
+        string android = Path.Combine(Checks.RepositoryRoot(), "android");
+        string panel = File.ReadAllText(Path.Combine(android, "MobileModPanel.cs"));
+        string probe = File.ReadAllText(Path.Combine(android, "Probe.cs"));
+        Checks.Check(panel.Contains("帧率上限") && panel.Contains("ModConfig.CycleTargetFrameRate")
+            && panel.Contains("ModConfig.FormatTargetFrameRate"), "root panel exposes the frame rate cycle");
+        foreach (string hud in new[] { "PatchUI_MobileCalendarHud.cs", "PatchUI_MobilePopulationHud.cs" })
+            Checks.Check(File.ReadAllText(Path.Combine(android, hud)).Contains("if (Event.current == null || Event.current.type != EventType.Repaint) return;"),
+                hud + " only draws on Repaint");
+        Checks.Check(probe.Contains("Application.targetFrameRate = safeFps") && !probe.Contains("QualitySettings.vSyncCount")
+            && probe.Contains("SetTargetFrameRateCallback(ApplyTargetFrameRate)")
+            && probe.Contains("SetTargetFrameRateCallback(null)"), "probe applies the configured frame rate and cleans up callback");
+        Checks.Check(!probe.Contains("0.0.30") && probe.Split("ProbeBuildInfo.Version").Length - 1 == 2,
+            "probe uses generated build version for both markers");
     }
 
     private static void ConfigChecks(int? seededSpeed, float? seededEnemyCount, float? seededEnemyTimeline, bool oldCfg, bool seededFastBuild, float? seededCooldown, bool seededBoat, float? seededMap, float? seededStaffCooldown, bool seedForest, bool seedRoleScale)
@@ -1023,7 +1098,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 109, "Initialize creates 109 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 110, "Initialize creates 110 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1108,7 +1183,7 @@ internal static class Program
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
                 + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
                 + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " zhuge=True coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
-                + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True farmPasture=True",
+                + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True farmPasture=True targetFps=60",
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
             {
@@ -1186,7 +1261,7 @@ internal static class Program
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1.0 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
             + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
             + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " zhuge=True coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
-            + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True farmPasture=True",
+            + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True farmPasture=True targetFps=60",
             "cold-start ready line reports the effective values");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 1, "reading defaults adds no saves beyond sided migration");
 
@@ -1633,9 +1708,9 @@ internal static class ProbeChecks
             "wall Tick uses the existing unfiltered driver and PC time source exactly once");
         Checks.Check(source.Contains("public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset();"), "wall Reset uses the actual injected component exit");
         Checks.Check(!source.Contains("LogHookCounts(populationApply)"), "combined Apply handlers are logged once after complete wall registration");
-        Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
+        Checks.Check(source.Contains("version=\" + ProbeBuildInfo.Version + \" gameplay_features=")
             && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit\""),
-            "probe appends norse_berserker_hermit to the existing 0.0.30 feature list");
+            "probe appends norse_berserker_hermit to the current feature list");
         Checks.Check(source.Contains("\",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter,")
             && !source.Contains(",native_money,"),
             "probe feature list reports the purse counter and omits native money");
@@ -1667,8 +1742,8 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("typeof(Il2Cpp.FriendlyTroll),\"ShouldRevertToTroll\",Type.EmptyTypes")
             && source.Contains("typeof(Il2Cpp.ArtemisArrow),\"DamageAffectedEnemies\",new[]{typeof(GameObject)}"),
             "divine registration binds the exact native instance method overloads");
-        Checks.Check(source.Contains("\"0.0.30\""), "Probe reports version 0.0.30");
-        Checks.Check(source.Split("0.0.30").Length - 1 == 2, "Probe carries the two version markers (MelonInfo + load banner)");
+        Checks.Check(!source.Contains("0.0.30") && source.Split("ProbeBuildInfo.Version").Length - 1 == 2,
+            "Probe uses the build version in MelonInfo and the load banner");
         Checks.Check(source.Contains("combat_parameters") && source.Contains("ANDROID_COMBAT_PARAMETER_HOOKS_INSTALLED"),
             "Probe advertises and reports both parameter targets");
         Checks.Check(source.Contains("typeof(Il2Cpp.CrownStealer),\"Awake\",Type.EmptyTypes")
@@ -2372,9 +2447,20 @@ internal static class ArtifactChecks
 
         bool dontPatchAll = false;
         string targetFramework = null;
+        string melonVersion = null;
         foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
         {
             var attribute = reader.GetCustomAttribute(handle);
+            if (AttributeTypeName(reader, attribute.Constructor) == "MelonLoader.MelonInfoAttribute")
+            {
+                var value = reader.GetBlobReader(attribute.Value);
+                if (value.ReadUInt16() == 1)
+                {
+                    value.ReadSerializedString();
+                    value.ReadSerializedString();
+                    melonVersion = value.ReadSerializedString();
+                }
+            }
             if (AttributeTypeName(reader, attribute.Constructor) == "MelonLoader.HarmonyDontPatchAllAttribute")
                 dontPatchAll = true;
             if (AttributeTypeName(reader, attribute.Constructor) == "System.Runtime.Versioning.TargetFrameworkAttribute")
@@ -2383,6 +2469,9 @@ internal static class ArtifactChecks
                 if (value.ReadUInt16() == 1) targetFramework = value.ReadSerializedString();
             }
         }
+        string projectVersion = System.Xml.Linq.XDocument.Load(Path.Combine(Checks.RepositoryRoot(), "android", "OhMyMods.AndroidProbe.csproj"))
+            .Descendants("Version").Single().Value;
+        Checks.Check(melonVersion == projectVersion, "MelonInfo version matches csproj Version");
         Checks.Check(dontPatchAll, "artifact carries MelonLoader.HarmonyDontPatchAll");
         Checks.Check(targetFramework == ".NETCoreApp,Version=v6.0",
             "device artifact targets the actual net6 loader runtime");
@@ -3594,7 +3683,7 @@ internal static class ArtifactChecks
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "c6ea8e398df239c4caec62bcdb1ae1e0d6ba11bfbe0c202b7dcb258dd4b22901" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "8b90cb718d6119d7f17656d2701a51639315e0e713d04d00c87ad75121d03896" },
+            { "android/MobileModPanel.cs", "f73b66faab955a4278835171e5bcf34bd3bed6c1646984996de837b14182e95e" },
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
@@ -3614,7 +3703,7 @@ internal static class ArtifactChecks
             { "android/tests/MelonPreferencesStub.cs", "edc8807a38e79673fb251e90f9a8c7c92ffae3b8f6c50f761c552b4abe27ae50" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "1c6041f8fe66cfeaca8c985df81018d9de989a0fe0edc792e414449061d97463" },
-            { "android/PatchUI_MobileCalendarHud.cs", "301212ae8b7bf0378fd5e992cb357952debf1d3022c45f016bd53ccb3f151d64" },
+            { "android/PatchUI_MobileCalendarHud.cs", "f6ec682bf32c8fbea3f1d1de3a2d457b46916776af7e1bd0e426f98309f5e13b" },
             { "android/tests/pet-protection/PetProtectionTests.csproj", "493391e9c4c3f71c00e4cc58bcfa6d20cb48f577bfd91183f7a70ab9f730b3b4" },
             { "android/tests/pet-protection/Stubs.cs", "270e3ef8f09628f9b919fd030b08949cc174fec80eb066d7367ea24d4d6bcce7" },
             { "android/tests/pet-protection/Program.cs", "a201fa3ea6d6687a1739de3dddf9495e736fa9880213347ae014ea45f6a083fc" },
@@ -4740,6 +4829,10 @@ internal static class ArtifactChecks
                     handler, callee, "KingdomEnhancedMod." + owner),
                 "Probe." + handler + " calls " + owner + "::" + callee);
         var probeTicker = FindType(reader, "OhMyMods.AndroidProbe", "ProbeTicker");
+        foreach (string callback in new[] { "OnApplicationFocus", "OnApplicationPause" })
+            Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
+                    callback, "InvalidateSurfaceFrameRate", "OhMyMods.AndroidProbe.Probe"),
+                "ProbeTicker." + callback + " invalidates the Surface frame-rate vote");
         Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
                 "OnGUI", "DrawPopups", "KingdomEnhancedMod.FarmMailboxRuntime"),
             "ProbeTicker.OnGUI draws farm mailbox popups");

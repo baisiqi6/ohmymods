@@ -107,7 +107,6 @@ public static class PatchEconomy_BankAssistants
     private static readonly IntPtr[] RegisteredSyncPairs = new IntPtr[AssistantSlotCount];
     private static readonly string[] OwnedPrefabNames = new string[AssistantSlotCount];
     private static Banker _bankerPrefab;
-    private static Il2CppArrayBase<Banker> _allBankerPrefabs;
     private static bool _registeredCoordinatorType;
     private static int _prefabsBiomeIndex = -1;
     private static int _expectedActiveSlots;
@@ -487,8 +486,8 @@ public static class PatchEconomy_BankAssistants
         short syncId = PoolSyncIds[slot];
         // The manager may survive the world switch (and the old prefab may already be Unity fake-null).
         // Unlink only the pool proven to belong to this slot's previous registration, never a foreign ID owner.
-        if (poolManager != null && poolManager.cachedSyncIdPoolPairs != null
-            && poolManager.cachedSyncIdPoolPairs.TryGetValue(syncId, out Pool pool))
+        bool canUnlinkManager = poolManager != null && poolManager.cachedSyncIdPoolPairs != null;
+        if (canUnlinkManager && poolManager.cachedSyncIdPoolPairs.TryGetValue(syncId, out Pool pool))
         {
             bool ownedByPrefab = prefab != null && pool != null && pool.prefab != null
                 && pool.prefab.Pointer == prefab.Pointer;
@@ -515,10 +514,15 @@ public static class PatchEconomy_BankAssistants
         Prefabs[slot] = null;
         SlotVisualNames[slot] = null;
         Pools[slot] = null;
-        OwnedPoolPointers[slot] = IntPtr.Zero;
         RegisteredPoolManagers[slot] = IntPtr.Zero;
         RegisteredSyncPairs[slot] = IntPtr.Zero;
-        OwnedPrefabNames[slot] = null;
+        if (canUnlinkManager || ownedPoolPtr == IntPtr.Zero)
+        {
+            OwnedPoolPointers[slot] = IntPtr.Zero;
+            OwnedPrefabNames[slot] = null;
+        }
+        else
+            OwnedPrefabNames[slot] = ownedName;
     }
 
     private static int SlotCountFor(bool hasEgypt) => hasEgypt ? AssistantSlotCount : AssistantSlotCount - 1;
@@ -745,17 +749,17 @@ public static class PatchEconomy_BankAssistants
             return _bankerPrefab;
         }
 
-        _allBankerPrefabs ??= Resources.LoadAll<Banker>("Prefabs/Characters");
+        var allBankerPrefabs = Resources.LoadAll<Banker>("Prefabs/Characters");
         Banker fallback = null;
-        for (int i = 0; _allBankerPrefabs != null && i < _allBankerPrefabs.Length; i++)
+        for (int i = 0; allBankerPrefabs != null && i < allBankerPrefabs.Length; i++)
         {
-            Banker candidate = _allBankerPrefabs[i];
+            Banker candidate = allBankerPrefabs[i];
             if (candidate == null) continue;
             fallback ??= candidate;
             if (string.Equals(candidate.gameObject.name, "Banker", StringComparison.OrdinalIgnoreCase))
-                return candidate;
+                return _bankerPrefab = candidate;
         }
-        return fallback;
+        return _bankerPrefab = fallback;
     }
 
     private static void DestroyOrphanPools(PoolManager poolManager, GameObject prefab)
@@ -905,6 +909,20 @@ public static class PatchEconomy_BankAssistants
         if (!BankAssistantHotRead.Live(candidate)) return false;
         try { return GreekBankScope.IsInCurrentLayer(candidate); }
         catch (Exception) { return false; }
+    }
+
+    internal static void OnPrepareUnload()
+    {
+        _bankerPrefab = null;
+        PoolManager poolManager = null;
+        try { poolManager = Managers.Inst?.pools; } catch (Exception) { }
+        for (int i = 0; i < Prefabs.Length; i++) RetirePrefabSlot(i, poolManager);
+        ClearPoolHandles();
+        _prefabsBiomeIndex = -1;
+        _expectedActiveSlots = 0;
+        _loggedControllerSet = false;
+        _nextControllerResolveAt = 0f;
+        _lastControllerFailure = null;
     }
 
     internal static void ClearPoolHandles()

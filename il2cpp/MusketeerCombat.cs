@@ -2215,6 +2215,7 @@ internal static class MusketeerCombat
                 texture.filterMode = FilterMode.Point;
                 texture.wrapMode = TextureWrapMode.Clamp;
                 texture.anisoLevel = 0;
+                texture.Apply(false, true);
                 _bulletSprite = Sprite.Create(texture, new Rect(0f, 0f, BulletSpriteWidth, BulletSpriteHeight),
                     new Vector2(5.5f / BulletSpriteWidth, 0.5f), BulletSpritePixelsPerUnit, 0u, SpriteMeshType.FullRect);
                 if (_bulletSprite == null)

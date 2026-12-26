@@ -130,7 +130,7 @@ internal sealed class PalaceScrollScene
         byte[] bytes = Read(file, expectedHash);
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         _textures.Add(texture);
-        if (!ImageConversion.LoadImage(texture, bytes, false))
+        if (!ImageConversion.LoadImage(texture, bytes, true))
             throw new InvalidDataException("R4 PNG decode failed: " + file);
         if (texture.width != width || texture.height != PalaceScrollCalibration.CanvasHeight)
             throw new InvalidDataException("R4 PNG dimensions differ: " + file);

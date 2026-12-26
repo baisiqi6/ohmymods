@@ -729,8 +729,9 @@ internal static class ArtefactOrbitRuntime
             internal float Remaining;
         }
 
-        private static void Prefix(ItemBasedRulerAbility __instance, out SavedCooldown __state)
+        private static void Prefix(ItemBasedRulerAbility __instance, ItemOfPower.ItemType __0, out SavedCooldown __state)
         {
+            CrossWorldArtefactsRuntime.EnsureForeignReadyForItem((int)__0);
             __state = default;
             if (_campaign == null || !ArtefactOrbitPersistence.CanRunOrbit(GlobalSaveData.loaded)) return;
             if (__instance == null || ForPlayer(__instance.player) == null) return;

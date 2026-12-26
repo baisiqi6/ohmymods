@@ -324,7 +324,7 @@ internal static class MusketeerGunVisuals
         if (stream == null || stream.Length > 65536) return false;
         using var bytes = new MemoryStream(); stream.CopyTo(bytes);
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        if (!ImageConversion.LoadImage(texture, bytes.ToArray(), false) || texture.width != 26 || texture.height != 8)
+        if (!ImageConversion.LoadImage(texture, bytes.ToArray(), true) || texture.width != 26 || texture.height != 8)
         { UnityEngine.Object.Destroy(texture); return false; }
         texture.filterMode = FilterMode.Point; texture.wrapMode = TextureWrapMode.Clamp;
         _texture = texture;

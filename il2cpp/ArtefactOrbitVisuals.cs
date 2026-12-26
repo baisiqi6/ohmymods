@@ -104,6 +104,7 @@ internal sealed class ArtefactOrbitVisuals
 #if ANDROID
                     AndroidTexturePixels.ReadOwnedPng(texture, width, height);
 #endif
+                    texture.Apply(false, true);
                     return texture;
                 }
                 throw new InvalidDataException("Invalid artefact orbit atlas: " + resource);
@@ -117,7 +118,7 @@ internal sealed class ArtefactOrbitVisuals
                 { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = resource };
         }
         texture.SetPixels32(fallback());
-        texture.Apply(false, false);
+        texture.Apply(false, true);
         return texture;
     }
 
@@ -221,7 +222,7 @@ internal sealed class ArtefactOrbitVisuals
             for (int x = 0; x < size; x++)
                 pixels[y * size + x] = new Color32(255, 255, 255, opacity(x, y));
         texture.SetPixels32(pixels);
-        texture.Apply(false, false);
+        texture.Apply(false, true);
         var sprite = MakeSprite(texture, 0, size, size, Art.OrbPivot);
         asset = (texture, sprite);
         return sprite;

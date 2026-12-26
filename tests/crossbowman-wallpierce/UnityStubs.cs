@@ -484,6 +484,7 @@ namespace UnityEngine
 
     public class Texture2D : Object
     {
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
         public Texture2D(int width, int height, TextureFormat format, bool mipChain)
         {
             this.width = width;

@@ -60,7 +60,7 @@ internal static class ForeignMercenaryVisuals
         stream.CopyTo(data);
         var tex = new Texture2D(ForeignMercenaryPolicy.AtlasWidth, ForeignMercenaryPolicy.AtlasHeight,
             TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-        if (!ImageConversion.LoadImage(tex, data.ToArray(), false) || tex.width != ForeignMercenaryPolicy.AtlasWidth
+        if (!ImageConversion.LoadImage(tex, data.ToArray(), true) || tex.width != ForeignMercenaryPolicy.AtlasWidth
             || tex.height != ForeignMercenaryPolicy.AtlasHeight)
         {
             Object.Destroy(tex);

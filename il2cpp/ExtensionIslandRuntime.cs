@@ -348,7 +348,9 @@ internal static class ExtensionIslandRuntime
             else if (availability == MountIslandAvailabilityOutcome.VisitedRecovery && !slotPresent)
                 diagnostic = Append(diagnostic, "visited land " + land + " but raw island slot missing");
 
-            if (biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex && land == TertiaryLandIndex)
+            if (biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex && land == TertiaryLandIndex
+                && (MountIslandAvailabilityPolicy.IsAvailable(availability)
+                    || MountIslandAvailabilityPolicy.IsTravelAllowed(travel)))
             {
                 CrossWorldMountDependencies.EnsureAll();
                 bool assetsReady = CrossWorldMountDependencies.HasAnyReadyDefinitionForLand(TertiaryLandIndex);

@@ -314,6 +314,7 @@ namespace UnityEngine
 
     public class Texture2D : Texture
     {
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
         public static int CreatedCount, SetPixelCalls, ApplyCalls;
         public static bool ThrowOnSetPixel, ThrowOnApply;
         public int width, height, anisoLevel;

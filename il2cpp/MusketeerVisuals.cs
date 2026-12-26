@@ -1238,6 +1238,7 @@ internal static class MusketeerVisuals
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.anisoLevel = 0;
+            texture.Apply(false, true);
 
             Sprite[] sprites = new Sprite[MusketeerAtlas.FrameCount];
             Vector2 pivot = new Vector2(MusketeerAtlas.PivotPixelX / MusketeerAtlas.CellWidth,

@@ -484,8 +484,11 @@ internal static class FarmSpecialistCitizen
             if (payable != null) prefab = AsTool(payable.itemPrefab);
         }
         if (prefab == null)
+            prefab = Resources.Load<DroppableTool>("Prefabs/Objects/ToolScythe")
+                ?? Resources.Load<GameObject>("Prefabs/Objects/ToolScythe")?.GetComponent<DroppableTool>();
+        if (prefab == null)
         {
-            foreach (var candidate in Resources.LoadAll<DroppableTool>(""))
+            foreach (var candidate in Resources.LoadAll<DroppableTool>("Prefabs/Objects"))
             {
                 if (candidate == null || candidate.name != "ToolScythe") continue;
                 prefab = candidate;
