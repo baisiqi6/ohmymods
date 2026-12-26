@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace KingdomEnhancedMod;
 
-internal enum MercFx : byte { Cannon, Bolt, Musket, Warcry, Parry, Hit, Death }
+internal enum MercFx : byte { Cannon, Bolt, Musket, Warcry, Parry, Hit, Death, Recruit }
 
 internal static class ForeignMercenarySync
 {
@@ -69,7 +69,7 @@ internal static class ForeignMercenarySync
         rows = decoded;
         return true;
     }
-    private static bool Valid(Fx f) => f.Land >= 0 && f.Land <= MaxLand && (byte)f.Kind <= (byte)MercFx.Death
+    private static bool Valid(Fx f) => f.Land >= 0 && f.Land <= MaxLand && (byte)f.Kind <= (byte)MercFx.Recruit
         && Position(f.X) && Position(f.Y) && Position(f.TargetX) && Position(f.TargetY);
     internal static byte[] EncodeFx(Fx f)
     {

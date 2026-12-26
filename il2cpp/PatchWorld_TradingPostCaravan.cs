@@ -258,11 +258,7 @@ internal static class PatchWorld_TradingPostCaravan
         }
         if (_visuals == null)
         {
-            SpriteRenderer reference = null;
-            foreach (var renderer in _layer.GetComponentsInChildren<SpriteRenderer>(false))
-                if (renderer != null && renderer.sprite != null && renderer.sharedMaterial != null
-                    && renderer.sharedMaterial.name.StartsWith("Pow-Diffuse", StringComparison.Ordinal))
-                { reference = renderer; break; }
+            var reference = FindBuildingReferenceRenderer(_layer, kingdom);
             if (reference == null) return;
             _visuals = new(_layer, reference, _island.Post.PostKey.HasValue ? PostX : kingdom.campfirePosition);
         }
@@ -297,9 +293,10 @@ internal static class PatchWorld_TradingPostCaravan
                 RemoveMarket(market);
                 market.Portal = portal;
             }
-            float worldRight = WorldBoundsCompat.TryGetStrictBounds(out _, out float strictRight) ? strictRight : (x + 100f);
+            float worldRight = WorldBoundsCompat.TryGetPlayableBounds(out _, out float playableRight) ? playableRight : (x + 100f);
             int side = Policy.MarketSideSign(x, worldRight);
             float stallX = x + side * Policy.StallOffsetX;
+            float marketSignX = Policy.MarketSignX(x, side);
             if (record.Built)
             {
                 market.Stall ??= _visuals.CreateStall(stallX);
@@ -307,14 +304,61 @@ internal static class PatchWorld_TradingPostCaravan
                 var spec = ForeignMercenaryCatalog.Get(record.Kind);
                 TeleporterNetworkApi.SetMarketBadge(portal, true, new Color32(spec.AccentR, spec.AccentG, spec.AccentB, 255));
                 market.Badge = true;
-                if (ForeignMercenaryBridge.IsAvailable)
-                    EnsureSign(ref market.Sign, Codec.PurchaseKind.Recruit, record.Key, record.Kind, stallX);
+                if (Policy.ShouldShowRecruitSign(record.Built, ForeignMercenaryBridge.IsAvailable,
+                    ForeignMercenaryBridge.GetActiveCount(record.Kind), spec.MaxCap))
+                    EnsureSign(ref market.Sign, Codec.PurchaseKind.Recruit, record.Key, record.Kind, marketSignX);
                 else RemoveSign(ref market.Sign);
             }
-            else EnsureSign(ref market.Sign, Codec.PurchaseKind.Market, record.Key, record.Kind, stallX);
+            else EnsureSign(ref market.Sign, Codec.PurchaseKind.Market, record.Key, record.Kind, marketSignX);
         }
         foreach (int key in Markets.Keys.ToArray())
             if (!activeKeys.Contains(key)) { RemoveMarket(Markets[key]); Markets.Remove(key); }
+    }
+
+    private static SpriteRenderer FindBuildingReferenceRenderer(Transform layer, Kingdom kingdom)
+    {
+        bool Valid(SpriteRenderer r)
+        {
+            if (r == null || !r.enabled || r.sprite == null || !(r.color.a > 0f)
+                || r.sharedMaterial == null || !r.sharedMaterial.name.StartsWith("Pow-Diffuse", StringComparison.Ordinal)
+                || r.sortingLayerID != 0 || r.sortingOrder != 0 || !float.IsFinite(r.transform.position.z)
+                || r.GetComponentInParent<CurrencyIndicator>() != null || r.GetComponentInParent<LockIndicator>() != null)
+                return false;
+            for (var parent = r.transform; parent != null; parent = parent.parent)
+                if (parent.name.StartsWith("KEM_", StringComparison.Ordinal)) return false;
+            return true;
+        }
+
+        var shop = ZhugeVisuals.FindShopReferenceRenderer(layer);
+        if (Valid(shop)) return shop;
+
+        SpriteRenderer best = null;
+        float bestZ = float.NegativeInfinity, bestArea = 0f;
+        void Consider(Component building)
+        {
+            if (building == null) return;
+            foreach (var r in building.GetComponentsInChildren<SpriteRenderer>(false))
+            {
+                if (!Valid(r)) continue;
+                float z = r.transform.position.z;
+                var size = r.bounds.size;
+                float area = size.x * size.y;
+                if (best == null || z > bestZ || (z == bestZ && area > bestArea))
+                {
+                    best = r;
+                    bestZ = z;
+                    bestArea = area;
+                }
+            }
+        }
+
+        Consider(kingdom.castle);
+        if (best != null) return best;
+        foreach (var portal in Portals) Consider(portal);
+        if (best != null) return best;
+
+        var fallback = ZhugeVisuals.FindReferenceRenderer(layer);
+        return Valid(fallback) ? fallback : null;
     }
 
     private static bool Store(TradingPostCaravanSaveDocument.Island next, bool triggerSave = true)
@@ -327,7 +371,7 @@ internal static class PatchWorld_TradingPostCaravan
 
     private static void EnsureSign(ref Sign sign, Codec.PurchaseKind kind, int key, ForeignMercenaryKind mercenary, float x)
     {
-        if (sign != null && sign.Kind == kind && sign.Key == key) return;
+        if (sign != null && sign.Kind == kind && sign.Key == key && Math.Abs(sign.X - x) <= 0.05f) return;
         RemoveSign(ref sign);
 #if IL2CPP
         if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(TradingPostPurchaseOwner)))
@@ -406,7 +450,9 @@ internal static class PatchWorld_TradingPostCaravan
                 next.Markets[index] = next.Markets[index] with { Built = true };
                 return Store(next);
             case Codec.PurchaseKind.Recruit:
-                return ForeignMercenaryBridge.TryRecruit(sign.Mercenary, sign.X, sign.Root.transform.position.y, payer);
+                if (!ForeignMercenaryBridge.TryRecruit(sign.Mercenary, sign.X, sign.Root.transform.position.y, payer)) return false;
+                _nextSurvey = 0f;
+                return true;
             default: return false;
         }
     }
@@ -574,7 +620,7 @@ internal static class PatchWorld_TradingPostCaravan
     private static float TradeX(CaravanStop stop)
     {
         if (stop.Kind != CaravanStopKind.PortalMarket) return stop.X;
-        float right = WorldBoundsCompat.TryGetStrictBounds(out _, out float strictRight) ? strictRight : (stop.X + 100f);
+        float right = WorldBoundsCompat.TryGetPlayableBounds(out _, out float playableRight) ? playableRight : (stop.X + 100f);
         return stop.X + Policy.MarketSideSign(stop.X, right) * 2.4f;
     }
 
