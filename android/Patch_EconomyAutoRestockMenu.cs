@@ -15,8 +15,9 @@ internal static class MobileEconomyMenu
     private const int RoleKnightTower = 12;
     private const int RolePikeman = 13;
     private const int RoleJavelinThrower = 14;
-    private const int MaxPapyrusScrollTarget = 10;
-    private const int MaxForgeSwordTarget = 10;
+    private const int MaxPapyrusScrollTarget = 4;
+    private const int MaxForgeSwordTarget = 4;
+    private const int MaxFireTowerAmmoTarget = 12;
     private const string HelpPrefix = "双倍金库付款 · ";
     private static readonly Action GemChestBonusDecrement = static () => ChangeGemChestBonus(-1);
     private static readonly Action GemChestBonusIncrement = static () => ChangeGemChestBonus(1);
@@ -198,6 +199,7 @@ internal static class MobileEconomyMenu
         {
             RolePapyrusScroll => MaxPapyrusScrollTarget,
             RoleForgeSword => MaxForgeSwordTarget,
+            7 => MaxFireTowerAmmoTarget,
             _ => MaxTarget
         };
         int value = Math.Clamp(current + step, side == Island ? MinTarget : 0, max);

@@ -331,7 +331,7 @@ internal static class ModConfig
         AutoRestockPeasantsTarget = category.CreateEntry<int>("PeasantsTarget", 15);
         AutoRestockFarmersTarget = category.CreateEntry<int>("FarmersTarget", 15);
         AutoRestockCatapultBarrelsTarget = category.CreateEntry<int>("CatapultBarrelsTarget", 15);
-        AutoRestockFireTowerAmmoTarget = category.CreateEntry<int>("FireTowerAmmoTarget", 15);
+        AutoRestockFireTowerAmmoTarget = category.CreateEntry<int>("FireTowerAmmoTarget", 12);
         AutoRestockMusketeersTarget = category.CreateEntry<int>("MusketeersTarget", 15);
         AutoRestockPapyrusScrollsTarget = category.CreateEntry<int>("PapyrusScrollsTarget", 4);
         AutoRestockForgeSwordsTarget = category.CreateEntry<int>("ForgeSwordsTarget", 4);
@@ -341,8 +341,8 @@ internal static class ModConfig
         AutoRestockBerserkersRightTarget = category.CreateEntry<int>("BerserkersRightTarget", 15);
         AutoRestockCatapultBarrelsLeftTarget = category.CreateEntry<int>("CatapultBarrelsLeftTarget", 15);
         AutoRestockCatapultBarrelsRightTarget = category.CreateEntry<int>("CatapultBarrelsRightTarget", 15);
-        AutoRestockFireTowerAmmoLeftTarget = category.CreateEntry<int>("FireTowerAmmoLeftTarget", 15);
-        AutoRestockFireTowerAmmoRightTarget = category.CreateEntry<int>("FireTowerAmmoRightTarget", 15);
+        AutoRestockFireTowerAmmoLeftTarget = category.CreateEntry<int>("FireTowerAmmoLeftTarget", 12);
+        AutoRestockFireTowerAmmoRightTarget = category.CreateEntry<int>("FireTowerAmmoRightTarget", 12);
         SidedTargetsMigrated = category.CreateEntry<bool>("SidedTargetsMigrated", false);
 
         AutoRestockWorkersTarget.Value = Math.Clamp(AutoRestockWorkersTarget.Value, 1, 200);
@@ -350,16 +350,12 @@ internal static class ModConfig
         AutoRestockPeasantsTarget.Value = Math.Clamp(AutoRestockPeasantsTarget.Value, 1, 200);
         AutoRestockFarmersTarget.Value = Math.Clamp(AutoRestockFarmersTarget.Value, 1, 200);
         AutoRestockMusketeersTarget.Value = Math.Clamp(AutoRestockMusketeersTarget.Value, 1, 200);
-        AutoRestockPapyrusScrollsTarget.Value = Math.Clamp(AutoRestockPapyrusScrollsTarget.Value, 1, 10);
-        AutoRestockForgeSwordsTarget.Value = Math.Clamp(AutoRestockForgeSwordsTarget.Value, 1, 10);
         AutoRestockNinjasLeftTarget.Value = Math.Clamp(AutoRestockNinjasLeftTarget.Value, 0, 200);
         AutoRestockNinjasRightTarget.Value = Math.Clamp(AutoRestockNinjasRightTarget.Value, 0, 200);
         AutoRestockBerserkersLeftTarget.Value = Math.Clamp(AutoRestockBerserkersLeftTarget.Value, 0, 200);
         AutoRestockBerserkersRightTarget.Value = Math.Clamp(AutoRestockBerserkersRightTarget.Value, 0, 200);
         AutoRestockCatapultBarrelsLeftTarget.Value = Math.Clamp(AutoRestockCatapultBarrelsLeftTarget.Value, 0, 200);
         AutoRestockCatapultBarrelsRightTarget.Value = Math.Clamp(AutoRestockCatapultBarrelsRightTarget.Value, 0, 200);
-        AutoRestockFireTowerAmmoLeftTarget.Value = Math.Clamp(AutoRestockFireTowerAmmoLeftTarget.Value, 0, 200);
-        AutoRestockFireTowerAmmoRightTarget.Value = Math.Clamp(AutoRestockFireTowerAmmoRightTarget.Value, 0, 200);
 
         FlailOfAnubisCooldownMultiplier.Value = SanitizeMultiplier(nameof(FlailOfAnubisCooldownMultiplier), FlailOfAnubisCooldownMultiplier.Value, 0.2f, 1f);
         OtherArtefactCooldownMultiplier.Value = SanitizeMultiplier(nameof(OtherArtefactCooldownMultiplier), OtherArtefactCooldownMultiplier.Value, 0.2f, 1f);
@@ -428,20 +424,38 @@ internal static class ModConfig
 
     private static void MigrateSidedRestockTargets()
     {
-        if (SidedTargetsMigrated.Value) return;
-        CopyDefault(AutoRestockNinjasTarget, AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget);
-        CopyDefault(AutoRestockBerserkersTarget, AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget);
-        CopyDefault(AutoRestockCatapultBarrelsTarget, AutoRestockCatapultBarrelsLeftTarget, AutoRestockCatapultBarrelsRightTarget);
-        CopyDefault(AutoRestockFireTowerAmmoTarget, AutoRestockFireTowerAmmoLeftTarget, AutoRestockFireTowerAmmoRightTarget);
-        SidedTargetsMigrated.Value = true;
-        Save();
+        bool changed = false;
+        if (!SidedTargetsMigrated.Value)
+        {
+            CopyDefault(AutoRestockNinjasTarget, AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget);
+            CopyDefault(AutoRestockBerserkersTarget, AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget);
+            CopyDefault(AutoRestockCatapultBarrelsTarget, AutoRestockCatapultBarrelsLeftTarget, AutoRestockCatapultBarrelsRightTarget);
+            CopyDefault(AutoRestockFireTowerAmmoTarget, AutoRestockFireTowerAmmoLeftTarget, AutoRestockFireTowerAmmoRightTarget, 12);
+            SidedTargetsMigrated.Value = true;
+            changed = true;
+        }
+
+        ClampTarget(AutoRestockPapyrusScrollsTarget, 1, 4);
+        ClampTarget(AutoRestockForgeSwordsTarget, 1, 4);
+        ClampTarget(AutoRestockFireTowerAmmoTarget, 0, 12);
+        ClampTarget(AutoRestockFireTowerAmmoLeftTarget, 0, 12);
+        ClampTarget(AutoRestockFireTowerAmmoRightTarget, 0, 12);
+        if (changed) Save();
 
         static void CopyDefault(MelonPreferences_Entry<int> legacy, MelonPreferences_Entry<int> left,
-            MelonPreferences_Entry<int> right)
+            MelonPreferences_Entry<int> right, int max = 200)
         {
-            int value = Math.Clamp(legacy.Value, 0, 200);
-            if (left.Value == 15) left.Value = value;
-            if (right.Value == 15) right.Value = value;
+            int value = Math.Clamp(legacy.Value, 0, max);
+            if (left.Value == 15 || (max == 12 && left.Value == 12)) left.Value = value;
+            if (right.Value == 15 || (max == 12 && right.Value == 12)) right.Value = value;
+        }
+
+        void ClampTarget(MelonPreferences_Entry<int> entry, int min, int max)
+        {
+            int value = Math.Clamp(entry.Value, min, max);
+            if (value == entry.Value) return;
+            entry.Value = value;
+            changed = true;
         }
     }
 

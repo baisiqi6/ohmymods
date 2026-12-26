@@ -7,7 +7,7 @@ using KingdomEnhancedMod;
 var cases = new Action[]
 {
     GreecePreset, EgyptPreset, PapyrusProfiles, ForgeProfiles, HermitTowerProfiles, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
-    LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement, EgyptMountConfigOverlay,
+    LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, RestockCapsOverlay, NumericSanitization, NonGreeceEnforcement, EgyptMountConfigOverlay,
     SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
     PlayerSpeedNestedOverloadGuard,
     CfgMigrationTests.SpeedMultiplierMigration,
@@ -84,7 +84,7 @@ static WorldConfigSnapshot Universal() => new()
     AutoRestockPeasantsTarget = 15,
     AutoRestockFarmersTarget = 15,
     AutoRestockCatapultBarrelsTarget = 15,
-    AutoRestockFireTowerAmmoTarget = 15,
+    AutoRestockFireTowerAmmoTarget = 12,
     AutoRestockMusketeersTarget = 15,
     AutoRestockPapyrusScrollsTarget = 4,
     AutoRestockForgeSwordsEnabled = true,
@@ -95,8 +95,8 @@ static WorldConfigSnapshot Universal() => new()
     AutoRestockBerserkersRightTarget = 15,
     AutoRestockCatapultBarrelsLeftTarget = 15,
     AutoRestockCatapultBarrelsRightTarget = 15,
-    AutoRestockFireTowerAmmoLeftTarget = 15,
-    AutoRestockFireTowerAmmoRightTarget = 15,
+    AutoRestockFireTowerAmmoLeftTarget = 12,
+    AutoRestockFireTowerAmmoRightTarget = 12,
     IslandMapEnabled = true,
     ZhugeKongmingEnabled = true,
     TeleporterNetworkEnabled = true
@@ -161,7 +161,7 @@ static void PapyrusProfiles() => WithPath(path =>
     Equal(false, greece.AutoRestockPapyrusScrollsEnabled);
     Equal(false, greece.EgyptFleetBoatsEnabled);
     Equal(false, greece.EgyptBannerBoostEnabled);
-    Equal(10, greece.AutoRestockPapyrusScrollsTarget);
+    Equal(4, greece.AutoRestockPapyrusScrollsTarget);
 
     egypt.AutoRestockPapyrusScrollsEnabled = false;
     egypt.EgyptFleetBoatsEnabled = egypt.EgyptBannerBoostEnabled = false;
@@ -200,7 +200,7 @@ static void ForgeProfiles() => WithPath(path =>
 
     var greece = store.GetOrCreate(5, out _);
     Equal(false, greece.AutoRestockForgeSwordsEnabled);
-    Equal(10, greece.AutoRestockForgeSwordsTarget);
+    Equal(4, greece.AutoRestockForgeSwordsTarget);
 
     var classic = store.GetOrCreate(0, out _);
     classic.AutoRestockForgeSwordsEnabled = false;
@@ -444,6 +444,32 @@ static void SidedTargetMigration() => WithPath(path =>
     CfgMigrationTests.Run();
 });
 
+static void RestockCapsOverlay() => WithPath(path =>
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, """
+        {"version":1,"profiles":{"greece":{
+            "AutoRestockPapyrusScrollsTarget":10,"AutoRestockForgeSwordsTarget":10,
+            "AutoRestockFireTowerAmmoTarget":15,"AutoRestockFireTowerAmmoRightTarget":200,
+            "AutoRestockCatapultBarrelsTarget":200,"AutoRestockCatapultBarrelsLeftTarget":0,
+            "AutoRestockCatapultBarrelsRightTarget":200
+        }}}
+        """);
+    var store = new WorldConfigProfileStore(path);
+    var profile = store.GetOrCreate(5, out bool created);
+    Equal(false, created);
+    Equal(4, profile.AutoRestockPapyrusScrollsTarget);
+    Equal(4, profile.AutoRestockForgeSwordsTarget);
+    Equal(12, profile.AutoRestockFireTowerAmmoTarget);
+    Equal(12, profile.AutoRestockFireTowerAmmoLeftTarget);
+    Equal(12, profile.AutoRestockFireTowerAmmoRightTarget);
+    Equal(200, profile.AutoRestockCatapultBarrelsTarget);
+    Equal(0, profile.AutoRestockCatapultBarrelsLeftTarget);
+    Equal(200, profile.AutoRestockCatapultBarrelsRightTarget);
+    Equal(true, store.Save());
+    Snapshot(profile, new WorldConfigProfileStore(path).GetOrCreate(5, out _));
+});
+
 static void NumericSanitization()
 {
     var raw = new WorldConfigSnapshot
@@ -477,7 +503,7 @@ static void NumericSanitization()
         FlailOfAnubisWarriorCount = 0, FlailOfAnubisGreeceSquadCount = 4, FlailOfAnubisNorseSquadCount = 0,
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
         AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
-        AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200,
+        AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 12, AutoRestockMusketeersTarget = 200,
         AutoRestockPapyrusScrollsTarget = 1, AutoRestockForgeSwordsTarget = 1,
         ThorLightningStrikeCount = 6, ArtemisBowArrowCount = 6, AutoRestockJavelinThrowersTarget = 1
     };
@@ -510,7 +536,7 @@ static void NonGreeceEnforcement()
         Equal(false, clean.HermesHeadwearEnabled);
         Equal(false, clean.AutoRestockFireTowerAmmoEnabled);
         Equal(1f, clean.StaffCooldownMultiplier);
-        Equal(33, clean.AutoRestockFireTowerAmmoTarget);
+        Equal(12, clean.AutoRestockFireTowerAmmoTarget);
     }
 }
 

@@ -472,20 +472,27 @@ internal static class ProfessionPreferenceChecks
     internal static bool RunSidedRestockSeedCase(string argument)
     {
         if (!argument.StartsWith(SidedRestockSeedFlag, StringComparison.Ordinal)) return false;
-        bool migrated = argument == SidedRestockSeedFlag + "already-migrated";
-        int[] legacy = { 37, -1, 201, 42 };
+        bool clean = argument == SidedRestockSeedFlag + "clean";
+        bool migrated = clean || argument == SidedRestockSeedFlag + "already-migrated";
+        int[] legacy = { 37, -1, 201, clean ? 12 : 42 };
         for (int i = 0; i < SidedRoles.Length; i++)
             MelonPreferencesStub.Seed(Category, SidedRoles[i] + "Target", legacy[i]);
         MelonPreferencesStub.Seed(Category, "NinjasLeftTarget", 23);
+        MelonPreferencesStub.Seed(Category, "FireTowerAmmoLeftTarget", clean ? 12 : 15);
         MelonPreferencesStub.Seed(Category, "FireTowerAmmoRightTarget", 0);
+        MelonPreferencesStub.Seed(Category, "PapyrusScrollsTarget", clean ? 4 : 10);
+        MelonPreferencesStub.Seed(Category, "ForgeSwordsTarget", clean ? 4 : 0);
         MelonPreferencesStub.Seed(Category, "SidedTargetsMigrated", migrated);
         MelonPreferencesStub.Seed(Category, "ShowPopulationHud", false);
         Config.Initialize();
         Checks.Check(!Config.ShowPopulationHud.Value && MelonLogger.LastMessage.EndsWith(" populationHud=False farmPasture=True targetFps=60", StringComparison.Ordinal),
             "saved HUD preference is honored and reported");
-        int[] expected = migrated ? new[] { 23, 15, 15, 15, 15, 15, 15, 0 }
-            : new[] { 23, 37, 0, 0, 200, 200, 42, 0 };
-        CheckSidedTargets(expected, migrated ? 0 : 1);
+        int[] expected = migrated ? new[] { 23, 15, 15, 15, 15, 15, 12, 0 }
+            : new[] { 23, 37, 0, 0, 200, 200, 12, 0 };
+        Checks.Check(Config.AutoRestockFireTowerAmmoTarget.Value == 12, "legacy fire tower target capped");
+        Checks.Check(Config.AutoRestockPapyrusScrollsTarget.Value == 4, "legacy scroll target capped");
+        Checks.Check(Config.AutoRestockForgeSwordsTarget.Value == (clean ? 4 : 1), "legacy sword target floored");
+        CheckSidedTargets(expected, clean ? 0 : 1);
         return true;
     }
 
@@ -503,8 +510,8 @@ internal static class ProfessionPreferenceChecks
             string key = role + side + "Target";
             var field = typeof(Config).GetField("AutoRestock" + key, BindingFlags.NonPublic | BindingFlags.Static);
             Checks.Check(field != null && field.FieldType == typeof(MelonPreferences_Entry<int>)
-                && MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + key + " default=15"),
-                "sided target is a real integer preference defaulting to 15: " + key);
+                && MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + key + " default=" + (role == "FireTowerAmmo" ? 12 : 15)),
+                "sided target is a real integer preference with the expected default: " + key);
             Checks.Check(field != null && Equals(Value(field), expected[i++]), "sided target loaded value: " + key);
         }
         Checks.Check(MelonPreferencesStub.SaveCalls == expectedSaves, "sided migration save count is " + expectedSaves);
@@ -529,7 +536,7 @@ internal static class ProfessionPreferenceChecks
         var arguments = CourierSeeds.Select(seed => CourierSeedFlag + seed.Name)
             .Concat(HeadwearSeeds.Select(seed => HeadwearSeedFlag + seed.Name))
             .Concat(SpeedSeeds.Select(seed => SpeedSeedFlag + seed.Name))
-            .Concat(new[] { SidedRestockSeedFlag + "legacy", SidedRestockSeedFlag + "already-migrated" });
+            .Concat(new[] { SidedRestockSeedFlag + "legacy", SidedRestockSeedFlag + "already-migrated", SidedRestockSeedFlag + "clean" });
         foreach (string argument in arguments)
         {
             string executable = Environment.ProcessPath;

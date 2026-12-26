@@ -119,9 +119,52 @@ internal static class ModPanelLayout
         }
     }
 
+    internal const float ToggleSquareOffset = 34f;
+    internal const float ToggleSquareSize = 24f;
+
+    internal static float ToggleSquareX(float rowWidth) => Math.Max(0f, rowWidth - ToggleSquareOffset);
+
     internal static float CompositeSplitX(float rowWidth) => Math.Max(0f, rowWidth) * 0.46f;
 
     internal static float CompositeToggleWidth(float rowWidth) => Math.Max(0f, CompositeSplitX(rowWidth) - 8f);
+
+    internal static float CompositeBadgeWidth(float rowWidth)
+    {
+        float badgeRight = Math.Max(0f, ToggleSquareX(rowWidth) - 10f);
+        return Math.Min(Math.Min(150f, Math.Max(0f, rowWidth) * 0.23f),
+            Math.Max(0f, badgeRight - CompositeSplitX(rowWidth)));
+    }
+
+    internal static (float X, float Width) CompositeBadgeRect(float rowWidth)
+    {
+        float right = Math.Max(0f, ToggleSquareX(rowWidth) - 10f);
+        float width = CompositeBadgeWidth(rowWidth);
+        return (right - width, width);
+    }
+
+    internal static (float Left, float Right) CompositeSliderRange(float rowWidth)
+    {
+        float left = CompositeSplitX(rowWidth);
+        return (left, Math.Max(left, CompositeBadgeRect(rowWidth).X - 8f));
+    }
+
+    internal static (float X, float Width) CompositeRightToggleHit(float rowWidth)
+    {
+        float x = Math.Max(CompositeSliderRange(rowWidth).Right, rowWidth - 40f);
+        return (x, Math.Max(0f, rowWidth - x));
+    }
+
+    internal static ((float X, float Width) Minus, (float X, float Width) Track, (float X, float Width) Plus)
+        CompositeSliderRects(float rowWidth)
+    {
+        var (left, right) = CompositeSliderRange(rowWidth);
+        float width = right - left;
+        float buttonWidth = Math.Min(30f, width / 3f);
+        float gap = Math.Min(5f, Math.Max(0f, (width - 2f * buttonWidth - 12f) / 2f));
+        float trackX = left + buttonWidth + gap;
+        float plusX = right - buttonWidth;
+        return ((left, buttonWidth), (trackX, Math.Max(0f, plusX - gap - trackX)), (plusX, buttonWidth));
+    }
 
     internal static float BadgeWidth(float cardWidth, float measuredWidth)
     {

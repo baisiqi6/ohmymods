@@ -741,6 +741,14 @@ internal static class Program
         // Reinitialize only the host fixture after the other preference checks have finished, to
         // exercise both ends of each load bound without needing separate test invocations.
         MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "SidedTargetsMigrated", true);
+        // The stub counts saves without updating its raw seeds. Carry the already
+        // saved restock caps forward so this fixture isolates artefact loads.
+        if (EconomyMenuChecks.TargetsSeeded)
+        {
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "PapyrusScrollsTarget", 4);
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "ForgeSwordsTarget", 4);
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "FireTowerAmmoTarget", 12);
+        }
         var initialized = typeof(Config).GetField("initialized", BindingFlags.Static | BindingFlags.NonPublic);
         foreach (var (flail, other, warriors, greece, norse, expectedFlail, expectedOther, expectedWarriors, expectedGreece, expectedNorse, warningEntry) in new[]
         {
@@ -1095,8 +1103,8 @@ internal static class Program
         EconomyMenuChecks.AfterInitialize();
         Checks.Check(Config.ShowPopulationHud.Value, "fresh population HUD defaults on");
         ProfessionPreferenceChecks.CheckSidedTargets(EconomyMenuChecks.TargetsSeeded
-            ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
-            : Enumerable.Repeat(15, 8).ToArray(), 1);
+            ? new[] { 0, 0, 199, 199, 42, 42, 12, 12 }
+            : new[] { 15, 15, 15, 15, 15, 15, 12, 12 }, 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 118, "Initialize creates 118 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");

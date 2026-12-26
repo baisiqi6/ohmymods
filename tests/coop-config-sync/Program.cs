@@ -305,6 +305,17 @@ static void RejectInvalidPayload()
     sample.Snapshot.NativeGemChestBonus = -1;
     Check(TryDecode(Encode(sample), out var clean) && clean.Snapshot.MapSizeMultiplier == 5f
           && clean.Snapshot.NativeGemChestBonus == 0, "sanitize numeric ranges");
+    sample.Snapshot.AutoRestockPapyrusScrollsTarget = 10;
+    sample.Snapshot.AutoRestockForgeSwordsTarget = 10;
+    sample.Snapshot.AutoRestockFireTowerAmmoTarget = 200;
+    sample.Snapshot.AutoRestockFireTowerAmmoLeftTarget = 15;
+    sample.Snapshot.AutoRestockFireTowerAmmoRightTarget = 15;
+    Check(TryDecode(Encode(sample), out clean)
+          && clean.Snapshot.AutoRestockPapyrusScrollsTarget == 4
+          && clean.Snapshot.AutoRestockForgeSwordsTarget == 4
+          && clean.Snapshot.AutoRestockFireTowerAmmoTarget == 12
+          && clean.Snapshot.AutoRestockFireTowerAmmoLeftTarget == 12
+          && clean.Snapshot.AutoRestockFireTowerAmmoRightTarget == 12, "sanitize legacy restock caps");
 }
 
 static void Deliver(Endpoint peer, Packet packet)

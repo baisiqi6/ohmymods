@@ -489,8 +489,8 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<int> AutoRestockBerserkersRightTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockCatapultBarrelsLeftTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockCatapultBarrelsRightTarget = new() { Value = 15 };
-        public static ConfigEntry<int> AutoRestockFireTowerAmmoLeftTarget = new() { Value = 15 };
-        public static ConfigEntry<int> AutoRestockFireTowerAmmoRightTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockFireTowerAmmoLeftTarget = new() { Value = 12 };
+        public static ConfigEntry<int> AutoRestockFireTowerAmmoRightTarget = new() { Value = 12 };
         public static ConfigEntry<bool> Enabled = new() { Value = true };
         public static ConfigEntry<bool> AutoRestockWorkersEnabled = new();
         public static ConfigEntry<bool> AutoRestockArchersEnabled = new();
@@ -507,7 +507,7 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<int> AutoRestockBerserkersTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockFarmersTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockCatapultBarrelsTarget = new() { Value = 15 };
-        public static ConfigEntry<int> AutoRestockFireTowerAmmoTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockFireTowerAmmoTarget = new() { Value = 12 };
 
         public static void ResetConfig()
         {
@@ -539,15 +539,15 @@ namespace KingdomEnhancedMod
             AutoRestockBerserkersTarget = new ConfigEntry<int> { Value = 15 };
             AutoRestockFarmersTarget = new ConfigEntry<int> { Value = 15 };
             AutoRestockCatapultBarrelsTarget = new ConfigEntry<int> { Value = 15 };
-            AutoRestockFireTowerAmmoTarget = new ConfigEntry<int> { Value = 15 };
+            AutoRestockFireTowerAmmoTarget = new ConfigEntry<int> { Value = 12 };
             AutoRestockNinjasLeftTarget.Value = 15;
             AutoRestockNinjasRightTarget.Value = 15;
             AutoRestockBerserkersLeftTarget.Value = 15;
             AutoRestockBerserkersRightTarget.Value = 15;
             AutoRestockCatapultBarrelsLeftTarget.Value = 15;
             AutoRestockCatapultBarrelsRightTarget.Value = 15;
-            AutoRestockFireTowerAmmoLeftTarget.Value = 15;
-            AutoRestockFireTowerAmmoRightTarget.Value = 15;
+            AutoRestockFireTowerAmmoLeftTarget.Value = 12;
+            AutoRestockFireTowerAmmoRightTarget.Value = 12;
         }
     }
 
