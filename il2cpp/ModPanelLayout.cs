@@ -15,6 +15,36 @@ internal static class ModPanelLayout
     internal const float MinCardHeight = 122f;
     internal const float CardGap = 12f;
 
+    internal const float ReferenceDownscaleWidth = 1120f;
+    internal const float ReferenceDownscaleHeight = 720f;
+    internal const float ReferenceUpscaleWidth = 1600f;
+    internal const float ReferenceUpscaleHeight = 1080f;
+    internal const float MinDesktopScale = 0.25f;
+    internal const float MaxDesktopScale = 3f;
+    internal const float MaxPanelWidth = 1240f;
+    internal const float MaxPanelHeight = 940f;
+    internal const float OuterMargin = 48f;
+
+    internal readonly struct DesktopViewport
+    {
+        internal readonly float Scale, CanvasWidth, CanvasHeight, PanelWidth, PanelHeight, PanelX, PanelY;
+
+        internal DesktopViewport(float screenWidth, float screenHeight)
+        {
+            float w = !float.IsFinite(screenWidth) || screenWidth < 1f ? 1f : screenWidth;
+            float h = !float.IsFinite(screenHeight) || screenHeight < 1f ? 1f : screenHeight;
+            float downScale = Math.Min(w / ReferenceDownscaleWidth, h / ReferenceDownscaleHeight);
+            float upScale = Math.Min(w / ReferenceUpscaleWidth, h / ReferenceUpscaleHeight);
+            Scale = downScale < 1f ? Math.Max(MinDesktopScale, downScale) : Math.Clamp(upScale, 1f, MaxDesktopScale);
+            CanvasWidth = w / Scale;
+            CanvasHeight = h / Scale;
+            PanelWidth = Math.Max(0f, Math.Min(MaxPanelWidth, CanvasWidth - OuterMargin));
+            PanelHeight = Math.Max(0f, Math.Min(MaxPanelHeight, CanvasHeight - OuterMargin));
+            PanelX = (CanvasWidth - PanelWidth) * 0.5f;
+            PanelY = (CanvasHeight - PanelHeight) * 0.5f;
+        }
+    }
+
     internal readonly struct TabGrid
     {
         private readonly int _tabCount, _maxRowSize, _largerRows;
