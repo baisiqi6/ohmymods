@@ -20,7 +20,7 @@ namespace OhMyMods.AndroidProbe.Tests
         internal static bool TargetsSeeded => seeded;
         internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
         internal static bool ExpectedAutoTax => !seeded;
-        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, -2, 201, 1, 11, 42, int.MaxValue };
+        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, -2, 201, 10, 10, 42, int.MaxValue };
         private static readonly (int Role, string Title, string Key,
             Func<MelonPreferences_Entry<bool>> Enabled, Func<MelonPreferences_Entry<int>> Target)[] Rows =
         {
@@ -90,12 +90,14 @@ namespace OhMyMods.AndroidProbe.Tests
                         && Config.AutoRestockPikemenRightTarget.Value == (seeded ? 200 : 15), "pike wing preferences");
                     continue;
                 }
-                int defaultTarget = row.Role is 9 or 10 ? 4 : 15;
-                int maxTarget = row.Role is 9 or 10 ? 10 : 200;
+                int defaultTarget = row.Role is 9 or 10 ? 4 : row.Role == 7 ? 12 : 15;
+                int maxTarget = row.Role is 9 or 10 ? 4 : row.Role == 7 ? 12 : 200;
                 Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Target default=" + defaultTarget),
                     "real economy integer PC key/default: " + row.Key);
                 bool sided = SidedTargets(row.Role).Length != 0;
-                int expected = seeded ? (sided ? Loaded[i] : Math.Clamp(Loaded[i], 1, maxTarget)) : defaultTarget;
+                int expected = !seeded ? defaultTarget
+                    : row.Role == 7 ? Math.Clamp(Loaded[i], 0, maxTarget)
+                    : sided ? Loaded[i] : Math.Clamp(Loaded[i], 1, maxTarget);
                 Checks.Check(row.Target().Value == expected, "economy default or loaded value: " + row.Key);
             }
             Checks.Check(!ReferenceEquals(Config.MusketeerEnabled, Config.AutoRestockMusketeersEnabled),
@@ -262,8 +264,8 @@ namespace OhMyMods.AndroidProbe.Tests
             int min = side < 0 ? 1 : 0;
             string sideLabel = side < 0 ? "" : side == 0 ? " side=left" : " side=right";
             string receipt = "ANDROID_ECONOMY_AUTORESTOCK role=" + role + sideLabel + " target=";
-            int initial = role is 9 or 10 ? 4 : 37;
-            int max = role is 9 or 10 ? 10 : 200;
+            int initial = role is 9 or 10 ? 3 : role == 7 ? 11 : 37;
+            int max = role is 9 or 10 ? 4 : role == 7 ? 12 : 200;
             entry().Value = initial;
             CheckAction(row.Increment, entry, initial + 1, 1, title + " plus");
             Checks.Check(MelonLogger.LastMessage == receipt + (initial + 1), "quantity plus logs role and target: " + title);

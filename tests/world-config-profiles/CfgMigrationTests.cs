@@ -18,7 +18,9 @@ internal static class CfgMigrationTests
             [("AutoRestock", "BerserkersTarget")] = 321,
             [("AutoRestock", "CatapultBarrelsTarget")] = -19,
             [("AutoRestock", "FireTowerAmmoTarget")] = 8,
-            [("AutoRestock", "FireTowerAmmoRightTarget")] = 19
+            [("AutoRestock", "FireTowerAmmoRightTarget")] = 15,
+            [("AutoRestock", "PapyrusScrollsTarget")] = 10,
+            [("AutoRestock", "ForgeSwordsTarget")] = 10
         };
         var first = new ConfigFile(oldCfg);
         ModConfig.Init(first);
@@ -27,15 +29,43 @@ internal static class CfgMigrationTests
         Equal(200, ModConfig.AutoRestockBerserkersLeftTarget.Value, "out-of-range legacy value capped");
         Equal(0, ModConfig.AutoRestockCatapultBarrelsRightTarget.Value, "negative legacy value floored");
         Equal(8, ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value, "missing wing inherits legacy");
-        Equal(19, ModConfig.AutoRestockFireTowerAmmoRightTarget.Value, "custom wing untouched");
+        Equal(8, ModConfig.AutoRestockFireTowerAmmoRightTarget.Value, "old default inherits legacy");
+        Equal(4, ModConfig.AutoRestockPapyrusScrollsTarget.Value, "old scroll target capped");
+        Equal(4, ModConfig.AutoRestockForgeSwordsTarget.Value, "old sword target capped");
+        Equal(1, first.SaveCalls, "migration and clamp saved together");
         Equal(true, ModConfig.SidedTargetsMigrated.Value, "migration marked complete");
         Equal(true, oldCfg[("AutoRestock", "SidedTargetsMigrated")], "marker was saved");
 
         ModConfig.AutoRestockNinjasRightTarget.Value = 0;
         ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = 15;
-        ModConfig.Init(new ConfigFile(oldCfg));
+        var rebound = new ConfigFile(oldCfg);
+        ModConfig.Init(rebound);
         Equal(0, ModConfig.AutoRestockNinjasRightTarget.Value, "user zero survives a cold rebind");
-        Equal(15, ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value, "saved marker protects even an explicit 15");
+        Equal(12, ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value, "saved marker prevents inheriting legacy again");
+        Equal(1, rebound.SaveCalls, "old explicit 15 clamped and saved once");
+        ModConfig.MigrateSidedRestockTargets(rebound);
+        Equal(1, rebound.SaveCalls, "no extra save for clean values");
+
+        foreach (bool autosave in new[] { true, false })
+        {
+            var values = new Dictionary<(string, string), object>
+            {
+                [("AutoRestock", "SidedTargetsMigrated")] = false,
+                [("AutoRestock", "FireTowerAmmoTarget")] = 200,
+                [("AutoRestock", "FireTowerAmmoRightTarget")] = 0,
+                [("AutoRestock", "PapyrusScrollsTarget")] = 0,
+                [("AutoRestock", "ForgeSwordsTarget")] = 200
+            };
+            var config = new ConfigFile(values) { SaveOnConfigSet = autosave };
+            ModConfig.Init(config);
+            Equal(12, ModConfig.AutoRestockFireTowerAmmoTarget.Value, "legacy fire target capped");
+            Equal(12, ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value, "missing wing inherits capped legacy");
+            Equal(0, ModConfig.AutoRestockFireTowerAmmoRightTarget.Value, "explicit zero survives");
+            Equal(1, ModConfig.AutoRestockPapyrusScrollsTarget.Value, "scroll target floored");
+            Equal(4, ModConfig.AutoRestockForgeSwordsTarget.Value, "sword target capped");
+            Equal(autosave, config.SaveOnConfigSet, "autosave restored");
+            Equal(autosave ? 1 : 0, config.SaveCalls, "one combined save when enabled");
+        }
     }
 
     internal static void SpeedMultiplierMigration()

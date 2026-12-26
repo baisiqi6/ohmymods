@@ -209,12 +209,12 @@ public static class ModConfig
             "仅埃及：卷轴书铺货架库存不足时，税收官从金库自动采购");
         AutoRestockPapyrusScrollsTarget = config.Bind("AutoRestock", "PapyrusScrollsTarget", 4,
             new ConfigDescription("卷轴书货架目标库存，按店价2倍扣款，满架等待",
-                new AcceptableValueRange<int>(1, 10)));
+                new AcceptableValueRange<int>(1, 4)));
         AutoRestockForgeSwordsEnabled = config.Bind("AutoRestock", "ForgeSwordsEnabled", true,
             "所有世界：铁匠铺大铁剑库存不足时，税收官从金库自动采购");
         AutoRestockForgeSwordsTarget = config.Bind("AutoRestock", "ForgeSwordsTarget", 4,
             new ConfigDescription("大铁剑货架目标库存，按店价2倍扣款，满架等待",
-                new AcceptableValueRange<int>(1, 10)));
+                new AcceptableValueRange<int>(1, 4)));
         AutoRestockBerserkerTowersEnabled = config.Bind("AutoRestock", "BerserkerTowersEnabled", false,
             "所有世界：从金库按双倍店价补满狂战士隐士塔空位");
         AutoRestockKnightTowersEnabled = config.Bind("AutoRestock", "KnightTowersEnabled", false,
@@ -232,7 +232,9 @@ public static class ModConfig
         var ammoDescription = new ConfigDescription("全岛弹药目标：现有未消耗弹药（含运输和已装填）与在途采购合计；原生容量不足时等待。自动采购按原价2倍扣款",
             new AcceptableValueRange<int>(1, 200));
         AutoRestockCatapultBarrelsTarget = config.Bind("AutoRestock", "CatapultBarrelsTarget", 15, ammoDescription);
-        AutoRestockFireTowerAmmoTarget = config.Bind("AutoRestock", "FireTowerAmmoTarget", 15, ammoDescription);
+        AutoRestockFireTowerAmmoTarget = config.Bind("AutoRestock", "FireTowerAmmoTarget", 12,
+            new ConfigDescription("全岛火焰塔弹药目标（0–12，0 为关闭）；自动采购按原价2倍扣款",
+                new AcceptableValueRange<int>(0, 12)));
         AutoRestockPeasantsTarget = config.Bind("AutoRestock", "PeasantsTarget", 15,
             new ConfigDescription("无业村民目标：现有Peasant、面包库存、吃面包后招募中的村民及在途采购合计；满架等待，不包含工匠或其他职业",
                 new AcceptableValueRange<int>(1, 200)));
@@ -245,8 +247,10 @@ public static class ModConfig
         AutoRestockBerserkersRightTarget = config.Bind("AutoRestock", "BerserkersRightTarget", 15, sidedTargetDescription);
         AutoRestockCatapultBarrelsLeftTarget = config.Bind("AutoRestock", "CatapultBarrelsLeftTarget", 15, sidedTargetDescription);
         AutoRestockCatapultBarrelsRightTarget = config.Bind("AutoRestock", "CatapultBarrelsRightTarget", 15, sidedTargetDescription);
-        AutoRestockFireTowerAmmoLeftTarget = config.Bind("AutoRestock", "FireTowerAmmoLeftTarget", 15, sidedTargetDescription);
-        AutoRestockFireTowerAmmoRightTarget = config.Bind("AutoRestock", "FireTowerAmmoRightTarget", 15, sidedTargetDescription);
+        var fireTowerSidedDescription = new ConfigDescription("该侧火焰塔弹药目标（0–12，0 为关闭该侧）",
+            new AcceptableValueRange<int>(0, 12));
+        AutoRestockFireTowerAmmoLeftTarget = config.Bind("AutoRestock", "FireTowerAmmoLeftTarget", 12, fireTowerSidedDescription);
+        AutoRestockFireTowerAmmoRightTarget = config.Bind("AutoRestock", "FireTowerAmmoRightTarget", 12, fireTowerSidedDescription);
         SidedTargetsMigrated = config.Bind("AutoRestock", "SidedTargetsMigrated", false,
             "旧全岛目标已迁移到左右侧目标");
         MigrateSidedRestockTargets(config);
@@ -435,25 +439,42 @@ public static class ModConfig
 
     internal static void MigrateSidedRestockTargets(ConfigFile config)
     {
-        if (SidedTargetsMigrated.Value) return;
         bool save = config.SaveOnConfigSet;
+        bool changed = false;
         config.SaveOnConfigSet = false;
         try
         {
-            CopyDefault(AutoRestockNinjasTarget, AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget);
-            CopyDefault(AutoRestockBerserkersTarget, AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget);
-            CopyDefault(AutoRestockCatapultBarrelsTarget, AutoRestockCatapultBarrelsLeftTarget, AutoRestockCatapultBarrelsRightTarget);
-            CopyDefault(AutoRestockFireTowerAmmoTarget, AutoRestockFireTowerAmmoLeftTarget, AutoRestockFireTowerAmmoRightTarget);
-            SidedTargetsMigrated.Value = true;
+            if (!SidedTargetsMigrated.Value)
+            {
+                CopyDefault(AutoRestockNinjasTarget, AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget);
+                CopyDefault(AutoRestockBerserkersTarget, AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget);
+                CopyDefault(AutoRestockCatapultBarrelsTarget, AutoRestockCatapultBarrelsLeftTarget, AutoRestockCatapultBarrelsRightTarget);
+                CopyDefault(AutoRestockFireTowerAmmoTarget, AutoRestockFireTowerAmmoLeftTarget, AutoRestockFireTowerAmmoRightTarget, 12);
+                SidedTargetsMigrated.Value = true;
+                changed = true;
+            }
+            ClampTarget(AutoRestockPapyrusScrollsTarget, 1, 4);
+            ClampTarget(AutoRestockForgeSwordsTarget, 1, 4);
+            ClampTarget(AutoRestockFireTowerAmmoTarget, 0, 12);
+            ClampTarget(AutoRestockFireTowerAmmoLeftTarget, 0, 12);
+            ClampTarget(AutoRestockFireTowerAmmoRightTarget, 0, 12);
         }
         finally { config.SaveOnConfigSet = save; }
-        if (save) config.Save();
+        if (save && changed) config.Save();
 
-        static void CopyDefault(ConfigEntry<int> legacy, ConfigEntry<int> left, ConfigEntry<int> right)
+        static void CopyDefault(ConfigEntry<int> legacy, ConfigEntry<int> left, ConfigEntry<int> right, int max = 200)
         {
-            int value = Math.Clamp(legacy.Value, 0, 200);
-            if (left.Value == 15) left.Value = value;
-            if (right.Value == 15) right.Value = value;
+            int value = Math.Clamp(legacy.Value, 0, max);
+            if (left.Value == 15 || (max == 12 && left.Value == 12)) left.Value = value;
+            if (right.Value == 15 || (max == 12 && right.Value == 12)) right.Value = value;
+        }
+
+        void ClampTarget(ConfigEntry<int> entry, int min, int max)
+        {
+            int value = Math.Clamp(entry.Value, min, max);
+            if (value == entry.Value) return;
+            entry.Value = value;
+            changed = true;
         }
     }
 

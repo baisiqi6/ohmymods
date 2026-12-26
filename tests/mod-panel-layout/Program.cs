@@ -175,11 +175,50 @@ foreach (var test in degenerateCases)
 }
 Console.WriteLine($"PASS {degenerateCases.Length} desktop viewport degenerate cases");
 
-foreach (float rowWidth in new[] { 972f, 600f, 300f, 20f, 8f, 0f })
+foreach (float rowWidth in new[] { 972f, 600f, 400f, 300f, 150f, 100f, 60f, 20f, 8f, 0f })
 {
     float split = ModPanelLayout.CompositeSplitX(rowWidth);
-    float toggleWidth = ModPanelLayout.CompositeToggleWidth(rowWidth);
-    if (toggleWidth > 0f && 4f + toggleWidth > split - 3.999f)
-        throw new InvalidOperationException($"Composite toggle overlaps minus button at width {rowWidth}: {4f + toggleWidth} vs {split}");
+    float squareX = ModPanelLayout.ToggleSquareX(rowWidth);
+    Equal(Math.Max(0f, rowWidth - 34f), squareX);
+    Equal(24f, ModPanelLayout.ToggleSquareSize);
+    var badge = ModPanelLayout.CompositeBadgeRect(rowWidth);
+    var right = ModPanelLayout.CompositeRightToggleHit(rowWidth);
+    var slider = ModPanelLayout.CompositeSliderRange(rowWidth);
+    var parts = ModPanelLayout.CompositeSliderRects(rowWidth);
+
+    Equal(Math.Max(0f, squareX - 10f), badge.X + badge.Width);
+    Equal(badge.Width, ModPanelLayout.CompositeBadgeWidth(rowWidth));
+    Equal(split, slider.Left);
+    Equal(Math.Max(split, badge.X - 8f), slider.Right);
+    if (rowWidth >= 300f)
+    {
+        Equal(Math.Min(150f, rowWidth * .23f), badge.Width);
+        if (right.X > squareX || right.X + right.Width < squareX + ModPanelLayout.ToggleSquareSize)
+            throw new InvalidOperationException($"Right toggle misses the square at width {rowWidth}.");
+    }
+
+    var regions = new (float X, float Width)[]
+    {
+        (Math.Min(4f, split), ModPanelLayout.CompositeToggleWidth(rowWidth)),
+        parts.Minus, parts.Track, parts.Plus, badge, right
+    };
+    foreach (var region in regions)
+    {
+        if (!float.IsFinite(region.X) || !float.IsFinite(region.Width)
+            || region.X < 0 || region.Width < 0 || region.X + region.Width > rowWidth + .001f)
+            throw new InvalidOperationException($"Composite region outside width {rowWidth}: {region}.");
+    }
+    for (int i = 0; i < regions.Length; i++)
+    for (int j = i + 1; j < regions.Length; j++)
+    {
+        var a = regions[i];
+        var b = regions[j];
+        if (a.Width > 0 && b.Width > 0
+            && Math.Min(a.X + a.Width, b.X + b.Width) > Math.Max(a.X, b.X) + .001f)
+            throw new InvalidOperationException($"Composite regions overlap at width {rowWidth}: {a}, {b}.");
+    }
+    foreach (var part in new[] { parts.Minus, parts.Track, parts.Plus })
+        if (part.X < slider.Left - .001f || part.X + part.Width > slider.Right + .001f)
+            throw new InvalidOperationException($"Slider part escapes its range at width {rowWidth}: {part}.");
 }
-Console.WriteLine("PASS 6 composite hit-rect disjoint cases");
+Console.WriteLine("PASS 10 composite right alignment and disjoint hit-rect cases");

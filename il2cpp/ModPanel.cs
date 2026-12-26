@@ -790,13 +790,13 @@ public class ModPanel : MonoBehaviour
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
                 Section(ref y, width, "装备与弹药");
                 RestockControl(ref y, width, "埃及卷轴 · 书铺", 9, ModConfig.AutoRestockPapyrusScrollsEnabled, ModConfig.AutoRestockPapyrusScrollsTarget,
-                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge, minTarget: 1, maxTarget: 10, unitOverride: " 本");
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge, minTarget: 1, maxTarget: 4, unitOverride: " 本");
                 RestockControl(ref y, width, "铁匠铺 · 大铁剑", 10, ModConfig.AutoRestockForgeSwordsEnabled, ModConfig.AutoRestockForgeSwordsTarget,
-                    minTarget: 1, maxTarget: 10, unitOverride: " 把");
+                    minTarget: 1, maxTarget: 4, unitOverride: " 把");
                 SidedRestockControl(ref y, width, "投石车 · 火药桶", 6, ModConfig.AutoRestockCatapultBarrelsEnabled,
                     ModConfig.AutoRestockCatapultBarrelsLeftTarget, ModConfig.AutoRestockCatapultBarrelsRightTarget);
                 SidedRestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
-                    ModConfig.AutoRestockFireTowerAmmoLeftTarget, ModConfig.AutoRestockFireTowerAmmoRightTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
+                    ModConfig.AutoRestockFireTowerAmmoLeftTarget, ModConfig.AutoRestockFireTowerAmmoRightTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, maxTarget: 12);
                 Section(ref y, width, "隐士塔");
                 TowerRestockToggle(ref y, width, "狂战士隐士塔自动补货", PatchEconomy_AutoRestock.RoleBerserkerTower,
                     ModConfig.AutoRestockBerserkerTowersEnabled);
@@ -894,10 +894,9 @@ public class ModPanel : MonoBehaviour
         string badge = ModPanelPermissionPolicy.ResolveBlockedBadge(false, null, onlineReadOnly, false, display);
         Rect row = BeginRow(ref y, width, 44, help);
         using var disabled = new BlockedControlScope(onlineReadOnly);
-        CompositeTitle(row, title, enabled.Value, onlineReadOnly, badge);
-        if (ToggleHit(new Rect(row.x + 4, row.y, ModPanelLayout.CompositeToggleWidth(row.width), row.height), onlineReadOnly))
+        if (CompositeTitle(row, title, enabled.Value, onlineReadOnly, badge))
             enabled.Value = !enabled.Value;
-        float raw = StepSlider(row, value, min, max, step, onlineReadOnly, out bool interacted, out bool dragged);
+        float raw = StepSlider(row, value, min, max, step, onlineReadOnly, out bool interacted, out bool dragged, hasRightToggle: true);
         if (!interacted || onlineReadOnly) return value;
         return dragged ? Math.Clamp(MathF.Round(raw / step) * step, min, max) : raw;
     }
@@ -932,9 +931,9 @@ public class ModPanel : MonoBehaviour
         Rect row = BeginRow(ref y, width, 58, summary);
         var controls = new Rect(row.x, row.y, row.width, 38);
         using var disabled = new BlockedControlScope(effectiveBlocked);
-        CompositeTitle(controls, title + "自动补货", enabled.Value, effectiveBlocked, effectiveBadge ?? target.Value + unit);
-        if (ToggleHit(new Rect(row.x + 4, row.y, ModPanelLayout.CompositeToggleWidth(row.width), 38), effectiveBlocked)) enabled.Value = !enabled.Value;
-        float raw = StepSlider(controls, target.Value, minTarget, maxTarget, 1, effectiveBlocked, out bool interacted, out _);
+        if (CompositeTitle(controls, title + "自动补货", enabled.Value, effectiveBlocked, effectiveBadge ?? target.Value + unit))
+            enabled.Value = !enabled.Value;
+        float raw = StepSlider(controls, target.Value, minTarget, maxTarget, 1, effectiveBlocked, out bool interacted, out _, hasRightToggle: true);
         if (interacted && !effectiveBlocked)
         {
             int next = Math.Clamp((int)MathF.Round(raw), minTarget, maxTarget);
@@ -944,7 +943,7 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void SidedRestockControl(ref float y, float width, string title, int role,
-        ConfigEntry<bool> enabled, ConfigEntry<int> leftTarget, ConfigEntry<int> rightTarget, bool blocked = false)
+        ConfigEntry<bool> enabled, ConfigEntry<int> leftTarget, ConfigEntry<int> rightTarget, bool blocked = false, int maxTarget = 200)
     {
         bool onlineReadOnly = IsOnlineClientReadOnly();
         bool effectiveBlocked = ModPanelPermissionPolicy.IsControlBlocked(blocked, onlineReadOnly, localOnly: false);
@@ -957,21 +956,21 @@ public class ModPanel : MonoBehaviour
             enabled.Value = !enabled.Value;
         using var disabled = new BlockedControlScope(effectiveBlocked);
         string unit = role == 6 || role == 7 ? " 份" : " 人";
-        DrawRestockWing(ref y, width, "左翼目标", leftSummary, unit, leftTarget, effectiveBlocked);
-        DrawRestockWing(ref y, width, "右翼目标", rightSummary, unit, rightTarget, effectiveBlocked);
+        DrawRestockWing(ref y, width, "左翼目标", leftSummary, unit, leftTarget, effectiveBlocked, maxTarget);
+        DrawRestockWing(ref y, width, "右翼目标", rightSummary, unit, rightTarget, effectiveBlocked, maxTarget);
     }
 
     private static void DrawRestockWing(ref float y, float width, string title, string summary, string unit,
-        ConfigEntry<int> target, bool blocked)
+        ConfigEntry<int> target, bool blocked, int maxTarget = 200)
     {
         Rect row = BeginRow(ref y, width, 44, summary);
         GUI.Label(new Rect(22, row.y, width * .46f - 22, 22), title, blocked ? _muted : _label);
         GUI.Label(new Rect(22, row.y + 22, width * .46f - 22, 20), summary, _styles.SmallMuted);
         DrawBadge(row, target.Value + unit, blocked);
-        float raw = StepSlider(row, target.Value, 0, 200, 1, blocked, out bool interacted, out _);
+        float raw = StepSlider(row, target.Value, 0, maxTarget, 1, blocked, out bool interacted, out _);
         if (interacted && !blocked)
         {
-            int next = Math.Clamp((int)MathF.Round(raw), 0, 200);
+            int next = Math.Clamp((int)MathF.Round(raw), 0, maxTarget);
             if (next != target.Value) target.Value = next;
         }
     }
@@ -1003,10 +1002,12 @@ public class ModPanel : MonoBehaviour
         return row;
     }
 
-    private static void DrawBadge(Rect row, string value, bool blocked)
+    private static void DrawBadge(Rect row, string value, bool blocked, bool hasRightToggle = false)
     {
         float width = Math.Min(150, row.width * .23f);
-        Rect badge = new Rect(row.xMax - width - 8, row.center.y - 15, width, 30);
+        float x = row.width - width - 8;
+        if (hasRightToggle) (x, width) = ModPanelLayout.CompositeBadgeRect(row.width);
+        Rect badge = new Rect(row.x + x, row.center.y - 15, width, 30);
         Pixels.Solid(badge, blocked ? _styles.Assets.Disabled : _styles.Assets.Slot);
         GUI.Label(badge, value, blocked ? _styles.LockedBadge : _value);
     }
@@ -1030,29 +1031,50 @@ public class ModPanel : MonoBehaviour
             Pixels.Solid(status, blocked ? _styles.Assets.Disabled : _styles.Assets.Slot);
             GUI.Label(status, badge, _styles.LockedBadge);
         }
-        Pixels.DrawToggleSquare(new Rect(width - 34, row.center.y - 12, 24, 24), enabled, blocked);
+        Pixels.DrawToggleSquare(new Rect(row.x + ModPanelLayout.ToggleSquareX(width), row.center.y - ModPanelLayout.ToggleSquareSize / 2,
+            ModPanelLayout.ToggleSquareSize, ModPanelLayout.ToggleSquareSize), enabled, blocked);
         using var disabled = new BlockedControlScope(blocked);
         return ToggleHit(row, blocked);
     }
 
-    private static void CompositeTitle(Rect row, string title, bool enabled, bool blocked, string badge)
+    private static bool CompositeTitle(Rect row, string title, bool enabled, bool blocked, string badge)
     {
-        Pixels.DrawToggleSquare(new Rect(10, row.center.y - 12, 24, 24), enabled, blocked);
-        GUI.Label(new Rect(38, row.y, Math.Max(0f, ModPanelLayout.CompositeSplitX(row.width) - 42f), row.height), title, blocked ? _muted : _label);
-        DrawBadge(row, badge, blocked);
+        float split = ModPanelLayout.CompositeSplitX(row.width);
+        GUI.Label(new Rect(row.x + 8, row.y, Math.Max(0f, split - 16f), row.height), title, blocked ? _muted : _label);
+        DrawBadge(row, badge, blocked, hasRightToggle: true);
+        Pixels.DrawToggleSquare(new Rect(row.x + ModPanelLayout.ToggleSquareX(row.width), row.center.y - ModPanelLayout.ToggleSquareSize / 2,
+            ModPanelLayout.ToggleSquareSize, ModPanelLayout.ToggleSquareSize), enabled, blocked);
+
+        var right = ModPanelLayout.CompositeRightToggleHit(row.width);
+        bool titleHit = ToggleHit(new Rect(row.x + Math.Min(4f, split), row.y, ModPanelLayout.CompositeToggleWidth(row.width), row.height), blocked);
+        bool rightHit = ToggleHit(new Rect(row.x + right.X, row.y, right.Width, row.height), blocked);
+        return titleHit || rightHit;
     }
 
-    private static float StepSlider(Rect row, float value, float min, float max, float step, bool blocked, out bool interacted, out bool dragged)
+    private static float StepSlider(Rect row, float value, float min, float max, float step, bool blocked,
+        out bool interacted, out bool dragged, bool hasRightToggle = false)
     {
-        float x = ModPanelLayout.CompositeSplitX(row.width), right = row.xMax - Math.Min(150, row.width * .23f) - 16;
+        float x = row.x + ModPanelLayout.CompositeSplitX(row.width), right = row.xMax - Math.Min(150, row.width * .23f) - 16;
         Rect minus = new Rect(x, row.center.y - 14, 30, 28);
         Rect plus = new Rect(right - 30, minus.y, 30, 28);
+        Rect track = new Rect(minus.xMax + 5, row.center.y - 12, Math.Max(1, plus.x - minus.xMax - 10), 24);
+        if (hasRightToggle)
+        {
+            var parts = ModPanelLayout.CompositeSliderRects(row.width);
+            if (parts.Minus.Width <= 0f)
+            {
+                interacted = dragged = false;
+                return value;
+            }
+            minus = new Rect(row.x + parts.Minus.X, minus.y, parts.Minus.Width, minus.height);
+            plus = new Rect(row.x + parts.Plus.X, plus.y, parts.Plus.Width, plus.height);
+            track = new Rect(row.x + parts.Track.X, track.y, parts.Track.Width, track.height);
+        }
         bool dec = GUI.Button(minus, "−", _button) && !blocked;
         bool inc = GUI.Button(plus, "+", _button) && !blocked;
         if (dec) value = Math.Max(min, value - step);
         if (inc) value = Math.Min(max, value + step);
-        float raw = ReadFlagSlider(new Rect(minus.xMax + 5, row.center.y - 12, Math.Max(1, plus.x - minus.xMax - 10), 24),
-            value, min, max, out dragged);
+        float raw = ReadFlagSlider(track, value, min, max, out dragged);
         interacted = dec || inc || dragged;
         return dragged ? raw : value;
     }

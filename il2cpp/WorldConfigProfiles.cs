@@ -178,7 +178,7 @@ internal static class WorldConfigPresets
             AutoRestockPeasantsTarget = 15,
             AutoRestockFarmersTarget = 15,
             AutoRestockCatapultBarrelsTarget = 15,
-            AutoRestockFireTowerAmmoTarget = 15,
+            AutoRestockFireTowerAmmoTarget = 12,
             AutoRestockMusketeersTarget = 15,
             AutoRestockPapyrusScrollsEnabled = false,
             EgyptFleetBoatsEnabled = false,
@@ -194,8 +194,8 @@ internal static class WorldConfigPresets
             AutoRestockBerserkersRightTarget = 15,
             AutoRestockCatapultBarrelsLeftTarget = 15,
             AutoRestockCatapultBarrelsRightTarget = 15,
-            AutoRestockFireTowerAmmoLeftTarget = 15,
-            AutoRestockFireTowerAmmoRightTarget = 15,
+            AutoRestockFireTowerAmmoLeftTarget = 12,
+            AutoRestockFireTowerAmmoRightTarget = 12,
             IslandMapEnabled = true,
             ZhugeKongmingEnabled = true,
             TeleporterNetworkEnabled = true
@@ -300,18 +300,18 @@ internal static class WorldConfigPresets
         raw.AutoRestockPeasantsTarget = Math.Clamp(raw.AutoRestockPeasantsTarget, 1, 200);
         raw.AutoRestockFarmersTarget = Math.Clamp(raw.AutoRestockFarmersTarget, 1, 200);
         raw.AutoRestockCatapultBarrelsTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsTarget, 1, 200);
-        raw.AutoRestockFireTowerAmmoTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoTarget, 1, 200);
+        raw.AutoRestockFireTowerAmmoTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoTarget, 0, 12);
         raw.AutoRestockMusketeersTarget = Math.Clamp(raw.AutoRestockMusketeersTarget, 1, 200);
-        raw.AutoRestockPapyrusScrollsTarget = Math.Clamp(raw.AutoRestockPapyrusScrollsTarget, 1, 10);
-        raw.AutoRestockForgeSwordsTarget = Math.Clamp(raw.AutoRestockForgeSwordsTarget, 1, 10);
+        raw.AutoRestockPapyrusScrollsTarget = Math.Clamp(raw.AutoRestockPapyrusScrollsTarget, 1, 4);
+        raw.AutoRestockForgeSwordsTarget = Math.Clamp(raw.AutoRestockForgeSwordsTarget, 1, 4);
         raw.AutoRestockNinjasLeftTarget = Math.Clamp(raw.AutoRestockNinjasLeftTarget, 0, 200);
         raw.AutoRestockNinjasRightTarget = Math.Clamp(raw.AutoRestockNinjasRightTarget, 0, 200);
         raw.AutoRestockBerserkersLeftTarget = Math.Clamp(raw.AutoRestockBerserkersLeftTarget, 0, 200);
         raw.AutoRestockBerserkersRightTarget = Math.Clamp(raw.AutoRestockBerserkersRightTarget, 0, 200);
         raw.AutoRestockCatapultBarrelsLeftTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsLeftTarget, 0, 200);
         raw.AutoRestockCatapultBarrelsRightTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsRightTarget, 0, 200);
-        raw.AutoRestockFireTowerAmmoLeftTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoLeftTarget, 0, 200);
-        raw.AutoRestockFireTowerAmmoRightTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoRightTarget, 0, 200);
+        raw.AutoRestockFireTowerAmmoLeftTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoLeftTarget, 0, 12);
+        raw.AutoRestockFireTowerAmmoRightTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoRightTarget, 0, 12);
 
         if (biomeIndex != WorldConfigProfiles.GreeceBiomeIndex)
         {
