@@ -401,25 +401,17 @@ public class ModPanel : MonoBehaviour
             GUI.color = GUI.backgroundColor = GUI.contentColor = Color.white;
             GUI.enabled = true;
 #endif
-            // At 1280x720 this keeps 22px text and a 1232x672 panel; smaller screens scale together, larger ones cap at 1240x940.
+            // Preserve the 720p/1080p layout and scale the entire panel on larger desktop displays.
 #if IL2CPP
-            float scale = Il2CppFastRead.MinF(1f, Il2CppFastRead.MinF(Il2CppFastRead.ScreenWidth() / 1120f, Il2CppFastRead.ScreenHeight() / 720f));
-            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
-            float canvasWidth = Il2CppFastRead.ScreenWidth() / scale;
-            float canvasHeight = Il2CppFastRead.ScreenHeight() / scale;
-            float width = Il2CppFastRead.MinF(1240f, canvasWidth - 48f);
-            float height = Il2CppFastRead.MinF(940f, canvasHeight - 48f);
+            var viewport = new ModPanelLayout.DesktopViewport(Il2CppFastRead.ScreenWidth(), Il2CppFastRead.ScreenHeight());
+            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(viewport.Scale);
 #else
-            float scale = Mathf.Min(1f, Mathf.Min(Screen.width / 1120f, Screen.height / 720f));
-            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
-            float canvasWidth = Screen.width / scale;
-            float canvasHeight = Screen.height / scale;
-            float width = Mathf.Min(1240f, canvasWidth - 48f);
-            float height = Mathf.Min(940f, canvasHeight - 48f);
+            var viewport = new ModPanelLayout.DesktopViewport(Screen.width, Screen.height);
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(viewport.Scale, viewport.Scale, 1f));
 #endif
-            Rect panel = new Rect((canvasWidth - width) / 2f, (canvasHeight - height) / 2f, width, height);
+            Rect panel = new Rect(viewport.PanelX, viewport.PanelY, viewport.PanelWidth, viewport.PanelHeight);
             GUI.BeginGroup(panel);
-            try { DrawPanel(width, height); }
+            try { DrawPanel(viewport.PanelWidth, viewport.PanelHeight); }
             finally { GUI.EndGroup(); }
         }
         catch (Exception ex)
