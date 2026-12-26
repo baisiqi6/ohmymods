@@ -407,6 +407,36 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四路程序集 `AssemblyFileVersion`（`11.19.2.0`）与 `AssemblyInformationalVersion`（`11.19.2+<最终合入SHA>`）、Git 标签 `v11.19.2`、四份公开包名、`RELEASE_MANIFEST_v11.19.2_*.json` 与 `release/MOD_V11.19.2版本更新说明.txt` 统一使用 `11.19.2`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、五份产物（4 份公开纯 Mod ZIP + 私有 `android-253-beta.14` APK）体积与 SHA-256、Mac `2.5.3` Mono 洁净解包 `--check-only` 与 ARM64 实机冷启冒烟、Windows 归档与双端隔离副本热部署情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建全部产物并核验 DLL 元数据精确等于 `11.19.2+<最终合入SHA>`、内置资源桌面 `358` / Android `112`、Android `2.5.3` & `2.5.4` `AdapterTests --strict`（`3817/0`）双向零失配、零游戏文件泄漏扫描 0 命中后再打标发布。Windows `2.5.5` 2K/4K 与 Mac Retina 现场观感复核、Android `2.5.4` 纯 Mod 真机实测及既有仅单机边界均如实列明。
 
+## Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono + Android 2.5.3 / 2.5.4 全端 11.20.0 批次（2026-12-26）
+
+- 用户已预授权基于 `v11.19.2`（`8e1f7d5d`）至最新默认主干 `origin/main @ b4479bdb` 精确纳入的 7 笔已审合提交，按两段式发版纪律（先发准备 PR 至 `main` 审合，再基于最终合入 SHA 干净重建全部产物并打标发布）推出全端 MINOR 正式版 **`v11.20.0`**（含 Windows `2.5.1–2.5.5` x64 IL2CPP、Mac `2.5.3` Mono 兼 `2.4.7`、Android `2.5.3` 与 `2.5.4` 纯 Mod 产物 A、同步升级《MOD V11.20.0 玩法图鉴》HTML / PDF，以及仅本地与 Windows 私有归档的 `android-253-beta.15` APK）。本批包含多项向后兼容新功能、32 PPU 高清像素重绘、Android 内存与贴图深度瘦身及战斗/接地修复，无旧存档或既有配置破坏（桌面按世界独立配置档由 `93` 扩至 **`101`** 项，`ModConfig.cs` 共 **`113`** 项 `Bind`，自动补货由 `13` 类 `17` 通道扩至 **`15` 类 `20` 通道**；Android 设备配置由 `111` 扩至 **`120`** 项，Harmony Hook owners 由 `593` 扩至 **`595`** + 5 条常规 ARM64 NativeDetour 与 1 条按需 `Mover.Update`；内置像素资源保持桌面 **`358`** / Android **`112`**，且三端 DLL 体积因大图下采样瘦身约 `850 KB`；共享联机总线保持 **`Channel 1..19`** 且 Channel 1 `CoopConfigSync` 同步全部 8 项新增分世界配置）：
+  1. **三端新增「神器增强」、长枪/标枪自动补货与国民厅聚落接地修复（Issue `#800` / PR `#802`，`9bd7bf7b`）**：
+     - 三端 F5「神器」页与 Android 玩家页新增「神器增强」（总开关 `ArtefactBoostEnabled` 默认关）：雷神之锤落雷数支持 `6(原版)/10/15/20/25` 档位并压缩落雷间隔、动态扩容 `LightningStrike` 对象池至 `count + 4`；阿耳忒弥斯之弓箭数支持 `6(原版)/12/18/24/30/36` 档位并动态扩容 `ArtemisArrow` 对象池至 `count + 4`（`PatchDivine_ArtefactBoost` 在 `ItemOfPower.OnEnable` 与 `TriggerItemAbility` 生效，新增 1 个 Hook owner / 2 个目标；连同 `#798` 盾墙动态槽 `Formation_StartRecruiting_ShieldWallTotem_Patch` 新增 1 个 Hook owner，Android 2.5.3/2.5.4 Hook owners 共由 `593` 扩至 `595`）；
+     - 三端「自动补货」扩充至 **`15` 类 / `20` 通道**：新增「长枪兵 · 长矛（左右翼独立目标 `0–200`，默认 `15`）」与「标枪兵 · 标枪（全岛单目标 `1–200`，仅埃及可用，默认 `15`）」，以上 8 项均纳入 `world-profiles.v1.json` 分世界持久化与 `CoopConfigSync` Channel 1 同步；
+     - 修复国民厅村庄/城镇建筑贴图接地高度下沉问题：`CitizenSettlementPolicy.ResolveGroundY` 改用 `World.GroundCollider.bounds.max.y`（缺失回退 `0.875f`）对齐地表；
+  2. **Android 跨世界内存/贴图 GPU-only 瘦身、稳态日志止噪与可选 60 / 90 / 120 FPS 帧率上限（Issue `#793` / PR `#797`，`64f79f6b`）**：
+     - 跨世界坐骑、神器与埃及舰队小船按需懒加载并在切世卸载时释放缓存；3 张 `1774×887` 地图坐骑大图下采样至 `444×222`；21 条路径启用 `markNonReadable=true` 及 14 张图集读后 `Apply(false, true)` 释放 CPU 贴图镜像（实测 `-122~182 MB PSS`、冷启提速 `21.3%`、HWM 降 `215 MB`）；
+     - 抑制 `[CrossWorldMount]/[GuardRank]/[KnightStyle]` 高频重复日志，Android HUD `OnGUI` 限流至 `Repaint`，`android/Probe.cs` 改为编译期生成的 `ProbeBuildInfo.Version` 自动同步 `.csproj` 版本；
+     - Android 悬浮面板首页新增设备本地「帧率上限」步进项（`60(默认) / 90 / 120 FPS`，持久化于 `MelonPreferences.cfg` 的 `TargetFrameRate`，通过 Android API 30+/31+ `Surface.setFrameRate` JNI 投票并支持切后台刷新）；
+  3. **巨臂抛掷怪 32 PPU 高清重绘与战斗/编队/射程/越墙综合修复（Issue `#799` / PR `#803` `ed585072` + Issue `#798` / PR `#801` `537de844`）**：
+     - 巨臂抛掷怪原造型 1:1 忠实升格为 **`96×72 @ 32 PPU`** 高清像素图集（`il2cpp/Assets/GreedHurlerAtlas.png`，`768×504`、`8×7` 格 `55` 有效帧、`48,093 B`，凶悍锯齿尖牙 + 肌肉纹理 + 对标原版 Boss 的 `12` 帧 `1.65s` 丝滑熔塌死亡动画，SHA-256 `344fc1992118f2b3f6aa526409891896ad9a0160ba1ef5126aec88fe8411f225`）；
+     - 巨臂抛掷怪受击改为原版同款 `0.2s` 暗红淡出、血量继承原生 `Boss` `150` 血、移速采用方案 A（`1.0×` 原生速度，接战前封顶 `1.60`）；
+     - 盾墙编队动态扩容 `5..12` 槽（覆盖原生北境与移植世界）；自由弓手与骑士随从夜间守墙站位按 2.5.3 实测射程 `5.5` 前移；中世纪散射额外箭新增 `ParabolaCast` 越墙校验；
+  4. **埃及标枪兵脱管射击/攻击协程幽灵分裂修复（Issue `#795` / PR `#796`，`c71b0b3b`）**：
+     - 修复埃及标枪兵脱管射击/攻击协程导致的幽灵抛掷分裂并清理失效商店引用；
+  5. **开源许可证补齐与仓库默认集成主干切换（`#297` `59467935` + `b4479bdb`）**：
+     - 补齐原创 Mod 代码 MIT `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `README.md`；仓库默认集成主干由 `release/v9.5.13` 正式切换为 **`main`**。
+  整批包含多项向后兼容玩家可见新功能且无旧存档或配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.19.2` → **`11.20.0`**。
+- 本批在单一 GitHub Public Release `v11.20.0` 提供 **4 份 100% 独立纯 Mod 正式包**、构建清单、中文更新/玩法说明及同步升级的《MOD V11.20.0 玩法图鉴》（HTML / PDF）（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.5 x64（IL2CPP）**：`KingdomEnhancedMod_v11.20.0_Windows251-255_x64.zip`；
+  2. **Mac 2.5.3 Mono（Universal 2，兼容 2.4.7）**：`KingdomEnhancedMod_v11.20.0_Mac253_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.20.0_Android253_PureMod.zip`；
+  4. **Android 2.5.4 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.20.0_Android254_PureMod.zip`（与 `2.5.3` 通过编译元数据与发版前 `AdapterTests --strict` 双向门控严格分包；运行时无自动拒装拦截，请玩家按设备游戏版本手动选用）；
+  5. **视觉玩法图鉴**：`MOD_V11.20.0玩法图鉴.html` 与 `MOD_V11.20.0玩法图鉴.pdf`。
+  一体化私测 APK `android-253-beta.15`（基于 `ca4d` `2.5.3` 底座、`versionCode=25978` 与长期私钥 `8d2067e5...`）仅归档于本机 `.local/releases/android-253-beta.15/` 与 Windows `E:\ohmymods-releases\v11.20.0\android-253-beta.15\`，绝不入仓亦绝不上传 GitHub Release；严禁绕过 `2.5.4` 原厂 PairIP。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（`android/Probe.cs` 经 `ProbeBuildInfo.Version` 自动继承 `11.20.0`）、四路程序集 `AssemblyFileVersion`（`11.20.0.0`）与 `AssemblyInformationalVersion`（`11.20.0+<最终合入SHA>`）、Git 标签 `v11.20.0`、四份公开包名、`RELEASE_MANIFEST_v11.20.0_*.json`、`release/MOD_V11.20.0版本更新说明.txt`、`release/MOD_V11.20.0功能与玩法说明.md` 与《MOD V11.20.0 玩法图鉴》统一使用 `11.20.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 `main` PR 审合、tag、GitHub Release、五份产物（4 份公开纯 Mod ZIP + 私有 `android-253-beta.15` APK）与图鉴体积/SHA-256、Mac `2.5.3` Mono 洁净解包 `--check-only` 与 ARM64 实机冷启冒烟、Windows 归档与空闲副本热更情况以第二阶段终版发布回执为准。正式合入 `main` 后，须基于最终合入 SHA 干净重建全部产物并核验 DLL 元数据精确等于 `11.20.0+<最终合入SHA>`、内置资源桌面 `358` / Android `112`、Android `2.5.3` & `2.5.4` `AdapterTests --strict`（`3946/0`）双向零失配、零游戏文件泄漏扫描 0 命中后再打标发布。Android `90/120 FPS` 不同厂商高刷屏实机表现、Android `2.5.4` 纯 Mod 真机实测、Steam 双人联机长局、Intel x86_64 实体 Mac 及既有仅单机边界均如实列明。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。

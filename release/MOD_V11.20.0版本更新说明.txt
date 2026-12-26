@@ -1,0 +1,74 @@
+Kingdom Enhanced Mod 11.20.0 — Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono（兼容 2.4.7）+ Android 2.5.3 / 2.5.4 全端正式版（神器增强 + 长枪/标枪自动补货 + Android 内存瘦身与 60/90/120 FPS + 巨臂抛掷怪 32 PPU 重绘与战斗编队综合修复）
+
+本批基于 v11.19.2（8e1f7d5d）至仓库新默认集成主干 origin/main @ b4479bdb 精确纳入的 7 笔已审合提交，发布全端 MINOR 正式版（4 份公开纯 Mod 正式包 + 升级版《MOD V11.20.0 玩法图鉴》HTML / PDF）。本批包含多项向后兼容新功能、32 PPU 高清重绘、Android 内存与贴图深度瘦身及战斗/接地修复，完全兼容旧存档与既有配置（桌面按世界独立配置扩至 101 项、ModConfig 共 113 项 Bind、自动补货扩至 15 类 20 通道；Android 配置扩至 120 项、Harmony Hook owners 扩至 595 + 5 条常规 ARM64 NativeDetour；内置像素资源保持桌面 358 / Android 112，且因地图大图下采样三端 DLL 体积均瘦身约 850 KB；共享联机总线保持 Channel 1..19，Channel 1 同步新增 8 项分世界配置）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.19.2 → v11.20.0。
+
+【发布矩阵与合规红线】
+- Windows 2.5.1–2.5.5 x64（IL2CPP，基于 2.5.5 Build 26092 底座）、Mac 2.5.3 Mono（Universal 2，兼容 2.4.7 Mono）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.5.4 纯 Mod（产物 A，versionCode=26034）同步发布，并随 Release 附带新版《MOD V11.20.0 玩法图鉴》（HTML / PDF）；
+- Android 2.5.3 与 2.5.4 两份纯 Mod 包通过编译期元数据与发版前 AdapterTests --strict（3946/0）双向校验严格分包（运行时无自动拒装拦截，请玩家务必按设备实际游戏版本手动选用对应压缩包，切勿混装）；
+- 私有签名 APK android-253-beta.15（基于 ca4d 2.5.3 底座与长期私钥 8d2067e5...）仅归档于本机与 Windows 私有归档目录，严禁上传 GitHub Release；严禁绕过 2.5.4 原厂 PairIP；
+- 全部 4 份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。
+
+一、本批核心更新内容（精确对应 v11.19.2..b4479bdb 共 7 笔提交）
+
+1. 三端新增「神器增强」、长枪/标枪自动补货与国民厅聚落接地修复（#800 / PR #802，9bd7bf7b）：
+   - 新增「神器增强」（三端 F5「神器」页 / Android 玩家页，总开关默认关，开启后下次使用或切档实时生效）：
+     * 雷神之锤落雷数可选 6（原版）/ 10 / 15 / 20 / 25 档，自动压缩落雷间隔并动态扩容 LightningStrike 对象池至 count + 4；
+     * 阿耳忒弥斯之弓箭数可选 6（原版）/ 12 / 18 / 24 / 30 / 36 档，自动动态扩容 ArtemisArrow 对象池至 count + 4；
+   - 三端「自动补货」由 13 类 / 17 通道扩充至 15 类 / 20 通道：
+     * 新增「长枪兵 · 长矛」（左右翼独立目标 0–200 人，默认 15，设为 0 关闭单侧）；
+     * 新增「标枪兵 · 标枪」（全岛单目标 1–200 人，默认 15，仅埃及可用，非埃及自动灰显锁定）；
+     * 以上 8 项新增开关/参数全部接入分世界配置档（桌面 world-profiles.v1.json 扩至 101 项）与 CoopConfigSync Channel 1 主客同步；
+   - 修复国民厅村庄/城镇建筑贴图接地高度下沉问题：统一按 World.GroundCollider.bounds.max.y（缺省回退 0.875f）对齐地表。
+
+2. Android 跨世界内存与贴图 GPU-only 瘦身、稳态日志止噪与可选 60 / 90 / 120 FPS（#793 / PR #797，64f79f6b）：
+   - 跨世界坐骑、神器与埃及舰队小船改为按需懒加载，切世卸载时即时释放缓存（保留银行助手 PoolManager 归属与坐骑技能同步池契约）；
+   - 3 张超大 1774×887 地图坐骑 PNG 下采样至 444×222；21 条纹理路径启用 markNonReadable=true、14 张图集读后调用 Apply(false, true) 释放 CPU 镜像内存（真机实测 -122~182 MB PSS、冷启提速 21.3%、峰值内存 HWM 降 215 MB）；
+   - 抑制 [CrossWorldMount]/[GuardRank]/[KnightStyle] 高频重复日志，Android HUD OnGUI 限流至 Repaint，android/Probe.cs 版本自动由 ProbeBuildInfo.Version 与 csproj 保持一致；
+   - Android 悬浮面板首页新增设备本地「帧率上限」步进项：60 FPS（默认省电稳定）/ 90 FPS / 120 FPS（持久化于 MelonPreferences.cfg 的 TargetFrameRate，通过 Android API 30+/31+ Surface.setFrameRate JNI 投票并在切后台返回时重新生效；高刷档位需设备支持高刷且系统/游戏助手未锁 60 Hz）。
+
+3. 巨臂抛掷怪 32 PPU 高清像素重绘（#799 / PR #803，ed585072）：
+   - 按原造型 1:1 忠实升格为 96×72 @ 32 PPU 高清像素图集（GreedHurlerAtlas.png：768×504、8×7 网格共 55 有效帧、48,093 B，SHA-256 344fc1992118f2b3f6aa526409891896ad9a0160ba1ef5126aec88fe8411f225）；
+   - 新增凶悍锯齿尖牙与肌肉线条细节，以及对标原版 Boss 节奏的 12 帧（1.65s）丝滑熔塌死亡动画。
+
+4. 巨臂抛掷怪平衡手感 + 盾墙动态槽位 + 2.5.3 夜间守墙射程 + 散射越墙校验（#798 / PR #801，537de844）：
+   - 巨臂抛掷怪改为原版同款 0.2s 暗红受击淡出、继承原生 Boss 150 血量、移速改为方案 A（1.0× 原生移速，接战前封顶 1.60）；
+   - 盾墙图腾编队槽位支持 5..12 槽动态扩容（同时覆盖原生北境与跨世界移植场景）；
+   - 自由弓手与骑士随从夜间守墙站位按 2.5.3 实测射程 5.5 向前校准；
+   - 中世纪弓手散射额外箭新增 ParabolaCast 越墙校验，减少无效撞墙箭。
+
+5. 埃及标枪兵脱管射击/攻击协程幽灵分裂修复（#795 / PR #796，c71b0b3b）：
+   - 停止埃及标枪兵脱管的射击/攻击协程，根治由此触发的幽灵抛掷分裂问题，并清理失效商店引用。
+
+6. 开源许可证补齐与默认主干切换（#297 59467935 + b4479bdb）：
+   - 仓库补齐 MIT LICENSE、THIRD_PARTY_NOTICES.md 与 README.md，明晰自有 Mod 代码开源授权与第三方组件边界；
+   - 仓库默认集成主干正式由 release/v9.5.13 切换至 main。
+
+二、四份公开纯 Mod 包与图鉴安装升级指引（操作前务必先备份存档与配置）
+
+【A. Windows 2.5.1–2.5.5 x64（KingdomEnhancedMod_v11.20.0_Windows251-255_x64.zip）】
+1. 完全退出游戏，备份存档及 BepInEx\config\。
+2. 若游戏刚通过 Steam 更新至 2.5.3 / 2.5.5：先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 目录，再将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）；游戏本体未变且已装旧版者直接解压覆盖即可。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.20.0 build=11.20.0。
+
+【B. Mac 2.5.3 Mono（兼容 2.4.7，KingdomEnhancedMod_v11.20.0_Mac253_Mono.zip）】
+1. 仅适用于 Mac 2.5.3 或 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录再迁回个人配置（绝不修改 .app）。
+2. 浏览器下载后仅对 3 个入口文件非递归解除 Gatekeeper 隔离：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.20.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.20.0 build=11.20.0 loading...。
+
+【C. Android 2.5.3 纯 Mod（产物 A：KingdomEnhancedMod_v11.20.0_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）！切勿装入 2.5.4 设备。
+- 完全退出游戏后将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+
+【D. Android 2.5.4 纯 Mod（产物 A：KingdomEnhancedMod_v11.20.0_Android254_PureMod.zip）】
+- 仅适用于已自行配置兼容 LemonLoader 的 Android 2.5.4（versionCode=26034）设备！切勿装入 2.5.3 设备。
+- 本公开包严格仅含 2.5.4 纯 Mod DLL 与校验说明（不含游戏 APK、LemonLoader 或任何 PairIP 绕过组件）；部署路径同上。
+
+【E. 视觉玩法图鉴】
+- 随 GitHub Release v11.20.0 同步提供离线《MOD_V11.20.0玩法图鉴.html》（含 32 PPU 巨臂抛掷怪 12 帧熔塌死亡动图等交互图鉴）与《MOD_V11.20.0玩法图鉴.pdf》（高清静态版）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口：四路 Release 构建（mac253-mono / win255 / android253 / android254 全 0W/0E）、80 套现役核心回归全过（含 artefact-boost 65/0、AdapterTests --strict 2.5.3 & 2.5.4 双版 3946/0 与双向交叉拒装复核、greed-hurler 16/16、shieldwall-totem 52/0、archer-night-band 48/0、archer-options-combat 101/0、expedition-follow 201/0、javelin-fission-fix 205/0、auto-restock 225/0、auto-restock-counts 107/0、citizen-settlement 115/0、night-departure 117/0、MonoCompatTests 17/17、mod-panel-layout 6/6 等）、零游戏文件泄漏检查及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式合入 main 后，须基于最终合入 SHA 干净重建全部 5 份产物（4 份公开纯 Mod ZIP + 私有 android-253-beta.15 APK）与图鉴，逐包核验 DLL 元数据精确匹配 11.20.0+<最终合入SHA>、内置资源保持桌面 358 / Android 112、Mac 严格 4 DLL / 0 冲突 shim 及隔离洁净解包冷启冒烟后再打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.20.0 与 RELEASE_MANIFEST_v11.20.0_*.json 为准。
+- 持续观察与既定边界：Android 90/120 FPS 在不同厂商高刷屏下的实际帧率上限与功耗、Android 2.5.4 纯 Mod 真机实测、Steam 双人联机跨岛长局、Intel x86_64 实体 Mac 及既定仅单机边界（十金币天朝宫廷、自动上门收税、普通弩手/英雄弓手举旗后排在线扩编）均持续观察。
