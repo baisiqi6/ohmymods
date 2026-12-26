@@ -4,7 +4,7 @@
 
 ## 1. 定位与权限边界
 
-- **你拥有什么**：本任务对应的 GitHub Issue、独立 worktree（`/Users/Admin/projects/ohmymods-wt/<slug>`）、独立任务分支（从 `origin/release/v9.5.13` 切出）、以及从侦查 → 实现 → 自测/全量构建 → 独立红队审查 → `commit / push / 开 PR` 的完整端到端所有权。
+- **你拥有什么**：本任务对应的 GitHub Issue、独立 worktree（`/Users/Admin/projects/ohmymods-wt/<slug>`）、独立任务分支（从 `origin/main` 切出）、以及从侦查 → 实现 → 自测/全量构建 → 独立红队审查 → `commit / push / 开 PR` 的完整端到端所有权。
 - **严禁事项（防止并发会话互相踩踏）**：
   1. **只读主目录**：绝不修改 `/Users/Admin/projects/ohmymods`（只作 `git fetch` / `git worktree add` 与只读参考）。
   2. **绝不私自 merge 或部署 Windows**：合并 PR、关闭 Issue、部署到 Windows 2.5.1 双副本（`E:\ohmymods-251-pharaoh` / `E:\ohmymods-251-greece`，遵循 [runbook.md](runbook.md#windows-251-双副本蓝绿滚动部署ab-rolling-deploy2026-12-10-定案) 的「按进程路径精确判活、只更空闲槽不打断在玩局」蓝绿滚动部署规范）与清理共享测试环境一律由 `ohmymods-总控` 串行执行，避免并行会话互相覆盖 DLL 或污染存档。
@@ -56,10 +56,10 @@
 从对应 GitHub Issue 认领与恢复。公开方案、验证和回执挂对应 Issue / PR。私密或大体积恢复材料放在 `$MYHARNESS_ROOT/projects/ohmymods/recovery/`。
 
 1. **一手侦查（彻底且聚焦）**：先读 [module-index.md](module-index.md) 锁定目标文件，并优先直接检索本地 `.local/decompiled/{win-251,mac-240}/Assembly-CSharp/` 纯文本镜像做完整依赖链与跨版本 ABI 核验（保持彻底严谨、绝不偷工减料；避免逐类反复启动 `ilspycmd` 或在无关职业/旧历史回执上发散）。若遇到用户未拍板的重大产品/契约分歧，直接在当前会话向用户提问或发 `send_message` 给总控对齐，绝不瞎猜。
-2. **隔离工作树**：`git -C /Users/Admin/projects/ohmymods fetch origin release/v9.5.13`，从最新 `origin/release/v9.5.13` 建独立 worktree 与分支。
+2. **隔离工作树**：`git -C /Users/Admin/projects/ohmymods fetch origin main`，从最新 `origin/main` 建独立 worktree 与分支。
 3. **实现与自测**：满足触发线（≥3 文件、>50 行、涉及状态机/对象池/存档/跨模块接口、或需补回归测试）即委派 Codex `gpt-6.2-sol high` 实现（附 5 项防绕圈契约）；**绝不轻信 Worker 摘要**，Operator 必须逐行核对 `git diff` 并亲跑回归测试 + 3 端最新 Release 构建（`win251 / mac247-mono / android253`）。
 4. **独立对抗审查**：涉及行为契约、编队/对象池、存档、身份、跨平台或性能改动时，强制启动独立新会话 `gpt-6.3-astra high`（`--sandbox read-only`）盲审（不注入 Operator 辩护叙事），回盘一手事实裁决每一条发现；常规/瘦身/UI/文档类改动可选 `Gemini 4 Carbon (High)`。
-5. **交付建 PR**：确认无未追踪垃圾文件与红线违规后，独立分支 `commit`、`push`，用 `gh pr create --base release/v9.5.13` 开 PR（正文写明 `Closes #<Issue>`、改动摘要、测试/3 端最新构建/Astra 模型事件证据与实机验证点）。
+5. **交付建 PR**：确认无未追踪垃圾文件与红线违规后，独立分支 `commit`、`push`，用 `gh pr create --base main` 开 PR（正文写明 `Closes #<Issue>`、改动摘要、测试/3 端最新构建/Astra 模型事件证据与实机验证点）。
 6. **回执总控**：调用原生 `send_message` 向 `ohmymods-总控`（附带己方 `$ANTIGRAVITY_CONVERSATION_ID`）发送标准结项回执：
    - PR 链接、分支名、worktree 路径、commit SHA；
    - 触及文件清单（特别标出是否动到共享文件）；
@@ -75,10 +75,10 @@
 你是本项目本次专项的独立 Operator（任务：<标题>）。
 1. 先必读 docs/project-harness/specialist-operator-guide.md 并严格遵守其中全部流程、工具链与防踩踏红线。
 2. 总控回执坐标：ANTIGRAVITY_CONVERSATION_ID=<总控ID>（遇共享文件冲突、未决重大分歧，或完成 PR 准备合并部署时，用原生 send_message 回执并附带己方 $ANTIGRAVITY_CONVERSATION_ID）。
-3. 任务与基线：Issue #<N>，从 origin/release/v9.5.13 @ <SHA> 创建独立 worktree /Users/Admin/projects/ohmymods-wt/<slug> 与分支 <branch>。
+3. 任务与基线：Issue #<N>，从 origin/main @ <SHA> 创建独立 worktree /Users/Admin/projects/ohmymods-wt/<slug> 与分支 <branch>。
 4. 用户已拍板需求与约束：<精确规格、边界、非目标>。
 5. 侦查起点与并行避让：<核心代码/2.5.1 interop 线索>；<当前其他活跃会话占用的文件清单>。
-6. 交付定义：完成实现 + Operator 逐行 diff 审计 + 回归与 3 端最新 Release 构建（win251 / mac247-mono / android253）全绿 + 独立 gpt-6.3-astra high 盲审过关 + 推送建 PR（--base release/v9.5.13）+ 向总控发送标准结项回执（严禁自行 merge、关单或部署 Windows）。
+6. 交付定义：完成实现 + Operator 逐行 diff 审计 + 回归与 3 端最新 Release 构建（win251 / mac247-mono / android253）全绿 + 独立 gpt-6.3-astra high 盲审过关 + 推送建 PR（--base main）+ 向总控发送标准结项回执（严禁自行 merge、关单或部署 Windows）。
 ```
 
 ## 6. 专项会话复用与发布/内测约定（2026-12-11）

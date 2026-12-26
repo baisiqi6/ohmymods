@@ -1,6 +1,6 @@
 {
   "deployment_profile": "github-first",
   "git": {
-    "base_branch": "release/v9.5.13"
+    "base_branch": "main"
   }
 }
