@@ -4537,7 +4537,7 @@ internal static class ArtifactChecks
             ("Text_OnEnable_StaticBestFit", 1, false),
             ("Boat_JavelinCapacity_Patch", 1, true),
             ("GiantificationRuntime+ProjectileHooks", 7, true),
-            ("PatchRoles_JavelinFissionFix+Hooks", 10, true),
+            ("PatchRoles_JavelinFissionFix+Hooks", 14, true),
             ("PatchRoles_EgyptKnightSquad+Hooks", 16, true),
             ("PatchRoles_EgyptKnightSquires+Hooks", 39, true),
             ("PatchRoles_EgyptDemolisherHermit+ValidateDemolitionPatch", 1, true),
