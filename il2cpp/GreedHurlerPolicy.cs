@@ -5,13 +5,13 @@ namespace KingdomEnhancedMod;
 
 internal static class GreedHurlerPolicy
 {
-    internal const float MainPixelsPerUnit = 21f, VictimPixelsPerUnit = 32f;
-    internal const int MainFrames = 48, VictimFrames = 6;
-    internal const int ReleaseFrame = 37, MaxThrows = 2, MaxBlueprints = 256;
+    internal const float MainPixelsPerUnit = 32f, VictimPixelsPerUnit = 32f;
+    internal const int MainFrames = 55, VictimFrames = 6;
+    internal const int ReleaseFrame = 32, MaxThrows = 2, MaxBlueprints = 256;
     internal const int WallDamageMin = 10, WallDamageMax = 12, WallDamageNominal = 11, UnitMeleeDamage = 4;
     internal const float MeleeCameraShake = 0.25f;
     internal const float GrabFrameSeconds = 0.09f, WindupSeconds = 0.45f;
-    internal const float FlightSeconds = 0.65f, SquashSeconds = 0.15f, DeathSeconds = 0.55f;
+    internal const float FlightSeconds = 0.65f, SquashSeconds = 0.15f, DeathSeconds = 1.65f;
     internal const float MeleeFrameSeconds = 0.085f, MeleeCooldown = 1.4f;
     internal const float CaptureRange = 2.5f, AbortCooldown = 2f, FlashSeconds = 0.2f;
     internal const float DefaultWalkSpeed = 0.8f, MaxApproachSpeed = 1.6f;
@@ -35,7 +35,7 @@ internal static class GreedHurlerPolicy
     internal enum Event : byte { Appear = 1, ActionState, ThrowStart, ThrowAbort }
     internal enum Windup { Hold, Release, Abort }
 
-    private static readonly (int X, int Y)[] Hands = { (45, 38), (48, 40), (48, 28), (38, 10), (34, 8), (54, 13) };
+    private static readonly (int X, int Y)[] Hands = { (68, 57), (72, 60), (72, 42), (57, 15), (51, 12), (81, 20) };
     private static readonly (int X, int Y)[] Grips = { (16, 24), (16, 16), (16, 16), (16, 16), (16, 16), (16, 31) };
 
     internal static float CarrierMass(float originalMass) => Math.Max(originalMass * 3f, 15f);
@@ -49,15 +49,15 @@ internal static class GreedHurlerPolicy
         return day >= startDay + (bloodMoon ? 10 : 15) ? 2 : 1;
     }
 
-    internal static (int X, int Y) MainCell(int frame) => (frame % 8 * 64, (5 - frame / 8) * 48);
+    internal static (int X, int Y) MainCell(int frame) => (frame % 8 * 96, (6 - frame / 8) * 72);
     internal static int VictimCellX(int frame) => frame * 32;
 
     internal static (float X, float Y) GripOffset(int frame, int victimFrame, int facing)
     {
-        var (hx, hy) = Hands[frame - 32];
+        var (hx, hy) = Hands[frame - 27];
         var (gx, gy) = Grips[victimFrame];
-        return (((hx - 32f) / MainPixelsPerUnit - (gx - 16f) / VictimPixelsPerUnit) * facing,
-            (48f - hy) / MainPixelsPerUnit - (32f - gy) / VictimPixelsPerUnit);
+        return (((hx - 48f) / MainPixelsPerUnit - (gx - 16f) / VictimPixelsPerUnit) * facing,
+            (72f - hy) / MainPixelsPerUnit - (32f - gy) / VictimPixelsPerUnit);
     }
 
     internal static int Frame(Pose pose, float elapsed) => pose switch
@@ -65,14 +65,14 @@ internal static class GreedHurlerPolicy
         Pose.Walk => (int)(elapsed / 0.075f) % 16,
         Pose.Melee => 16 + Math.Min(9, (int)(elapsed / MeleeFrameSeconds)),
         Pose.Hit => 26,
-        Pose.Death => 27 + Math.Min(4, (int)(elapsed / (DeathSeconds / 5))),
+        Pose.Death => 43 + Math.Min(11, (int)(elapsed / (DeathSeconds / 12))),
         Pose.Grab => elapsed < WindupSeconds
-            ? 32 + Math.Min(4, (int)(elapsed / GrabFrameSeconds))
+            ? 27 + Math.Min(4, (int)(elapsed / GrabFrameSeconds))
             : ReleaseFrame + Math.Min(2, (int)((elapsed - WindupSeconds) / GrabFrameSeconds)),
-        _ => 40 + (int)(elapsed / 0.12f) % 8
+        _ => 35 + (int)(elapsed / 0.12f) % 8
     };
 
-    internal static int HeldFrame(int mainFrame) => mainFrame < 34 ? 0 : 1 + (mainFrame - 34) % 2;
+    internal static int HeldFrame(int mainFrame) => mainFrame < 29 ? 0 : 1 + (mainFrame - 29) % 2;
 
     internal static bool CanThrow(int used, float cooldown, bool canAct) =>
         used < MaxThrows && cooldown <= 0 && canAct;

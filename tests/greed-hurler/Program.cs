@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using static KingdomEnhancedMod.GreedHurlerPolicy;
 
 Action[] cases = [WaveMix, CellsAndSampling, PalmAlignment, WallAndMonarchClearance, MeleeBounds, VictimPriority,
@@ -71,51 +72,67 @@ static void WaveMix()
 
 static void CellsAndSampling()
 {
-    Equal(48, Enumerable.Range(0, MainFrames).Select(MainCell).Distinct().Count());
-    Equal((0, 240), MainCell(0));
-    Equal((448, 240), MainCell(7));
-    Equal((0, 192), MainCell(8));
-    Equal((448, 0), MainCell(47));
+    Equal(55, Enumerable.Range(0, MainFrames).Select(MainCell).Distinct().Count());
+    Equal((0, 432), MainCell(0));
+    Equal((672, 432), MainCell(7));
+    Equal((0, 360), MainCell(8));
+    Equal((576, 0), MainCell(54));
     Equal(160, VictimCellX(VictimFrames - 1));
     Equal(0, Frame(Pose.Walk, 0f));
+    for (int i = 0; i < 16; i++)
+        Equal(i, Frame(Pose.Walk, (i + 0.5f) * 0.075f));
     Equal(15, Frame(Pose.Walk, 1.19f));
     Equal(0, Frame(Pose.Walk, 1.201f));
     Equal(16, Frame(Pose.Melee, 0f));
+    for (int i = 0; i < 10; i++)
+        Equal(16 + i, Frame(Pose.Melee, (i + 0.5f) * MeleeFrameSeconds));
     Equal(21, Frame(Pose.Melee, 0.426f));
     Equal(25, Frame(Pose.Melee, 0.85f));
     Equal(26, Frame(Pose.Hit, 0.12f));
-    Equal(27, Frame(Pose.Death, 0f));
-    Equal(31, Frame(Pose.Death, 0.549f));
-    Equal(32, Frame(Pose.Grab, 0f));
-    Equal(36, Frame(Pose.Grab, MathF.BitDecrement(WindupSeconds)));
-    Equal(37, Frame(Pose.Grab, WindupSeconds));
-    Equal(39, Frame(Pose.Grab, 0.72f));
-    Equal(40, Frame(Pose.Idle, 0f));
-    Equal(47, Frame(Pose.Idle, 0.959f));
+    Equal(27, Frame(Pose.Grab, 0f));
+    for (int i = 0; i < 5; i++)
+        Equal(27 + i, Frame(Pose.Grab, (i + 0.5f) * GrabFrameSeconds));
+    Equal(31, Frame(Pose.Grab, MathF.BitDecrement(WindupSeconds)));
+    Equal(32, ReleaseFrame);
+    Equal(32, Frame(Pose.Grab, WindupSeconds));
+    for (int i = 0; i < 3; i++)
+        Equal(32 + i, Frame(Pose.Grab, WindupSeconds + (i + 0.5f) * GrabFrameSeconds));
+    Equal(34, Frame(Pose.Grab, 0.72f));
+    Equal(35, Frame(Pose.Idle, 0f));
+    for (int i = 0; i < 8; i++)
+        Equal(35 + i, Frame(Pose.Idle, (i + 0.5f) * 0.12f));
+    Equal(42, Frame(Pose.Idle, 0.959f));
+    Equal(43, Frame(Pose.Death, 0f));
+    for (int i = 0; i < 12; i++)
+        Equal(43 + i, Frame(Pose.Death, (i + 0.5f) * (DeathSeconds / 12)));
+    Equal(54, Frame(Pose.Death, MathF.BitDecrement(DeathSeconds)));
+    Equal(54, Frame(Pose.Death, DeathSeconds));
+    Equal(54, Frame(Pose.Death, DeathSeconds + 1f));
 }
 
 static void PalmAlignment()
 {
-    Equal(21f, MainPixelsPerUnit);
+    Equal(32f, MainPixelsPerUnit);
     Equal(32f, VictimPixelsPerUnit);
+    Equal(1.65f, DeathSeconds);
     Equal(10, WallDamageMin);
     Equal(12, WallDamageMax);
     Equal(11, WallDamageNominal);
     Equal(4, UnitMeleeDamage);
     Equal(0.25f, MeleeCameraShake);
-    Equal(true, MathF.Abs(36f / MainPixelsPerUnit - 1.75f) < 0.05f);
+    Equal(true, MathF.Abs(54f / MainPixelsPerUnit - 36f / 21f) < 0.05f);
 
     int[] victimFrames = [0, 0, 1, 2, 1, 3];
-    (int X, int Y)[] hands = [(45, 38), (48, 40), (48, 28), (38, 10), (34, 8), (54, 13)];
+    (int X, int Y)[] hands = [(68, 57), (72, 60), (72, 42), (57, 15), (51, 12), (81, 20)];
     int[] gripY = [24, 16, 16, 16];
     for (int i = 0; i < hands.Length; i++)
     {
-        int frame = 32 + i;
+        int frame = 27 + i;
         int victim = victimFrames[i];
         if (frame < ReleaseFrame) Equal(victim, HeldFrame(frame));
         var (hx, hy) = hands[i];
-        float x = (hx - 32f) / 21f;
-        float y = (48f - hy) / 21f - (32f - gripY[victim]) / 32f;
+        float x = (hx - 48f) / 32f;
+        float y = (72f - hy) / 32f - (32f - gripY[victim]) / 32f;
         var (rightX, rightY) = GripOffset(frame, victim, 1);
         var (leftX, leftY) = GripOffset(frame, victim, -1);
         Near(x, rightX);
@@ -316,7 +333,7 @@ static void MeleeBounds()
 
 static void PngHeaders()
 {
-    foreach (var (name, width, height) in new[] { ("GreedHurlerAtlas.png", 512, 288), ("GreedHurlerVictimAtlas.png", 192, 32) })
+    foreach (var (name, width, height) in new[] { ("GreedHurlerAtlas.png", 768, 504), ("GreedHurlerVictimAtlas.png", 192, 32) })
     {
         byte[] png = AtlasBytes(name);
         Equal(0x89504e470d0a1a0aUL, BinaryPrimitives.ReadUInt64BigEndian(png));
@@ -324,6 +341,9 @@ static void PngHeaders()
         Equal(height, BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
         Equal((byte)8, png[24]);
         Equal((byte)6, png[25]);
+        if (name == "GreedHurlerAtlas.png")
+            Equal("344fc1992118f2b3f6aa526409891896ad9a0160ba1ef5126aec88fe8411f225",
+                Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant());
     }
 }
 
@@ -338,7 +358,13 @@ static void VerifyEmbeddedAtlases(string assembly)
         var resource = reader.ManifestResources.Select(reader.GetManifestResource)
             .Single(r => r.Implementation.IsNil && reader.GetString(r.Name) == name);
         var embedded = pe.GetSectionData(rva + checked((int)resource.Offset)).GetReader();
-        Equal(true, embedded.ReadBytes(embedded.ReadInt32()).AsSpan().SequenceEqual(AtlasBytes(atlas)));
+        byte[] embeddedBytes = embedded.ReadBytes(embedded.ReadInt32());
+        byte[] diskBytes = AtlasBytes(atlas);
+        Equal(true, embeddedBytes.AsSpan().SequenceEqual(diskBytes));
+        string embeddedSha256 = Convert.ToHexString(SHA256.HashData(embeddedBytes)).ToLowerInvariant();
+        string diskSha256 = Convert.ToHexString(SHA256.HashData(diskBytes)).ToLowerInvariant();
+        Equal(diskSha256, embeddedSha256);
+        Console.WriteLine($"{name} SHA-256 {embeddedSha256} (matches disk)");
     }
     Console.WriteLine("PASS embedded atlases " + assembly);
 }
