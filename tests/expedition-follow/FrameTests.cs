@@ -11,31 +11,31 @@ internal static partial class Program
    float sign=(float)side;
    Test("Live frame clamps Stand dash across "+side+" wall without SetGoal",()=>{
     var(k,a,m)=Pair(side);var wait=Follow(k,m);int calls=m.ObjectCalls;
-    for(int i=0;i<100;i++){k.transform.position=new(sign*(101+i));Near(sign*95.8f,Tick(m),"every native frame sees inside target");}
+    for(int i=0;i<100;i++){k.transform.position=new(sign*(101+i));Near(sign*97.6f,Tick(m),"every native frame sees inside target");}
     Eq(calls,m.ObjectCalls,"frame loop has no SetGoal");Check(ReferenceEquals(wait,m.LastWait),"same native Wait for entire dash");
     Eq(Mover.GoalMode.Object,m.goalMode,"real leader remains Object target");Near(5,m._goalSpeed,"speed untouched");
     Check(SquadFollowGuard.IsWallFollower(a,Managers.Inst.kingdom),"confirmed Stand remains defender outside wall");
    });
    Test("Facing flips recompute original offset instead of compounded clamp "+side,()=>{
     var(k,a,m)=Pair(side);Follow(k,m);k.transform.position=new(sign*120);
-    foreach(float facing in new[]{1f,-1f,1f,-1f}){k.transform.localScale=new(facing,1,1);Near(sign*95.8f,Tick(m),"target stays inside after flip");}
-    k.transform.position=new(sign*90);k.transform.localScale=new(sign,1,1);Near(sign*95f,Tick(m),"deep follower anchor capped into the shooting band (Cap-2)");Near(5,m._goalOffset,"cap is recomputed from the native baseline, never compounded");Near(sign*95f,Tick(m),"second frame keeps the same cap");
+    foreach(float facing in new[]{1f,-1f,1f,-1f}){k.transform.localScale=new(facing,1,1);Near(sign*97.6f,Tick(m),"target stays inside after flip");}
+    k.transform.position=new(sign*90);k.transform.localScale=new(sign,1,1);Near(sign*96.8f,Tick(m),"deep follower anchor capped into the shooting band (Cap-0.8)");Near(6.8f,m._goalOffset,"cap is recomputed from the native baseline, never compounded");Near(sign*96.8f,Tick(m),"second frame keeps the same cap");
    });
    Test("Native GoToWall retreat can recover initial outside save "+side,()=>{
     var(k,a,m)=Pair(side,sign*145);k._fsm.Current=Knight.State.GoToWall;k.isRetreating=true;Follow(k,m);
-    Near(sign*95.8f,m.DynamicDestination,"explicit home task acquired from outside");k.transform.position=new(sign*155);Near(sign*95.8f,Tick(m),"retreat pose does not cancel guard");
+    Near(sign*97.6f,m.DynamicDestination,"explicit home task acquired from outside");k.transform.position=new(sign*155);Near(sign*97.6f,Tick(m),"retreat pose does not cancel guard");
    });
    Test("Confirmed defender retains lease entering GoToWall retreat "+side,()=>{
-    var(k,a,m)=Pair(side);Follow(k,m);k._fsm.Current=Knight.State.GoToWall;k.isRetreating=true;k.transform.position=new(sign*140);Near(sign*95.8f,Tick(m),"return path stays home");
+    var(k,a,m)=Pair(side);Follow(k,m);k._fsm.Current=Knight.State.GoToWall;k.isRetreating=true;k.transform.position=new(sign*140);Near(sign*97.6f,Tick(m),"return path stays home");
    });
    Test("Moving intact wall recomputes safe anchor "+side,()=>{
     var(k,a,m)=Pair(side);Follow(k,m);k.transform.position=new(sign*120);
     if(side==Side.Left)Managers.Inst.kingdom.Left=-80;else Managers.Inst.kingdom.Right=80;
-    Near(sign*75.8f,Tick(m),"new intact wall applies on very next frame");
+    Near(sign*77.6f,Tick(m),"new intact wall applies on very next frame");
    });
    Test("Initially deep capped anchor still registers live receipt "+side,()=>{
-    var(k,a,m)=Pair(side);Follow(k,m,-8);Near(-3,m._goalOffset,"initial deep anchor capped to Cap-2");
-    k.transform.position=new(sign*135);Near(sign*95.8f,Tick(m),"registered even though initial clamp unnecessary");
+    var(k,a,m)=Pair(side,sign*98);Follow(k,m,-8);Near(-1.2f,m._goalOffset,"initial deep anchor capped to Cap-0.8");
+    k.transform.position=new(sign*135);Near(sign*97.6f,Tick(m),"registered even though initial clamp unnecessary");
     Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(-8,m._goalOffset,"deep native baseline returned at dawn");
    });
    Test("Initial outside Assemble and Charge cannot acquire confirmation "+side,()=>{
@@ -43,21 +43,21 @@ internal static partial class Program
    });
    Test("Daytime one-shot Follow2 activates at dusk without SetGoal "+side,()=>{
     Managers.Inst.kingdom.isDaytime=true;var(k,a,m)=Pair(side);var wait=Follow(k,m);Near(-1,m._goalOffset,"daytime tuple observed unchanged");
-    Managers.Inst.kingdom.isDaytime=false;Near(sign*95.8f,Tick(m),"first night frame acquires wall guard");
-    k.transform.position=new(sign*140);Near(sign*95.8f,Tick(m),"dusk activation protects next dash");Eq(1,m.ObjectCalls,"no synthetic follow call at dusk");Check(ReferenceEquals(wait,m.LastWait),"dusk preserves Wait");
+    Managers.Inst.kingdom.isDaytime=false;Near(sign*97.6f,Tick(m),"first night frame acquires wall guard");
+    k.transform.position=new(sign*140);Near(sign*97.6f,Tick(m),"dusk activation protects next dash");Eq(1,m.ObjectCalls,"no synthetic follow call at dusk");Check(ReferenceEquals(wait,m.LastWait),"dusk preserves Wait");
    });
   }
   Test("Counterexample: one-time prefix alone follows leader past wall",()=>{
    var(k,a,m)=Pair();Follow(k,m);k.transform.position=new(125);Check(m.DynamicDestination>100,"old one-shot adjustment reproduces escape");
-   Near(95.8f,Tick(m),"live callback repairs same native goal");Eq(1,m.ObjectCalls,"repair writes offset rather than SetGoal");
+   Near(97.6f,Tick(m),"live callback repairs same native goal");Eq(1,m.ObjectCalls,"repair writes offset rather than SetGoal");
   });
   Test("Frame callback touches only the passed mover",()=>{
    var(k,a,m)=Pair();var(l,b,n)=Pair();Follow(k,m);Follow(l,n);k.transform.position=new(130);l.transform.position=new(130);
-   Near(95.8f,Tick(m),"requested mover updated");Check(n.DynamicDestination>100,"other mover is not scanned or updated");Near(95.8f,Tick(n),"other native frame updates itself");
+   Near(97.6f,Tick(m),"requested mover updated");Check(n.DynamicDestination>100,"other mover is not scanned or updated");Near(97.6f,Tick(n),"other native frame updates itself");
   });
   Test("Frame native new offset argument replaces old baseline while outside",()=>{
    var(k,a,m)=Pair();Follow(k,m);k.transform.position=new(130);Tick(m);Follow(k,m,-.25f,7);
-   Near(95.8f,Tick(m),"new legitimate tuple retains confirmed defense");k.isCharging=true;Tick(m);Near(-.25f,m._goalOffset,"latest original offset restored");Near(7,m._goalSpeed,"latest native speed retained");Eq(2,m.ObjectCalls,"only native caller reasserts");
+   Near(97.6f,Tick(m),"new legitimate tuple retains confirmed defense");k.isCharging=true;Tick(m);Near(-.25f,m._goalOffset,"latest original offset restored");Near(7,m._goalSpeed,"latest native speed retained");Eq(2,m.ObjectCalls,"only native caller reasserts");
   });
   foreach(var entry in new (string,Action<Knight,Archer,Mover>)[]{
    ("raw new offset",(k,a,m)=>m._goalOffset=-.25f),("tiny new offset",(k,a,m)=>m._goalOffset+=.000001f),
@@ -87,10 +87,10 @@ internal static partial class Program
    var(k,a,m)=Pair();Follow(k,m);float offset=m._goalOffset;m._pauseTimeout=3;Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(offset,m._goalOffset,"paused receipt retained");Near(3,m._pauseTimeout,"pause unchanged");m._pauseTimeout=0;Tick(m);Near(-1,m._goalOffset,"resumed departure returns original");
   });
   Test("Frame does not write during global pause",()=>{
-   var(k,a,m)=Pair();Follow(k,m);float offset=m._goalOffset;Time.timeScale=0;k.transform.position=new(140);Tick(m);Near(offset,m._goalOffset,"paused tuple unchanged");Time.timeScale=1;Near(95.8f,Tick(m),"resume recalculates dash target");
+   var(k,a,m)=Pair();Follow(k,m);float offset=m._goalOffset;Time.timeScale=0;k.transform.position=new(140);Tick(m);Near(offset,m._goalOffset,"paused tuple unchanged");Time.timeScale=1;Near(97.6f,Tick(m),"resume recalculates dash target");
   });
   Test("Dormant day-night-day-night follows without repeated native goals",()=>{
-   var(k,a,m)=Pair();Follow(k,m);Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(-1,m._goalOffset,"day baseline");Managers.Inst.kingdom.isDaytime=false;Near(95.8f,Tick(m),"second night reacquires");Eq(1,m.ObjectCalls,"no follow restart across cycle");
+   var(k,a,m)=Pair();Follow(k,m);Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(-1,m._goalOffset,"day baseline");Managers.Inst.kingdom.isDaytime=false;Near(97.6f,Tick(m),"second night reacquires");Eq(1,m.ObjectCalls,"no follow restart across cycle");
   });
   Test("Daytime broken Follow2 retires the dormant lease",()=>{
    var(k,a,m)=Pair();var wait=Follow(k,m);
@@ -99,10 +99,10 @@ internal static partial class Program
    Managers.Inst.kingdom.isDaytime=false;Behaviour(a).latestGoto=2;Tick(m);
    Near(-1,m._goalOffset,"old receipt cannot become active at dusk");
    Check(ReferenceEquals(wait,m.LastWait),"guard never restarts the native goal");
-   Follow(k,m);Near(95.8f,Tick(m),"fresh SetGoal can acquire a new receipt");
+   Follow(k,m);Near(97.6f,Tick(m),"fresh SetGoal can acquire a new receipt");
   });
   Test("Departure clears confirmation before outside Stand",()=>{
-   var(k,a,m)=Pair();Follow(k,m);k.isCharging=true;k.transform.position=new(140);Tick(m);k.isCharging=false;Tick(m);Near(-1,m._goalOffset,"arbitrary outside Stand cannot inherit old defense confirmation");k._fsm.Current=Knight.State.GoToWall;Near(95.8f,Tick(m),"explicit home return reacquires");
+   var(k,a,m)=Pair();Follow(k,m);k.isCharging=true;k.transform.position=new(140);Tick(m);k.isCharging=false;Tick(m);Near(-1,m._goalOffset,"arbitrary outside Stand cannot inherit old defense confirmation");k._fsm.Current=Knight.State.GoToWall;Near(97.6f,Tick(m),"explicit home return reacquires");
   });
   Test("Frame loses authority without touching owned fields",()=>{
    var(k,a,m)=Pair();Follow(k,m);float offset=m._goalOffset;NetworkBigBoss.HasWorldAuth=false;k.transform.position=new(140);Tick(m);Near(offset,m._goalOffset,"client no field writes");NetworkBigBoss.HasWorldAuth=true;Tick(m);Near(offset,m._goalOffset,"retired lease cannot revive after authority gap");
@@ -276,13 +276,13 @@ internal static partial class Program
   });
   foreach(var side in new[]{Side.Left,Side.Right})Test("Loading Clear then roster observation restores night registration "+side,()=>{
    var(k,a,m)=Pair(side);RawFollow(k,m);var wait=m.LastWait;SquadFollowGuard.Clear();Near(-1,m._goalOffset,"Clear writes nothing into native load tuple");
-   SquadFollowGuard.ObserveCurrentFollow(a);Near((float)side*95.8f,m.DynamicDestination,"roster seed adjusts current native field");
-   k.transform.position=new((float)side*135);Near((float)side*95.8f,Tick(m),"seed keeps following frame behind intact wall");
+   SquadFollowGuard.ObserveCurrentFollow(a);Near((float)side*97.6f,m.DynamicDestination,"roster seed adjusts current native field");
+   k.transform.position=new((float)side*135);Near((float)side*97.6f,Tick(m),"seed keeps following frame behind intact wall");
    Eq(1,m.ObjectCalls,"seed never reissues native SetGoal");Eq(0,m.PositionCalls,"seed retains Object target");Check(ReferenceEquals(wait,m.LastWait),"same native Wait after loading seed");
   });
   Test("Daytime roster observation activates at night without native follow restart",()=>{
    Managers.Inst.kingdom.isDaytime=true;var(k,a,m)=Pair();RawFollow(k,m);SquadFollowGuard.Clear();SquadFollowGuard.ObserveCurrentFollow(a);Near(-1,m._goalOffset,"day seed is dormant");Eq(1,ReceiptCount(),"unchanged day tuple is registered");
-   Managers.Inst.kingdom.isDaytime=false;Near(95.8f,Tick(m),"dusk activates seeded tuple");k.transform.position=new(130);Near(95.8f,Tick(m),"seed protects subsequent dash");Eq(1,m.ObjectCalls,"no replay of one-shot Follow2");
+   Managers.Inst.kingdom.isDaytime=false;Near(97.6f,Tick(m),"dusk activates seeded tuple");k.transform.position=new(130);Near(97.6f,Tick(m),"seed protects subsequent dash");Eq(1,m.ObjectCalls,"no replay of one-shot Follow2");
   });
   Test("Roster observation never replaces an existing active baseline",()=>{
    var(k,a,m)=Pair();Follow(k,m);k.transform.position=new(140);Tick(m);for(int i=0;i<5;i++)SquadFollowGuard.ObserveCurrentFollow(a);
@@ -314,7 +314,7 @@ internal static partial class Program
   });
   Test("Fresh native follow SetGoal permits registration after external takeover",()=>{
    var(k,a,m)=Pair();Follow(k,m);m._goalOffset=-.25f;Tick(m);SquadFollowGuard.ObserveCurrentFollow(a);Eq(0,ReceiptCount(),"retired takeover suppressed");
-   Follow(k,m,-.5f);Eq(1,ReceiptCount(),"explicit native call authorizes fresh baseline");Near(95.8f,m.DynamicDestination,"fresh native call may clamp");Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(-.5f,m._goalOffset,"fresh baseline restored");
+   Follow(k,m,-.5f);Eq(1,ReceiptCount(),"explicit native call authorizes fresh baseline");Near(97.6f,m.DynamicDestination,"fresh native call may clamp");Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(-.5f,m._goalOffset,"fresh baseline restored");
   });
   Test("World Clear drops seed suppression without touching current tuple",()=>{
    var(k,a,m)=Pair();Follow(k,m);m._goalOffset=-.25f;Tick(m);SquadFollowGuard.Clear();Near(-.25f,m._goalOffset,"Clear remains bookkeeping-only");SquadFollowGuard.ObserveCurrentFollow(a);Eq(1,ReceiptCount(),"new-world roster can adopt current native baseline");Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(-.25f,m._goalOffset,"observer only knows and restores current native baseline");
@@ -324,7 +324,7 @@ internal static partial class Program
    k.transform.position=new(280);Near(249,Tick(m),"seed preserves native arrived station");Eq(1,m.ObjectCalls,"station seed no SetGoal");Check(ReferenceEquals(wait,m.LastWait),"station seed preserves Wait");
   });
   Test("Paused roster seed records native tuple without clearing pause",()=>{
-   var(k,a,m)=Pair();RawFollow(k,m);m._pauseTimeout=3;SquadFollowGuard.ObserveCurrentFollow(a);Near(-1,m._goalOffset,"paused seed does not adjust field");Near(3,m._pauseTimeout,"native pause retained");Eq(1,ReceiptCount(),"paused native tuple observed");m._pauseTimeout=0;Near(95.8f,Tick(m),"resume activates observed defender");
+   var(k,a,m)=Pair();RawFollow(k,m);m._pauseTimeout=3;SquadFollowGuard.ObserveCurrentFollow(a);Near(-1,m._goalOffset,"paused seed does not adjust field");Near(3,m._pauseTimeout,"native pause retained");Eq(1,ReceiptCount(),"paused native tuple observed");m._pauseTimeout=0;Near(97.6f,Tick(m),"resume activates observed defender");
   });
   Test("Roster observer handles null and lacks authority without registration",()=>{
    SquadFollowGuard.ObserveCurrentFollow(null);var(k,a,m)=Pair();RawFollow(k,m);NetworkBigBoss.HasWorldAuth=false;SquadFollowGuard.ObserveCurrentFollow(a);Eq(0,ReceiptCount(),"no client seed");Near(-1,m._goalOffset,"no client write");
@@ -381,7 +381,7 @@ internal static partial class Program
   });
   Test("BeginWorld clears old-world refusal and allows legitimate new actors",()=>{
    var(k,a,m)=Pair();Follow(k,m);m._goalOffset=-.25f;Tick(m);Managers.Inst.world=NewWorld();SquadFollowGuard.BeginWorld(Managers.Inst.world);Eq(0,SuppressionCount(),"old-world marker cleared");
-   var(l,b,n)=Pair();RawFollow(l,n);SquadFollowGuard.ObserveCurrentFollow(b);Near(95.8f,n.DynamicDestination,"new native actor gets normal seed");
+   var(l,b,n)=Pair();RawFollow(l,n);SquadFollowGuard.ObserveCurrentFollow(b);Near(97.6f,n.DynamicDestination,"new native actor gets normal seed");
   });
   foreach(string missing in new[]{"World","gameLayer"})Test("Registration waits for actual "+missing+" identity",()=>{
    var(k,a,m)=Pair();var world=Managers.Inst.world;RawFollow(k,m);if(missing=="World")Managers.Inst.world=null;else world.gameLayer=null;

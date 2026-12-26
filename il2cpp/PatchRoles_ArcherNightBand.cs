@@ -10,15 +10,15 @@ namespace KingdomEnhancedMod;
 ///
 /// 用户缺口：夜间守墙的部分自由弓手站位异常——深位（depth > Cap）对贴墙敌人
 /// 射程临界/超包络，被迫高抛（低解 ParabolaCast 之外从不做障碍检测）→ 弧线
-/// 撞上自家高墙；浅位/贴墙（depth < Floor，击杀带 [0,3)）站进巨怪接触体积被
+/// 撞上自家高墙；浅位/贴墙（depth < Floor，击杀带 [0,1.5)）站进巨怪接触体积被
 /// 击杀（掉弓变 peasant）。实机 2.4.0 把守位公式内联进行为协程：pos = wall −
 /// side × (_minDistanceFromWall + _guardDepth × _unitSpacingAtWall +
 /// _guardRandomOffset)（DepthClampPass/CrossbowDefense/HeroArcherGuardFacing
 /// 三处生产实证；2.1.0 的 GetWallTargetPos 是死代码）。本模块把两类「原生守位
 /// 目标」都改写到安全走廊内：
-///   浅位（depth < Floor=3.0；含墙外近区 (−2.5,0) 与击杀带 [0,3)）
-///     → wall − side × [Floor, Floor+散布) = [3,4)；
-///   深位（depth > Cap=7.0）→ wall − side × [Cap−散布, Cap] = [6,7]。
+///   浅位（depth < Floor=1.5；含墙外近区 (−2.5,0) 与击杀带 [0,1.5)）
+///     → wall − side × [Floor, Floor+散布) = [1.5,2.3)；
+///   深位（depth > Cap=4.0）→ wall − side × [Cap−散布, Cap] = [3.2,4.0]。
 /// 中带 [Floor, Cap] 放行；白天/其余任务/未过门者一律零变化。
 ///
 /// 挂接（唯一入口，见 PatchWorld_DefenseSpacing.MirrorNightArcherGoal）：
@@ -33,9 +33,9 @@ namespace KingdomEnhancedMod;
 ///   （三分支：中带 [Floor,Cap] 放行；< Floor 浅位候选；> Cap 深位候选）。
 ///   浅位候选——行为门先行且静默（ShouldGoToWall+latestGoto==8；浅目标海量
 ///   存在，非守位者不得占用失配遥测）→ 排除集 → 带闸下沿 −2.5 显式检查
-///   → 改写 [3,4)。
+///   → 改写 [1.5,2.3)。
 ///   深位候选——排除集 → ShouldGoToWall()/latestGoto==8（记失配）→ 带闸
-///   上限 max(12, 原生深度式+1) → 改写 [6,7)。
+///   上限 max(12, 原生深度式+1) → 改写 [3.2,4.0]。
 ///
 /// 排除集（两分支共用；_knight 随从、塔位、塔上高度、编队、玩家控制、
 /// inert/grabbed/stationary、登船、弩手[自有 4..7 深化带策略]、英雄[守位租约
@@ -43,11 +43,9 @@ namespace KingdomEnhancedMod;
 /// MusketeerDefense 是昼间再平衡器不产目标；举旗编队者由 GetFormation 门排除）。
 ///
 /// 契约（安全走廊绑定）：
-/// - Cap=7.0 / Floor=3.0 单一共享常量：PatchWorld_DefenseSpacing.DepthClampRange
-///   （深度钳制）、墙外窄带镜像目标（旧 0.5+|depth| ∈ 0.7..3.0 恰在新击杀带，
-///   已抬到 ≥Floor）与 SquadFollowGuard 随从锚位天花板都引用本文件常量；Cap
-///   取值与弩手 DepthMax=7f（一般守区 0..7 的后沿）同源同值——弩手文件不在
-///   本任务改动范围，保持 7f 字面量，若后续允许变更应同样引用本常量。
+/// - Cap=4.0 / Floor=1.5 单一共享常量：PatchWorld_DefenseSpacing.DepthClampRange
+///   （深度钳制）、墙外窄带镜像目标与 SquadFollowGuard 随从锚位天花板都引用本文件常量。
+///   2.5.3 普通弓射程 5.5；弩手独立使用原有射击带。
 /// - 零 Random：目标深度按 GetInstanceID 无符号哈希确定性导出（仅权威端
 ///   HasWorldAuth 下发目标，联机外观级分歧与既有设计同口径接受）。
 /// - 零持久写：不碰 _guardDepth/_minDistanceFromWall/_guardPos 等任何字段，
@@ -66,23 +64,23 @@ internal static class PatchRoles_ArcherNightBand
 {
     /// <summary>射击带深限（墙内侧步数）。单一共享常量：DefenseSpacing.DepthClampRange
     /// 与 SquadFollowGuard 随从锚位天花板都引用它（见类注）。</summary>
-    internal const float Cap = 7f;
+    internal const float Cap = 4.0f;
 
     /// <summary>安全走廊下沿（墙内侧步数）＝击杀带上沿：浅位改写带
     /// [Floor, Floor+散布) 的起点。单一共享常量：PatchWorld_DefenseSpacing
     /// 墙外窄带镜像目标（抬到 ≥Floor）与 lineup 浅位占用列（depth∈[0,Floor)）
     /// 都引用它（见类注）。</summary>
-    internal const float Floor = 2f;   // 2026-09-25 用户裁定：3.0 太靠后留大空档，退到 2.0（击杀带下界 1.5 上留 0.5 裕量）
+    internal const float Floor = 1.5f;
 
     /// <summary>深/浅位改写的确定性散布幅度：深位目标深度 ∈ [Cap−BandSpread, Cap]，
     /// 浅位 ∈ [Floor, Floor+BandSpread)（避免全部叠在同一平面；brief 定稿为
     /// "微偏移"语义，实机观感可调）。</summary>
-    internal const float BandSpread = 1f;
+    internal const float BandSpread = 0.8f;
 
     // ---- 门/带常量（与兄弟机制同款，取自生产实测口径） ----
     private const float NightStartHour = 17.5f;   // DepthClampPass/CrossbowDefense 夜窗
     private const float NightEndHour = 5.5f;
-    private const float GroundShootRange = 12f;   // 带闸上限基数（弩手地面射程；保守大于弓 shootRange≈8）
+    private const float GroundShootRange = 12f;   // 带闸上限基数（弩手地面射程；保守大于弓 shootRange=5.5）
     private const float TowerHeightY = 2.5f;      // 塔上高度（镜像/重定位同款两道防线）
     private const float CorridorOutsideEdge = -2.5f; // 浅位候选显式下沿（墙外；镜像窄带下界同源）
     private const int NativeWallGotoState = 8;    // Haglet.latestGoto 城墙态
@@ -93,7 +91,7 @@ internal static class PatchRoles_ArcherNightBand
     private static readonly HashSet<string> LoggedErrors = new();
 
     // ============================================================
-    // 入口：自由弓手夜间守位目标 → 安全走廊（浅位 [3,4) / 深位 [6,7]）
+    // 入口：自由弓手夜间守位目标 → 安全走廊（浅位 [1.5,2.3) / 深位 [3.2,4.0]）
     // ============================================================
 
     /// <summary>
@@ -143,7 +141,7 @@ internal static class PatchRoles_ArcherNightBand
 
             // 深度预检（三分支，最便宜的行为前门）：
             //   中带 [Floor, Cap] 放行——已在健康射击带内，原生行为零变化；
-            //   depth < Floor（击杀带 [0,3) 与墙外近区）→ 浅位拦截候选；
+            //   depth < Floor（击杀带 [0,1.5) 与墙外近区）→ 浅位拦截候选；
             //   depth > Cap → 深位拦截候选（α′ 原路径）。
             if (depth >= Floor && depth <= Cap) return false;
             bool shallow = depth < Floor;
@@ -159,7 +157,7 @@ internal static class PatchRoles_ArcherNightBand
                 // 原生（与 DefenseSpacing 墙外镜像窄带下界同源）。
                 if (depth < CorridorOutsideEdge) return Reject(side, depth, "band");
 
-                // ---- 确定性改写：深度 ∈ [Floor, Floor+散布) = [3,4) ----
+                // ---- 确定性改写：深度 ∈ [Floor, Floor+散布) = [1.5,2.3) ----
                 float shallowDepth = Floor + BandSpread * Hash01(archer);
                 float shallowX = wall - sign * shallowDepth;
                 if (!float.IsFinite(shallowX)) return false;
@@ -188,7 +186,7 @@ internal static class PatchRoles_ArcherNightBand
             if (!float.IsFinite(allowed) || depth > allowed)
                 return Reject(side, depth, "band");
 
-            // ---- 确定性改写：深度 ∈ [Cap−BandSpread, Cap] = [6,7] ----
+            // ---- 确定性改写：深度 ∈ [Cap−BandSpread, Cap] = [3.2,4.0] ----
             float targetDepth = Cap - BandSpread * Hash01(archer);
             float targetX = wall - sign * targetDepth;
             if (!float.IsFinite(targetX)) return false;

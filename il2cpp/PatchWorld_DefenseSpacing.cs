@@ -15,7 +15,7 @@ namespace KingdomEnhancedMod;
 /// Night-defense column depth.  2.4.0 refactored archer wall positioning into
 /// a GuardSlot system plus a GetWallTargetPos fallback; with the populations
 /// this mod enables the fallback column stretches deeper than the archer's
-/// bow range (shootRange, ~8), so the rear ranks can never reach enemies at
+/// bow range (shootRange, 5.5 in 2.5.3), so the rear ranks can never reach enemies at
 /// the wall base.  Rather than replicate the internal spacing formula, clamp
 /// the OUTPUT: any target position deeper than (shootRange - margin) behind
 /// the intact border wall is pulled back to that boundary.  Populations that
@@ -34,8 +34,7 @@ public static class PatchWorld_DefenseSpacing
     // periodically and the archer walks into range.
 
     // 射击带后沿（单一共享常量，archer-night-band brief v2）：本文件的深度钳制与
-    // 夜间重定位目标都引用 PatchRoles_ArcherNightBand.Cap（=7.0，一般守区 0..7
-    // 的后沿，与弩手 DepthMax 同源同值），不再各留字面量。
+    // 夜间重定位目标都引用 PatchRoles_ArcherNightBand.Cap（=4.0，普通弓守区后沿）。
     private const float DepthClampRange = PatchRoles_ArcherNightBand.Cap;
     private static float _nextDepthClampAt;
     private static bool _loggedDepthClamp;
@@ -230,9 +229,9 @@ public static class PatchWorld_DefenseSpacing
     // else permanently skipped after the first verdict.
     // Archer branch, 2026-09-24/25 (archer-night-band brief v2 + safety
     // corridor): night guard goals of free archers outside the healthy
-    // [Floor=3, Cap=7] shooting band are rewritten into the corridor by
+    // [Floor=1.5, Cap=4] shooting band are rewritten into the corridor by
     // PatchRoles_ArcherNightBand.TryTakeRedirect — shallow kill-zone goals
-    // (depth < Floor) to [3,4), deep goals (depth > Cap) to [6,7] — called
+    // (depth < Floor) to [1.5,2.3), deep goals (depth > Cap) to [3.2,4.0] — called
     // right after the crossbowman exclusion above, before the generic
     // outside-band mirror below; success writes the corridor goal under the
     // same _inSetGoalRedirect guard at the existing speed-chain value.
@@ -430,9 +429,7 @@ public static class PatchWorld_DefenseSpacing
     /// already off: side=R outside=15 at wall+1.5..2.0, side=L clean).  A
     /// goal whose depth relative to EITHER wall sits in the outside narrow
     /// band (0.2..2.5 steps, i.e. depth in (−2.5, −0.2]) is mirrored INSIDE
-    /// the wall to depth Floor + 0.5×|depth| ∈ [3.1, 4.3) (safety corridor:
-    /// the old 0.5+|depth| ∈ 0.7..3.0 landed exactly in the new kill band
-    /// [0,3), so the target must clear Floor=3).  Only the narrow band
+    /// the wall to depth Floor + 0.5×|depth| ∈ [1.6, 2.75).  Only the narrow band
     /// matches: daytime hunting goals and night chase/coin goals farther
     /// outside are untouched.
     /// </summary>
@@ -449,7 +446,7 @@ public static class PatchWorld_DefenseSpacing
         // embark, formation, player control); never fall through into generic mirroring.
         if (Live(crossbow) && PatchRoles_Crossbowman.IsCrossbowman(crossbow)) return true;
         // α′ 射击带前挪 + 安全走廊（archer-night-band brief v2/安全走廊）：自由弓手
-        // 走廊外守位目标（浅位击杀带 < Floor→[3,4)；深位 > Cap→[6,7]）改写到安全
+        // 走廊外守位目标（浅位击杀带 < Floor→[1.5,2.3)；深位 > Cap→[3.2,4.0]）改写到安全
         // 走廊内——门链/确定性散布/遥测全在 PatchRoles_ArcherNightBand.TryTakeRedirect
         // （含弩手/随从/塔位/登船/编队/玩家控制/英雄等排除与行为门；火枪手已纳入）。
         // 命中即由本前缀在 _inSetGoalRedirect 守卫内以既有速度链重写目标。
@@ -497,9 +494,7 @@ public static class PatchWorld_DefenseSpacing
             Formation shieldWall = Live(archer) ? archer.GetFormation() : null;
             if (Live(shieldWall) && shieldWall.IsShieldWall) return true;
 
-            // 镜像到安全走廊（≥Floor）：旧式 0.5+|depth| ∈ 0.7..3.0 恰落在
-            // archer-night-band 新击杀带 [0,3)，故抬到 Floor+|depth|×0.5 ∈
-            // [3.1,4.3)（单调、保原深度次序；Floor 为单一共享常量，见类注）。
+            // 镜像到安全走廊 Floor+|depth|×0.5 ∈ [1.6,2.75)，保原深度次序。
             // 墙内 N 步 = wall − side×N（与 Knight.GetTargetPos / 锚点拉回同一符号约定）。
             float newX = wall - sign * (PatchRoles_ArcherNightBand.Floor + Math.Abs(depth) * 0.5f);
             if (!_loggedNightMirror)
@@ -509,7 +504,7 @@ public static class PatchWorld_DefenseSpacing
                     "[DefenseSpacing] night archer goal mirrored inside: "
                     + goal.ToString("F2") + " -> " + newX.ToString("F2"));
             }
-            // 递归保护：镜像后目标在墙内（depth ≥Floor=3），既不再落入
+            // 递归保护：镜像后目标在墙内（depth ≥Floor=1.5），既不再落入
             // (−2.5,−0.2] 窄带、也不落入走廊浅位候选（< Floor），重入天然出套；
             // redirect 标志再兜一层。
             _inSetGoalRedirect = true;
@@ -529,13 +524,12 @@ public static class PatchWorld_DefenseSpacing
     // wall the formation's front slots (4 followers x unit spacing) cross to
     // the OUTSIDE and the squad's bows stand beyond the wall.  Fix: at night,
     // when a knight-following Archer's formation anchor is closer to the
-    // intact wall than the pullback, replace the formation goal with a plain
-    // position goal pulled inside by a PER-STYLE depth (KnightStyle API):
+    // intact wall than the pullback, adjust the native formation offset
+    // to a PER-STYLE depth (KnightStyle API):
     // deadlands squads are crossbowmen (range 12 — standing deeper costs
     // nothing and the user confirmed wall-hugging triggers lob shots) → 6.5;
-    // every other squad (and unknown style → null-safe fallback) → 4.2, which
-    // keeps front slots ~2 and rear slots ~6 inside, all within the 8-unit
-    // range the v2.1.0 depth clamp protects.  Daytime following is untouched
+    // every other squad (and unknown style → null-safe fallback) → 2.4,
+    // calibrated for the 2.5.3 bow range of 5.5.  Daytime following is untouched
     // (isDaytime gate) and non-Archer Formation callers
     // (Knight.OnEmbarkStart boat boarding etc.) never match the Archer gate.
 
@@ -595,10 +589,10 @@ public static class PatchWorld_DefenseSpacing
     /// xbow/followers/plain 为同一集合内弩手、有 _knight 的骑士随从、其余
     /// 普通弓的数量（三分类互斥，plain=total-其余）。
     /// deep/deepState8（archer-night-band brief v2 验收追加）：深于射击带后沿
-    /// Cap=7（窗口 (7,40]，覆盖被挤出后墙外的极端）的该侧弓手总数，及其中
+    /// Cap=4（窗口 (4,40]，覆盖被挤出后墙外的极端）的该侧弓手总数，及其中
     /// 原生城墙态 latestGoto==8 的数量——state-8 在途=α′ 重定向的覆盖面，
     /// 其余深位（停驻/任务中）由 NightParkedFollowerSweep/原生路径管理。
-    /// shallowArchers/shallowMusketeers（安全走廊验收追加）：depth∈[0,Floor=3)
+    /// shallowArchers/shallowMusketeers（安全走廊验收追加）：depth∈[0,Floor=1.5)
     /// 击杀带占用数——浅位走廊的覆盖面证明（改写后应随时间收敛）；火枪手自
     /// 安全走廊起纳入走廊（MusketeerIdentity.IsUnit），故单列区分。
     /// </summary>
@@ -1028,7 +1022,7 @@ public static class PatchWorld_DefenseSpacing
     // 归位").  Patrol fix part 1: during the night window, re-issue the
     // NATIVE formation follow goal (Archer.cs:486 form) for every active
     // knight-follower standing outside the intact wall; the call flows through
-    // our own NightFollowerAnchorPrefix, which pulls the anchor 4.2 units
+    // our own NightFollowerAnchorPrefix, which pulls the ordinary anchor 2.4 units
     // inside, so the follower walks back on its own.
     // Part 2 — deep relocation (rework of the hard floor): plain knight-less
     // archers ALSO end up outside at night: the native crowding/push system
@@ -1043,7 +1037,7 @@ public static class PatchWorld_DefenseSpacing
     // goal inside the shooting band (Cap-2..Cap units inside the wall) at
     // walkSpeed; that rear space is low-density, so the push system no
     // longer expels them.  The band is capped at the same
-    // Cap=7 shooting-band edge the free archers are pulled to
+    // Cap=4 shooting-band edge the free archers are pulled to
     // (PatchRoles_ArcherNightBand; brief v2 "packaged repair" — the old 8..18
     // deep parking was this MOD's own product and α' never intercepts it).
     // If a native guard goal later drags one back into the crowded strip and

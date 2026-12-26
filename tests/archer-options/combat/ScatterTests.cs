@@ -99,6 +99,169 @@ namespace KingdomArcherOptions.Combat.Tests
             Assert.All(extras, extra => Assert.NotEqual(Color.white, extra._spriteRenderer.color));
         }
 
+        private static float Elevation(Vector2 force) =>
+            Mathf.Atan2(force.y, Mathf.Abs(force.x)) / Mathf.Deg2Rad;
+
+        private static Archer WallTarget(Fixture fixture, float sign)
+        {
+            Archer archer = fixture.NewArcher();
+            archer._shootingTarget.transform.position = new Vector3(5f * sign, 2f, 0f);
+            return archer;
+        }
+
+        [Fact]
+        public void ClearGround_AcceptsOriginalFanAndUsesOnlyItsTwoRandomDraws()
+        {
+            Fixture f = Scatter(3);
+            Archer archer = WallTarget(f, 1f);
+            Vector2 shootForce = new Vector2(12f, 2f);
+            List<(Vector2 force, Vector2 origin, Vector2 target, int mask)> casts = new();
+            Util.ParabolaCastForTests = (force, origin, target, mask) =>
+            {
+                casts.Add((force, origin, target, mask));
+                return false;
+            };
+
+            Arrow main = f.Shot(archer, force: shootForce);
+            List<Arrow> extras = f.Extras(main);
+            Assert.Equal(2, casts.Count);
+            Assert.Equal(2, extras.Count);
+            for (int i = 0; i < casts.Count; i++)
+            {
+                Assert.Equal(new Vector2(0f, 1f), casts[i].origin);
+                Assert.Equal(new Vector2(5f, 1f), casts[i].target);
+                Assert.Equal(1 << 9, casts[i].mask);
+                Assert.Equal(casts[i].force, extras[i].GetComponent<Rigidbody2D>().Impulses.Single());
+            }
+
+            // Same seed, with an opposite-side target (no casts), reproduces the exact original fan.
+            Fixture uncheckedField = Scatter(3);
+            Archer opposite = WallTarget(uncheckedField, -1f);
+            Arrow uncheckedMain = uncheckedField.Shot(opposite, force: shootForce);
+            Assert.Equal(casts.Select(c => c.force), uncheckedField.Extras(uncheckedMain)
+                .Select(a => a.GetComponent<Rigidbody2D>().Impulses.Single()));
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(-1f)]
+        public void BlockedFan_RetriesUpwardWithoutReversingDirection(float sign)
+        {
+            Fixture f = Scatter(2);
+            Archer archer = WallTarget(f, sign);
+            Vector2 shootForce = new Vector2(12f * sign, 2f);
+            PatchArcher_Options.SeedForTests(1); // first fan is weaker than the native arrow
+            List<Vector2> casts = new();
+            Util.ParabolaCastForTests = (force, _, _, _) =>
+            {
+                casts.Add(force);
+                return Elevation(force) <= Elevation(shootForce) || force.magnitude < shootForce.magnitude;
+            };
+
+            Arrow main = f.Shot(archer, force: shootForce);
+            Assert.Equal(2, casts.Count);
+            Assert.True(casts[0].magnitude < shootForce.magnitude);
+            Assert.InRange(Elevation(casts[1]) - Elevation(shootForce), 1f - 0.001f, 10f + 0.001f);
+            Assert.InRange(casts[1].magnitude / shootForce.magnitude, 1f - 0.0001f, 1.1f + 0.0001f);
+            Assert.All(casts, force => Assert.True(force.x * shootForce.x > 0f));
+            Assert.Equal(casts[1], Assert.Single(f.Extras(main)).GetComponent<Rigidbody2D>().Impulses.Single());
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void BlockedRetries_UseTinyNudgeOrExactNativeForce(bool nudgeClear)
+        {
+            Fixture f = Scatter(2);
+            Archer archer = WallTarget(f, -1f);
+            Vector2 shootForce = new Vector2(-12f, 2f);
+            List<Vector2> casts = new();
+            Util.ParabolaCastForTests = (force, _, _, _) =>
+            {
+                casts.Add(force);
+                return casts.Count <= 4 || !nudgeClear;
+            };
+
+            Arrow main = f.Shot(archer, perfect: true, force: shootForce);
+            Arrow extra = Assert.Single(f.Extras(main));
+            Assert.Equal(5, casts.Count);
+            foreach (Vector2 retry in casts.Skip(1).Take(3))
+            {
+                Assert.InRange(Elevation(retry) - Elevation(shootForce), 1f - 0.001f, 10f + 0.001f);
+                Assert.InRange(retry.magnitude / shootForce.magnitude, 1f - 0.0001f, 1.1f + 0.0001f);
+            }
+            Assert.InRange(Elevation(casts[4]) - Elevation(shootForce), 1f - 0.001f, 3f + 0.001f);
+            Assert.InRange(casts[4].magnitude / shootForce.magnitude, 1f - 0.0001f, 1.04f + 0.0001f);
+            Assert.All(casts, force => Assert.True(force.x < 0f));
+            Vector2 impulse = extra.GetComponent<Rigidbody2D>().Impulses.Single();
+            Assert.Equal(nudgeClear ? casts[4] : shootForce, impulse);
+            Assert.Equal(shootForce, main.GetComponent<Rigidbody2D>().Impulses.Single());
+            Assert.True(extra.Perfect);
+            Assert.NotEqual(Color.white, extra._spriteRenderer.color);
+            Assert.Equal(1, extra.GetComponent<NetworkSoftSimulator>().SendCount);
+            Assert.Equal(impulse, extra.GetComponent<NetworkSoftSimulator>().LastVelocity);
+            Assert.Equal(2, f.HandedOutArrows().Count);
+        }
+
+        [Theory]
+        [InlineData("vertical")]
+        [InlineData("opposite")]
+        [InlineData("null")]
+        [InlineData("coincident")]
+        public void InvalidTargetGeometry_SkipsWallCasts(string reason)
+        {
+            Fixture f = Scatter(2);
+            Archer archer = WallTarget(f, reason == "opposite" ? -1f : 1f);
+            if (reason == "null") archer._shootingTarget = null;
+            if (reason == "coincident") archer._shootingTarget.transform.position = new Vector3(0f, 2f, 0f);
+            int casts = 0;
+            Util.ParabolaCastForTests = (_, _, _, _) => { casts++; return true; };
+            Vector2 shootForce = reason == "vertical" ? new Vector2(0.01f, 12f) : new Vector2(12f, 2f);
+
+            Arrow main = f.Shot(archer, force: shootForce);
+            Assert.Equal(0, casts);
+            if (reason == "null") Assert.Empty(f.Extras(main));
+            else Assert.Single(f.Extras(main));
+            Assert.All(f.HandedOutArrows(), arrow =>
+            {
+                Vector2 force = arrow.GetComponent<Rigidbody2D>().Impulses.Single();
+                Assert.True(float.IsFinite(force.x) && float.IsFinite(force.y));
+                Assert.True(force.x * shootForce.x > 0f);
+            });
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(-1f)]
+        public void NearVerticalUncheckedFan_NeverReversesHorizontalDirection(float sign)
+        {
+            Fixture f = Scatter(3);
+            Archer archer = WallTarget(f, sign);
+            Vector2 shootForce = new Vector2(0.01f * sign, 12f);
+            for (int seed = 1; seed <= 8; seed++)
+            {
+                PatchArcher_Options.SeedForTests(seed);
+                Arrow main = f.Shot(archer, force: shootForce);
+                Assert.All(f.Extras(main), extra =>
+                {
+                    Vector2 impulse = extra.GetComponent<Rigidbody2D>().Impulses.Single();
+                    Assert.True(float.IsFinite(impulse.x) && float.IsFinite(impulse.y));
+                    Assert.True(impulse.x * shootForce.x > 0f);
+                });
+                f.AdvanceFrame(0.2f);
+                f.Tick();
+            }
+        }
+
+        [Fact]
+        public void ParabolaCastFailure_DoesNotBreakExtraSpawn()
+        {
+            Fixture f = Scatter(2);
+            Archer archer = WallTarget(f, 1f);
+            Util.ParabolaCastForTests = (_, _, _, _) => throw new InvalidOperationException("cast unavailable");
+            Assert.Single(f.Extras(f.Shot(archer)));
+        }
+
         [Fact]
         public void PerfectShot_PropagatesPerfectStateToExtras()
         {

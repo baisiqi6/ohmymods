@@ -1478,15 +1478,13 @@ public static class PatchRoles_KnightStyle
 
     // ---- 夜间随从锚点拉回量（DefenseSpacing 消费 API）-------------------------
     // 依据：死地随从=弩手（射程 12）——站深处不打折，且用户实锤贴墙触发高抛，
-    // 应更深 → 6.5f；普通随从是弓（射程 8）——不能再深，锚点 4.2f 让编队前排
-    // ≈墙内 2、后排 ≈墙内 6，全部留在射程 8 内（v2.1 "后排射程外" 老问题的
-    // 教训：锚点再深会把后排推出射程）。查不到风格/无状态记录一律回落 4.2f。
-    internal const float DefaultFollowerAnchorPullback = 4.2f;
+    // 应更深 → 6.5f；普通随从按 2.5.3 弓射程 5.5 调整为 2.4f。
+    internal const float DefaultFollowerAnchorPullback = 2.4f;
     private const float DeadlandsFollowerAnchorPullback = 6.5f;
 
     /// <summary>
     /// 查该骑士风格对应的夜间随从编队锚点拉回量（墙内步数）：死地 → 6.5f，
-    /// 其余（含北境=普通弓随从语义、查不到/无状态记录/入参为空）→ 4.2f。
+    /// 其余（含北境=普通弓随从语义、查不到/无状态记录/入参为空）→ 2.4f。
     /// 北境随从虽是近战/盾墙双模式，默认仍按普通随从站位（用户未提出更深入
     /// 需求前不做特判）。纯读、无副作用、不抛出。
     /// </summary>

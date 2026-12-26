@@ -7,6 +7,16 @@ internal static class ShieldWallTotemPolicy
 {
     internal const int EgyptBiomeIndex = 6; // 与 WorldShopPlan 一致，不依赖游戏 interop。
 
+    internal const int MinShieldWallSlots = 5;
+    internal const int MaxShieldWallSlots = 12;
+
+    internal static int ComputeShieldWallSlotCount(int baseSlots, int eligibleCount)
+    {
+        int minSlots = Math.Max(MinShieldWallSlots, baseSlots);
+        if (minSlots >= MaxShieldWallSlots) return minSlots;
+        return Math.Clamp(Math.Max(minSlots, eligibleCount), minSlots, MaxShieldWallSlots);
+    }
+
     internal static bool IsSupportedBiome(int biomeIndex, int greeceBiomeIndex)
     {
         if (biomeIndex < 0) return false;

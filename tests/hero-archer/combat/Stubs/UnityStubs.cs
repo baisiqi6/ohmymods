@@ -385,3 +385,14 @@ namespace UnityEngine
         }
     }
 }
+
+
+// Extend the direct-linked production API while retaining ScatterBoundaryStubs' layer mapping.
+namespace KingdomEnhancedMod
+{
+    internal static class LayerMask
+    {
+        public static int NameToLayer(string name) => UnityEngine.LayerMask.NameToLayer(name);
+        public static int GetMask(params string[] names) => Array.IndexOf(names, "Obstacles") >= 0 ? 1 << 9 : 0;
+    }
+}
