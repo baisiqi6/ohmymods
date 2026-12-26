@@ -973,6 +973,11 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> AutoRestockBerserkerTowersEnabled = new();
         public static ConfigEntry<bool> AutoRestockKnightTowersEnabled = new();
         public static ConfigEntry<bool> AutoRestockForgeSwordsEnabled = new() { Value = false };
+        public static ConfigEntry<bool> AutoRestockPikemenEnabled = new() { Value = false };
+        public static ConfigEntry<int> AutoRestockPikemenLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockPikemenRightTarget = new() { Value = 15 };
+        public static ConfigEntry<bool> AutoRestockJavelinThrowersEnabled = new() { Value = false };
+        public static ConfigEntry<int> AutoRestockJavelinThrowersTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockForgeSwordsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
@@ -1020,6 +1025,8 @@ namespace KingdomEnhancedMod
     {
         internal const int RolePapyrusScroll = 6;
         internal const int RoleForgeSword = 7;
+        internal const int RolePikeman = 8;
+        internal const int RoleJavelinThrower = 9;
         private static readonly int[] Live = new int[5];
         private static readonly int[] Stock = new int[5];
         private static readonly List<PayableShop> ShopsCache = new List<PayableShop>();

@@ -13,6 +13,8 @@ internal static class MobileEconomyMenu
     private const int RoleForgeSword = 10;
     private const int RoleBerserkerTower = 11;
     private const int RoleKnightTower = 12;
+    private const int RolePikeman = 13;
+    private const int RoleJavelinThrower = 14;
     private const int MaxPapyrusScrollTarget = 10;
     private const int MaxForgeSwordTarget = 10;
     private const string HelpPrefix = "双倍金库付款 · ";
@@ -71,6 +73,8 @@ internal static class MobileEconomyMenu
         new Row(3, "狂战士", "人", sided: true),
         new Row(4, "无业村民 · 面包", "人"),
         new Row(5, "农民 · 镰刀", "人"),
+        new Row(RolePikeman, "长枪兵 · 长矛", "人", sided: true),
+        new Row(RoleJavelinThrower, "标枪兵 · 标枪", "人"),
         new Row(RolePapyrusScroll, "埃及卷轴 · 书铺", "本"),
         new Row(RoleForgeSword, "铁匠铺 · 大铁剑", "把"),
         new Row(6, "投石车 · 火药桶", "份", sided: true),
@@ -90,7 +94,7 @@ internal static class MobileEconomyMenu
 
         foreach (Row row in Rows)
         {
-            bool egyptOnly = row.Role == RolePapyrusScroll;
+            bool egyptOnly = row.Role == RolePapyrusScroll || row.Role == RoleJavelinThrower;
             bool blocked = egyptOnly ? WorldConfigProfiles.IsEgyptOnlyBlocked
                 : row.Role == 7 && WorldConfigProfiles.IsGreeceOnlyBlocked;
             string blockedBadge = egyptOnly ? MobileModPanel.EgyptOnlyBadge : MobileModPanel.GreeceOnlyBadge;
@@ -122,6 +126,8 @@ internal static class MobileEconomyMenu
             case 4: return ModConfig.AutoRestockPeasantsEnabled;
             case 5: return ModConfig.AutoRestockFarmersEnabled;
             case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsEnabled;
+            case RolePikeman: return ModConfig.AutoRestockPikemenEnabled;
+            case RoleJavelinThrower: return ModConfig.AutoRestockJavelinThrowersEnabled;
             case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsEnabled;
             case 6: return ModConfig.AutoRestockCatapultBarrelsEnabled;
             case 7: return ModConfig.AutoRestockFireTowerAmmoEnabled;
@@ -143,6 +149,8 @@ internal static class MobileEconomyMenu
             case 4: return ModConfig.AutoRestockPeasantsTarget;
             case 5: return ModConfig.AutoRestockFarmersTarget;
             case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsTarget;
+            case RolePikeman: return side == Left ? ModConfig.AutoRestockPikemenLeftTarget : ModConfig.AutoRestockPikemenRightTarget;
+            case RoleJavelinThrower: return ModConfig.AutoRestockJavelinThrowersTarget;
             case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsTarget;
             case 6: return side == Left ? ModConfig.AutoRestockCatapultBarrelsLeftTarget : ModConfig.AutoRestockCatapultBarrelsRightTarget;
             case 7: return side == Left ? ModConfig.AutoRestockFireTowerAmmoLeftTarget : ModConfig.AutoRestockFireTowerAmmoRightTarget;

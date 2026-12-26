@@ -501,7 +501,8 @@ internal static class PatchWorld_CitizenSettlement
             if (area > largest) { largest = area; slot.Reference = renderer; }
         }
         if (slot.Reference == null) return;
-        slot.GroundY = slot.Reference.bounds.size.y > 0f ? slot.Reference.bounds.min.y : slot.House.transform.position.y;
+        var ground = World.GroundCollider;
+        slot.GroundY = Policy.ResolveGroundY(ground != null, ground != null ? ground.bounds.max.y : 0f);
         slot.ReferenceZ = slot.Reference.transform.position.z;
         slot.Material = new Material(slot.Reference.sharedMaterial) { name = "KEM CitizenSettlement Pow-Diffuse" };
         if (slot.Material.HasProperty("_Overlay")) slot.Material.SetColor("_Overlay", Color.clear);

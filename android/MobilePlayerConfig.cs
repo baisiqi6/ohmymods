@@ -29,7 +29,7 @@ internal static class ModConfig
     internal const int DefaultTargetFrameRate = 60;
     internal static readonly int[] TargetFrameRateOptions = { 60, 90, 120 };
     internal static MelonPreferences_Entry<int> TargetFrameRate;
-    internal static Action<MelonPreferences_Category> DeviceSaveInterceptor;
+    internal static Action<MelonPreferences_Category> DeviceSaveInterceptor = null;
     private static Action<int> targetFrameRateChanged;
 
     internal static MelonPreferences_Entry<float> SpeedMultiplier;
@@ -78,6 +78,14 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<float> FlailOfAnubisCooldownMultiplier;
     public static MelonPreferences_Entry<bool> CrossWorldArtefactsEnabled;
     internal static MelonPreferences_Entry<float> OtherArtefactCooldownMultiplier;
+    internal static MelonPreferences_Entry<bool> ArtefactBoostEnabled;
+    internal static MelonPreferences_Entry<int> ThorLightningStrikeCount;
+    internal static MelonPreferences_Entry<int> ArtemisBowArrowCount;
+    internal static MelonPreferences_Entry<bool> AutoRestockPikemenEnabled;
+    internal static MelonPreferences_Entry<int> AutoRestockPikemenLeftTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockPikemenRightTarget;
+    internal static MelonPreferences_Entry<bool> AutoRestockJavelinThrowersEnabled;
+    internal static MelonPreferences_Entry<int> AutoRestockJavelinThrowersTarget;
     internal static MelonPreferences_Entry<int> FlailOfAnubisWarriorCount;
     internal static MelonPreferences_Entry<int> FlailOfAnubisGreeceSquadCount;
     internal static MelonPreferences_Entry<int> FlailOfAnubisNorseSquadCount;
@@ -151,6 +159,9 @@ internal static class ModConfig
 
     private static Action anubisFlailChanged;
     private static Action otherArtefactChanged;
+    private static Action artefactBoostChanged;
+
+    internal static void SetArtefactBoostCallback(Action refresh) => artefactBoostChanged = refresh;
     private static Action hermesHeadwearChanged;
     private static Action workerSpeedChanged;
     private static Action peasantSpeedChanged;
@@ -178,6 +189,7 @@ internal static class ModConfig
     {
         try { if (FlailOfAnubisCooldownMultiplier != null) anubisFlailChanged?.Invoke(); } catch { }
         try { if (OtherArtefactCooldownMultiplier != null) otherArtefactChanged?.Invoke(); } catch { }
+        try { if (ArtefactBoostEnabled != null) artefactBoostChanged?.Invoke(); } catch { }
         try { if (HermesHeadwearEnabled != null) hermesHeadwearChanged?.Invoke(); } catch { }
     }
 
@@ -227,6 +239,14 @@ internal static class ModConfig
         FlailOfAnubisCooldownMultiplier = category.CreateEntry<float>("FlailOfAnubisCooldownMultiplier", 1f);
         CrossWorldArtefactsEnabled = category.CreateEntry<bool>("CrossWorldArtefactsEnabled", true);
         OtherArtefactCooldownMultiplier = category.CreateEntry<float>("OtherArtefactCooldownMultiplier", 1f);
+        ArtefactBoostEnabled = category.CreateEntry<bool>("ArtefactBoostEnabled", false);
+        ThorLightningStrikeCount = category.CreateEntry<int>("ThorLightningStrikeCount", 6);
+        ArtemisBowArrowCount = category.CreateEntry<int>("ArtemisBowArrowCount", 6);
+        AutoRestockPikemenEnabled = category.CreateEntry<bool>("PikemenEnabled", false);
+        AutoRestockPikemenLeftTarget = category.CreateEntry<int>("PikemenLeftTarget", 15);
+        AutoRestockPikemenRightTarget = category.CreateEntry<int>("PikemenRightTarget", 15);
+        AutoRestockJavelinThrowersEnabled = category.CreateEntry<bool>("JavelinThrowersEnabled", false);
+        AutoRestockJavelinThrowersTarget = category.CreateEntry<int>("JavelinThrowersTarget", 15);
         FlailOfAnubisWarriorCount = category.CreateEntry<int>("FlailOfAnubisWarriorCount", 4);
         FlailOfAnubisGreeceSquadCount = category.CreateEntry<int>("FlailOfAnubisGreeceSquadCount", 2);
         FlailOfAnubisNorseSquadCount = category.CreateEntry<int>("FlailOfAnubisNorseSquadCount", 2);
@@ -343,6 +363,11 @@ internal static class ModConfig
 
         FlailOfAnubisCooldownMultiplier.Value = SanitizeMultiplier(nameof(FlailOfAnubisCooldownMultiplier), FlailOfAnubisCooldownMultiplier.Value, 0.2f, 1f);
         OtherArtefactCooldownMultiplier.Value = SanitizeMultiplier(nameof(OtherArtefactCooldownMultiplier), OtherArtefactCooldownMultiplier.Value, 0.2f, 1f);
+        ThorLightningStrikeCount.Value = ArtefactBoostPolicy.SanitizeThorStrikes(ThorLightningStrikeCount.Value);
+        ArtemisBowArrowCount.Value = ArtefactBoostPolicy.SanitizeArtemisArrows(ArtemisBowArrowCount.Value);
+        AutoRestockPikemenLeftTarget.Value = Math.Clamp(AutoRestockPikemenLeftTarget.Value, 0, 200);
+        AutoRestockPikemenRightTarget.Value = Math.Clamp(AutoRestockPikemenRightTarget.Value, 0, 200);
+        AutoRestockJavelinThrowersTarget.Value = Math.Clamp(AutoRestockJavelinThrowersTarget.Value, 1, 200);
         FlailOfAnubisWarriorCount.Value = Math.Clamp(FlailOfAnubisWarriorCount.Value, 0, 16);
         FlailOfAnubisGreeceSquadCount.Value = Math.Clamp(FlailOfAnubisGreeceSquadCount.Value, 0, 4);
         FlailOfAnubisNorseSquadCount.Value = Math.Clamp(FlailOfAnubisNorseSquadCount.Value, 0, 4);
@@ -556,6 +581,29 @@ internal static class ModConfig
 
     internal static void CycleOtherArtefactCooldown()
         => CycleArtefactCooldown(OtherArtefactCooldownMultiplier, "ANDROID_PLAYER_OTHER_ARTEFACT_COOLDOWN", otherArtefactChanged);
+
+    internal static void ToggleArtefactBoost()
+    {
+        ArtefactBoostEnabled.Value = !ArtefactBoostEnabled.Value;
+        Save();
+        RefreshArtefact(artefactBoostChanged, "ANDROID_PLAYER_ARTEFACT_BOOST");
+    }
+
+    internal static void CycleThorLightningStrikes()
+        => CycleArtefactCount(ThorLightningStrikeCount, ArtefactBoostPolicy.ThorStrikes,
+            ArtefactBoostPolicy.SanitizeThorStrikes(ThorLightningStrikeCount.Value));
+
+    internal static void CycleArtemisBowArrows()
+        => CycleArtefactCount(ArtemisBowArrowCount, ArtefactBoostPolicy.ArtemisArrows,
+            ArtefactBoostPolicy.SanitizeArtemisArrows(ArtemisBowArrowCount.Value));
+
+    private static void CycleArtefactCount(MelonPreferences_Entry<int> entry, int[] options, int current)
+    {
+        entry.Value = options[(Array.IndexOf(options, current) + 1) % options.Length];
+        Save();
+        RefreshArtefact(artefactBoostChanged, "ANDROID_PLAYER_ARTEFACT_BOOST");
+    }
+
 
     private static void CycleArtefactCooldown(MelonPreferences_Entry<float> entry, string log, Action refresh)
     {

@@ -297,6 +297,7 @@
     <Compile Include="../il2cpp/PatchDivine_GhostLeashHold.cs" Link="Shared/PatchDivine_GhostLeashHold.cs" />
     <Compile Include="../il2cpp/PatchRoles_EgyptSummonScale.cs" Link="Shared/PatchRoles_EgyptSummonScale.cs" />
     <Compile Include="../il2cpp/PatchDivine_OtherArtefactCooldown.cs" Link="Shared/PatchDivine_OtherArtefactCooldown.cs" />
+    <Compile Include="../il2cpp/PatchDivine_ArtefactBoost.cs" Link="Shared/PatchDivine_ArtefactBoost.cs" />
     <Compile Include="../il2cpp/PatchRoles_ArcherEarlyRetreat.cs" Link="Shared/PatchRoles_ArcherEarlyRetreat.cs" />
     <Compile Include="../il2cpp/ArcherEarlyRetreatPolicy.cs" Link="Shared/ArcherEarlyRetreatPolicy.cs" />
     <Compile Include="../il2cpp/PatchRoles_ArcherNightBand.cs" Link="Shared/PatchRoles_ArcherNightBand.cs" />

@@ -67,6 +67,14 @@ internal struct WorldConfigSnapshot
     public float FlailOfAnubisCooldownMultiplier { get; set; }
     public bool CrossWorldArtefactsEnabled { get; set; }
     public float OtherArtefactCooldownMultiplier { get; set; }
+    public bool ArtefactBoostEnabled { get; set; }
+    public int ThorLightningStrikeCount { get; set; }
+    public int ArtemisBowArrowCount { get; set; }
+    public bool AutoRestockPikemenEnabled { get; set; }
+    public int AutoRestockPikemenLeftTarget { get; set; }
+    public int AutoRestockPikemenRightTarget { get; set; }
+    public bool AutoRestockJavelinThrowersEnabled { get; set; }
+    public int AutoRestockJavelinThrowersTarget { get; set; }
     public int FlailOfAnubisWarriorCount { get; set; }
     public int FlailOfAnubisGreeceSquadCount { get; set; }
     public int FlailOfAnubisNorseSquadCount { get; set; }
@@ -150,6 +158,14 @@ internal static class WorldConfigPresets
             FlailOfAnubisCooldownMultiplier = 1f,
             CrossWorldArtefactsEnabled = true,
             OtherArtefactCooldownMultiplier = 1f,
+            ArtefactBoostEnabled = false,
+            ThorLightningStrikeCount = 6,
+            ArtemisBowArrowCount = 6,
+            AutoRestockPikemenEnabled = false,
+            AutoRestockPikemenLeftTarget = 15,
+            AutoRestockPikemenRightTarget = 15,
+            AutoRestockJavelinThrowersEnabled = false,
+            AutoRestockJavelinThrowersTarget = 15,
             FlailOfAnubisWarriorCount = 4,
             FlailOfAnubisGreeceSquadCount = 2,
             FlailOfAnubisNorseSquadCount = 2,
@@ -268,6 +284,11 @@ internal static class WorldConfigPresets
             raw.FlailOfAnubisCooldownMultiplier, 0.2f, 1f, preset.FlailOfAnubisCooldownMultiplier);
         raw.OtherArtefactCooldownMultiplier = FiniteClamp(
             raw.OtherArtefactCooldownMultiplier, 0.2f, 1f, preset.OtherArtefactCooldownMultiplier);
+        raw.ThorLightningStrikeCount = ArtefactBoostPolicy.SanitizeThorStrikes(raw.ThorLightningStrikeCount);
+        raw.ArtemisBowArrowCount = ArtefactBoostPolicy.SanitizeArtemisArrows(raw.ArtemisBowArrowCount);
+        raw.AutoRestockPikemenLeftTarget = Math.Clamp(raw.AutoRestockPikemenLeftTarget, 0, 200);
+        raw.AutoRestockPikemenRightTarget = Math.Clamp(raw.AutoRestockPikemenRightTarget, 0, 200);
+        raw.AutoRestockJavelinThrowersTarget = Math.Clamp(raw.AutoRestockJavelinThrowersTarget, 1, 200);
         raw.FlailOfAnubisWarriorCount = Math.Clamp(raw.FlailOfAnubisWarriorCount, 0, 16);
         raw.FlailOfAnubisGreeceSquadCount = Math.Clamp(raw.FlailOfAnubisGreeceSquadCount, 0, 4);
         raw.FlailOfAnubisNorseSquadCount = Math.Clamp(raw.FlailOfAnubisNorseSquadCount, 0, 4);
@@ -306,6 +327,7 @@ internal static class WorldConfigPresets
         {
             raw.FlailOfAnubisCooldownMultiplier = 1f;
             raw.AutoRestockPapyrusScrollsEnabled = false;
+            raw.AutoRestockJavelinThrowersEnabled = false;
             raw.EgyptFleetBoatsEnabled = false;
             raw.EgyptBannerBoostEnabled = false;
         }
@@ -1163,6 +1185,14 @@ internal static partial class WorldConfigProfiles
         FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
         CrossWorldArtefactsEnabled = ModConfig.CrossWorldArtefactsEnabled.Value,
         OtherArtefactCooldownMultiplier = ModConfig.OtherArtefactCooldownMultiplier.Value,
+        ArtefactBoostEnabled = ModConfig.ArtefactBoostEnabled.Value,
+        ThorLightningStrikeCount = ModConfig.ThorLightningStrikeCount.Value,
+        ArtemisBowArrowCount = ModConfig.ArtemisBowArrowCount.Value,
+        AutoRestockPikemenEnabled = ModConfig.AutoRestockPikemenEnabled.Value,
+        AutoRestockPikemenLeftTarget = ModConfig.AutoRestockPikemenLeftTarget.Value,
+        AutoRestockPikemenRightTarget = ModConfig.AutoRestockPikemenRightTarget.Value,
+        AutoRestockJavelinThrowersEnabled = ModConfig.AutoRestockJavelinThrowersEnabled.Value,
+        AutoRestockJavelinThrowersTarget = ModConfig.AutoRestockJavelinThrowersTarget.Value,
         FlailOfAnubisWarriorCount = ModConfig.FlailOfAnubisWarriorCount.Value,
         FlailOfAnubisGreeceSquadCount = ModConfig.FlailOfAnubisGreeceSquadCount.Value,
         FlailOfAnubisNorseSquadCount = ModConfig.FlailOfAnubisNorseSquadCount.Value,
@@ -1272,6 +1302,14 @@ internal static partial class WorldConfigProfiles
             ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
             ModConfig.CrossWorldArtefactsEnabled.Value = profile.CrossWorldArtefactsEnabled;
             ModConfig.OtherArtefactCooldownMultiplier.Value = profile.OtherArtefactCooldownMultiplier;
+            ModConfig.ArtefactBoostEnabled.Value = profile.ArtefactBoostEnabled;
+            ModConfig.ThorLightningStrikeCount.Value = profile.ThorLightningStrikeCount;
+            ModConfig.ArtemisBowArrowCount.Value = profile.ArtemisBowArrowCount;
+            ModConfig.AutoRestockPikemenEnabled.Value = profile.AutoRestockPikemenEnabled;
+            ModConfig.AutoRestockPikemenLeftTarget.Value = profile.AutoRestockPikemenLeftTarget;
+            ModConfig.AutoRestockPikemenRightTarget.Value = profile.AutoRestockPikemenRightTarget;
+            ModConfig.AutoRestockJavelinThrowersEnabled.Value = profile.AutoRestockJavelinThrowersEnabled;
+            ModConfig.AutoRestockJavelinThrowersTarget.Value = profile.AutoRestockJavelinThrowersTarget;
             ModConfig.FlailOfAnubisWarriorCount.Value = profile.FlailOfAnubisWarriorCount;
             ModConfig.FlailOfAnubisGreeceSquadCount.Value = profile.FlailOfAnubisGreeceSquadCount;
             ModConfig.FlailOfAnubisNorseSquadCount.Value = profile.FlailOfAnubisNorseSquadCount;

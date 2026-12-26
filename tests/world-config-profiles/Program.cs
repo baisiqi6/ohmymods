@@ -67,6 +67,11 @@ static WorldConfigSnapshot Universal() => new()
     FlailOfAnubisCooldownMultiplier = 1f,
     CrossWorldArtefactsEnabled = true,
     OtherArtefactCooldownMultiplier = 1f,
+    ThorLightningStrikeCount = 6,
+    ArtemisBowArrowCount = 6,
+    AutoRestockPikemenLeftTarget = 15,
+    AutoRestockPikemenRightTarget = 15,
+    AutoRestockJavelinThrowersTarget = 15,
     FlailOfAnubisWarriorCount = 4,
     FlailOfAnubisGreeceSquadCount = 2,
     FlailOfAnubisNorseSquadCount = 2,
@@ -312,7 +317,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(93, fields);
+        Equal(101, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -473,7 +478,8 @@ static void NumericSanitization()
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
         AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
         AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200,
-        AutoRestockPapyrusScrollsTarget = 1, AutoRestockForgeSwordsTarget = 1
+        AutoRestockPapyrusScrollsTarget = 1, AutoRestockForgeSwordsTarget = 1,
+        ThorLightningStrikeCount = 6, ArtemisBowArrowCount = 6, AutoRestockJavelinThrowersTarget = 1
     };
     Snapshot(expected, WorldConfigPresets.SanitizeForBiome(raw, 5));
     foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
@@ -1036,7 +1042,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(93, properties.Length);
+    Equal(101, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

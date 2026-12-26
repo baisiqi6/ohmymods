@@ -477,6 +477,11 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> AutoRestockBerserkerTowersEnabled = new();
         public static ConfigEntry<bool> AutoRestockKnightTowersEnabled = new();
         public static ConfigEntry<bool> AutoRestockForgeSwordsEnabled = new() { Value = false };
+        public static ConfigEntry<bool> AutoRestockPikemenEnabled = new() { Value = false };
+        public static ConfigEntry<int> AutoRestockPikemenLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockPikemenRightTarget = new() { Value = 15 };
+        public static ConfigEntry<bool> AutoRestockJavelinThrowersEnabled = new() { Value = false };
+        public static ConfigEntry<int> AutoRestockJavelinThrowersTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockForgeSwordsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
@@ -511,6 +516,11 @@ namespace KingdomEnhancedMod
             AutoRestockPapyrusScrollsEnabled.Value = false;
             AutoRestockPapyrusScrollsTarget.Value = 4;
             AutoRestockForgeSwordsEnabled.Value = false;
+            AutoRestockPikemenEnabled.Value = false;
+            AutoRestockPikemenLeftTarget.Value = 15;
+            AutoRestockPikemenRightTarget.Value = 15;
+            AutoRestockJavelinThrowersEnabled.Value = false;
+            AutoRestockJavelinThrowersTarget.Value = 15;
             AutoRestockBerserkerTowersEnabled.Value = false;
             AutoRestockKnightTowersEnabled.Value = false;
             AutoRestockForgeSwordsTarget.Value = 4;
@@ -548,7 +558,9 @@ namespace KingdomEnhancedMod
     {
         internal const int RolePapyrusScroll = 6;
         internal const int RoleForgeSword = 7;
-        internal static readonly string[] Tags = { "Hammer", "Bow", "Katana", "BerserkerTool", "Bread", "Scythe", "PapyrusScroll", "Untagged" };
+        internal const int RolePikeman = 8;
+        internal const int RoleJavelinThrower = 9;
+        internal static readonly string[] Tags = { "Hammer", "Bow", "Katana", "BerserkerTool", "Bread", "Scythe", "PapyrusScroll", "Untagged", "Pike", "Javelin" };
         internal static readonly int[] Live = new int[Tags.Length];
         internal static readonly int[] Stock = new int[Tags.Length];
         internal static readonly int[] Incoming = new int[Tags.Length];
@@ -564,7 +576,8 @@ namespace KingdomEnhancedMod
         internal static int IncomingCount(int role) => role == 4 && (uint)role < Incoming.Length ? Incoming[role] : 0;
         private static readonly int[] LeftStock = new int[Tags.Length];
         internal static int SideOf(PayableShop shop)
-            => shop.transform.position.x < Managers.Inst.kingdom.campfirePosition ? 0 : 1;
+            => shop.gameObject.CompareTag("ShopPikeLeft") ? 0 : shop.gameObject.CompareTag("ShopPikeRight") ? 1
+                : shop.transform.position.x < Managers.Inst.kingdom.campfirePosition ? 0 : 1;
         internal static int SideOfCached(IntPtr goPtr, IntPtr shopPtr)
         {
             var shop = _shops.FirstOrDefault(s => s.gameObject.Pointer == goPtr && s.Pointer == shopPtr);
@@ -582,6 +595,8 @@ namespace KingdomEnhancedMod
             if(shop.gameObject.CompareTag("ShopScythe")) return 5;
             if(shop is PayableShopBaker) return 4;
             if(shop.gameObject.CompareTag("ShopForge")) return RoleForgeSword;
+            if(shop.gameObject.CompareTag("ShopPikeLeft") || shop.gameObject.CompareTag("ShopPikeRight")) return RolePikeman;
+            if(shop.gameObject.CompareTag("ShopJavelin")) return RoleJavelinThrower;
             if(shop.gameObject.CompareTag("ShopArtisan") || shop.itemPrefab.tag == "PapyrusScroll") return RolePapyrusScroll;
             return -1;
         }

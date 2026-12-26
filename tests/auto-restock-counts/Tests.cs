@@ -45,6 +45,8 @@ internal sealed class Env
         Mask(true, true, true, true);
         ModConfig.AutoRestockPapyrusScrollsEnabled = ConfigEntry<bool>.On(false);
         ModConfig.AutoRestockForgeSwordsEnabled = ConfigEntry<bool>.On(false);
+        ModConfig.AutoRestockPikemenEnabled = ConfigEntry<bool>.On(false);
+        ModConfig.AutoRestockJavelinThrowersEnabled = ConfigEntry<bool>.On(false);
     }
 
     public void Mask(bool w, bool a, bool n, bool b, bool p = false, bool f = false)
@@ -77,7 +79,8 @@ internal sealed class Env
             case "Peasant": go.Add(new Peasant { Pointer = Next() }); break;
             case "Farmer": go.Add(new Farmer { Pointer = Next() }); break;
             case "Beggar": go.Add(new Beggar { Pointer = Next(), _character = ch }); break;
-            // "Pikeman": no Ninja component -> unclassified
+            case "Pikeman": go.Add(new Pikeman { Pointer = Next() }); break;
+            case "JavelinThrower": go.tag = "JavelinThrower"; break;
         }
         if (inRoster) Kingdom._characters.Add(ch);
         return ch;
@@ -403,7 +406,7 @@ internal static class Tests
         e.MakeCharacter("Fisher");            // daytime fisher form = Ninja
         e.MakeCharacter("Berserker");
         e.MakeCharacter("Peasant", inRoster: true);   // Peasant role disabled in this legacy fixture
-        e.MakeCharacter("Pikeman", inRoster: true);   // no Ninja component -> unclassified
+        e.MakeCharacter("Pikeman", inRoster: true);   // disabled Pikeman role excluded
         Test.Eq(e.R(), true, "seed");
         Test.Eq(Live(W), 1, "worker");
         Test.Eq(Live(A), 1, "archer");
@@ -1132,6 +1135,7 @@ internal static class Program
         BreadTests.Run();
         PapyrusCountsTests.Run();
         ForgeCountsTests.Run();
+        PikeJavelinCountsTests.Run();
         MusketeerCountsTests.Run();
         GuardSlotAndBerserkerTests.Run();
         Console.WriteLine($"TOTAL pass={Test.Pass} fail={Test.Fail} of {Test.Pass+Test.Fail}");

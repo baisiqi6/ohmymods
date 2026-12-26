@@ -597,8 +597,8 @@ public class ModPanel : MonoBehaviour
 #endif
         CategoryWorld => 7,
         CategoryCombat => 3,
-        CategoryArtefacts => 9,
-        CategoryAutoRestock => 13,
+        CategoryArtefacts => 12,
+        CategoryAutoRestock => 15,
         CategoryConvenience => 6,
         CategoryArchers => 3,
         CategoryKnights => 5, // 风格分配区按四张基础卡估算，另加诊断卡。
@@ -743,6 +743,13 @@ public class ModPanel : MonoBehaviour
                     0.2f, 1f, percent: true,
                     "当前 " + (60f * ModConfig.FlailOfAnubisCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 60 秒 · 使用时生效。",
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
+                Section(ref y, width, "神器增强");
+                Toggle(ref y, width, "启用神器增强", ModConfig.ArtefactBoostEnabled,
+                    "提升雷神之锤落雷数量和阿耳忒弥斯之弓箭数。");
+                ArtefactCountSlider(ref y, width, "雷神之锤落雷数", ModConfig.ThorLightningStrikeCount,
+                    ArtefactBoostPolicy.ThorStrikes, ArtefactBoostPolicy.SanitizeThorStrikes(ModConfig.ThorLightningStrikeCount.Value));
+                ArtefactCountSlider(ref y, width, "阿耳忒弥斯之弓箭数", ModConfig.ArtemisBowArrowCount,
+                    ArtefactBoostPolicy.ArtemisArrows, ArtefactBoostPolicy.SanitizeArtemisArrows(ModConfig.ArtemisBowArrowCount.Value));
                 Section(ref y, width, "亡灵召唤");
                 string summonPrefix = WorldConfigProfiles.IsGreeceActive ? "三头犬 · " : "连枷 · ";
                 IntegerSlider(ref y, width, summonPrefix + "阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount, 0, 16, "名",
@@ -776,6 +783,11 @@ public class ModPanel : MonoBehaviour
                     ModConfig.AutoRestockBerserkersLeftTarget, ModConfig.AutoRestockBerserkersRightTarget);
                 RestockControl(ref y, width, "无业村民 · 面包", 4, ModConfig.AutoRestockPeasantsEnabled, ModConfig.AutoRestockPeasantsTarget);
                 RestockControl(ref y, width, "农民 · 镰刀", 5, ModConfig.AutoRestockFarmersEnabled, ModConfig.AutoRestockFarmersTarget);
+                SidedRestockControl(ref y, width, "长枪兵 · 长矛", PatchEconomy_AutoRestock.RolePikeman,
+                    ModConfig.AutoRestockPikemenEnabled, ModConfig.AutoRestockPikemenLeftTarget, ModConfig.AutoRestockPikemenRightTarget);
+                RestockControl(ref y, width, "标枪兵 · 标枪", PatchEconomy_AutoRestock.RoleJavelinThrower,
+                    ModConfig.AutoRestockJavelinThrowersEnabled, ModConfig.AutoRestockJavelinThrowersTarget,
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
                 Section(ref y, width, "装备与弹药");
                 RestockControl(ref y, width, "埃及卷轴 · 书铺", 9, ModConfig.AutoRestockPapyrusScrollsEnabled, ModConfig.AutoRestockPapyrusScrollsTarget,
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge, minTarget: 1, maxTarget: 10, unitOverride: " 本");
@@ -1144,6 +1156,21 @@ public class ModPanel : MonoBehaviour
 #endif
             if (next != config.Value) config.Value = next;
         }
+    }
+
+    private static void ArtefactCountSlider(ref float y, float width, string title, ConfigEntry<int> config,
+        int[] options, int current)
+    {
+        bool readOnly = IsOnlineClientReadOnly();
+        using var disabled = new BlockedControlScope(readOnly);
+        string help = ModConfig.ArtefactBoostEnabled.Value ? "下次使用时生效。" : "开启神器增强后生效。";
+        string badge = ModPanelPermissionPolicy.ResolveBlockedBadge(false, null, readOnly, false,
+            ArtefactBoostPolicy.FormatCount(current));
+        float controlY = DrawSliderRow(ref y, width, title, badge, help, readOnly);
+        float raw = Slider(controlY, width, Array.IndexOf(options, current), 0, options.Length - 1,
+            "原版 (6)", options[options.Length - 1].ToString(), out bool interacted);
+        if (!readOnly && interacted)
+            config.Value = options[Math.Clamp((int)MathF.Round(raw), 0, options.Length - 1)];
     }
 
     private static void CrossbowRatioSlider(ref float y, float width)

@@ -8,6 +8,10 @@ namespace KingdomEnhancedMod;
 
 internal static class CitizenSettlementPolicy
 {
+    internal const float DefaultGroundY = 0.875f;
+    internal static float ResolveGroundY(bool hasGroundCollider, float groundMaxY)
+        => hasGroundCollider && float.IsFinite(groundMaxY) ? groundMaxY : DefaultGroundY;
+
     internal const int AtlasWidth = 576, AtlasHeight = 384, AtlasColumns = 2, AtlasRows = 4,
         FrameWidth = 288, FrameHeight = 96, FrameCount = 8, FramesPerLevel = 4;
     internal const int SignAtlasWidth = 96, SignAtlasHeight = 48, SignAtlasColumns = 2, SignAtlasRows = 1,

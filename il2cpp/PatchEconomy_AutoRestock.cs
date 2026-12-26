@@ -36,27 +36,29 @@ namespace KingdomEnhancedMod
         private const int RoleForgeSword = 10;
         internal const int RoleBerserkerTower = 11;
         internal const int RoleKnightTower = 12;
-        private const int RoleCount = 13;
+        internal const int RolePikeman = 13;
+        internal const int RoleJavelinThrower = 14;
+        private const int RoleCount = 15;
         private const int SideAny = -1, SideLeft = 0, SideRight = 1;
-        private const int NinjaRightLane = 13, BerserkerRightLane = 14, BarrelRightLane = 15, TowerRightLane = 16;
+        private const int NinjaRightLane = 15, BerserkerRightLane = 16, BarrelRightLane = 17, TowerRightLane = 18, PikemanRightLane = 19;
 
         // The first RoleCount slots retain the role index (left for sided roles).
-        private const int LaneCount = 17;
-        private static bool SafeSideRedirectRole(int role) => role == RoleNinja || role == RoleBerserker;
+        private const int LaneCount = 20;
+        private static bool SafeSideRedirectRole(int role) => role == RoleNinja || role == RoleBerserker || role == RolePikeman;
         private static bool SidedRole(int role) => SafeSideRedirectRole(role) || AmmoRole(role);
         private static int LaneIndex(int role, int side) => side != SideRight ? role : role switch
         {
             RoleNinja => NinjaRightLane, RoleBerserker => BerserkerRightLane,
-            RoleCatapultBarrel => BarrelRightLane, RoleFireTowerAmmo => TowerRightLane, _ => role
+            RoleCatapultBarrel => BarrelRightLane, RoleFireTowerAmmo => TowerRightLane, RolePikeman => PikemanRightLane, _ => role
         };
         private static int LaneRole(int lane) => lane switch
         {
             NinjaRightLane => RoleNinja, BerserkerRightLane => RoleBerserker,
-            BarrelRightLane => RoleCatapultBarrel, TowerRightLane => RoleFireTowerAmmo, _ => lane
+            BarrelRightLane => RoleCatapultBarrel, TowerRightLane => RoleFireTowerAmmo, PikemanRightLane => RolePikeman, _ => lane
         };
         private static int LaneSide(int lane) => lane >= RoleCount ? SideRight : SidedRole(lane) ? SideLeft : SideAny;
 
-        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 10;
+        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 13;
         private static int TierLane(int tier, int offset) => (tier, offset) switch
         {
             (1, 0) => RoleCatapultBarrel, (1, 1) => BarrelRightLane,
@@ -66,6 +68,7 @@ namespace KingdomEnhancedMod
             (3, 3) => RoleNinja, (3, 4) => NinjaRightLane,
             (3, 5) => RoleBerserker, (3, 6) => BerserkerRightLane,
             (3, 8) => RoleBerserkerTower, (3, 9) => RoleKnightTower,
+            (3, 10) => RolePikeman, (3, 11) => PikemanRightLane, (3, 12) => RoleJavelinThrower,
             _ => RolePeasant
         };
         private const int MaxOrders = 2;
@@ -86,7 +89,7 @@ namespace KingdomEnhancedMod
         private const int AutoRestockCostMultiplier = 2;
 
         private static readonly string[] RoleNames =
-            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书", "大铁剑", "狂战士隐士塔", "骑士隐士塔" };
+            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书", "大铁剑", "狂战士隐士塔", "骑士隐士塔", "长枪兵", "标枪兵" };
 
         // Approach through FinalWait owns budget/incoming stock. Departing owns only
         // the assistant and shop slot: the debit already happened and is never retried.
@@ -436,7 +439,7 @@ namespace KingdomEnhancedMod
 
         private static int ReadSafeSideMask(Managers managers)
         {
-            if (!RoleEnabled(RoleNinja) && !RoleEnabled(RoleBerserker)) return 0;
+            if (!RoleEnabled(RoleNinja) && !RoleEnabled(RoleBerserker) && !RoleEnabled(RolePikeman)) return 0;
             int mask = 0;
             if (SafeSideRedirected(managers, SideLeft)) mask |= 1 << SideLeft;
             if (SafeSideRedirected(managers, SideRight)) mask |= 1 << SideRight;
@@ -452,12 +455,15 @@ namespace KingdomEnhancedMod
             return false;
         }
 
-        private static bool ShopRole(int role) => role <= RoleFarmer || role == RolePapyrusScroll || role == RoleForgeSword;
+        private static bool ShopRole(int role) => role <= RoleFarmer || role == RolePapyrusScroll || role == RoleForgeSword
+            || role == RolePikeman || role == RoleJavelinThrower;
 
         private static int CountsRole(int role) => role switch
         {
             RolePapyrusScroll => AutoRestockCounts.RolePapyrusScroll,
             RoleForgeSword => AutoRestockCounts.RoleForgeSword,
+            RolePikeman => AutoRestockCounts.RolePikeman,
+            RoleJavelinThrower => AutoRestockCounts.RoleJavelinThrower,
             _ => role
         };
 
@@ -470,7 +476,8 @@ namespace KingdomEnhancedMod
         {
             for (int r = 0; r <= RoleFarmer; r++)
                 if (RoleEnabled(r)) return true;
-            return RoleEnabled(RolePapyrusScroll) || RoleEnabled(RoleForgeSword);
+            return RoleEnabled(RolePapyrusScroll) || RoleEnabled(RoleForgeSword)
+                || RoleEnabled(RolePikeman) || RoleEnabled(RoleJavelinThrower);
         }
 
         private static bool AmmoRolesEnabled()
@@ -536,6 +543,8 @@ namespace KingdomEnhancedMod
                 case RoleMusketeer: return ModConfig.AutoRestockMusketeersEnabled.Value;
                 case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsEnabled.Value && GreekBankScope.IsEgyptActive;
                 case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsEnabled.Value;
+                case RolePikeman: return ModConfig.AutoRestockPikemenEnabled.Value;
+                case RoleJavelinThrower: return ModConfig.AutoRestockJavelinThrowersEnabled.Value && GreekBankScope.IsEgyptActive;
                 case RoleBerserkerTower: return ModConfig.AutoRestockBerserkerTowersEnabled.Value;
                 case RoleKnightTower: return ModConfig.AutoRestockKnightTowersEnabled.Value;
                 default: return false;
@@ -561,6 +570,9 @@ namespace KingdomEnhancedMod
                 case RoleMusketeer: return ModConfig.AutoRestockMusketeersTarget.Value;
                 case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsTarget.Value;
                 case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsTarget.Value;
+                case RolePikeman:
+                    return (side == SideLeft ? ModConfig.AutoRestockPikemenLeftTarget : ModConfig.AutoRestockPikemenRightTarget).Value;
+                case RoleJavelinThrower: return ModConfig.AutoRestockJavelinThrowersTarget.Value;
                 case RoleBerserkerTower:
                 case RoleKnightTower: return RoleEnabled(role) ? 1 : 0;
                 default: return 0;
