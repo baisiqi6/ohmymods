@@ -5,7 +5,7 @@ using Wait = Coatsink.Common.Wait;
 
 // 自由弓手夜间射击带（α′ + 安全走廊，archer-night-band）回归套件。两层覆盖：
 //  A. 模块级（PatchRoles_ArcherNightBand.TryTakeRedirect）：门序矩阵/三分支深度
-//     预检（浅位 [2,3)/中带放行/深位 [6,7)）/边界（==Floor/Floor−ε/[Floor,Cap]）/
+//     预检（浅位 [1.5,2.3)/中带放行/深位 [3.2,4.0]）/边界（==Floor/Floor−ε/[Floor,Cap]）/
 //     带闸与下沿 −2.5/两侧与中性侧/带内确定性/火枪手纳入/白天零变化/遥测预算/
 //     零字段写/权限。
 //  B. 真实前缀集成（archerband 抽取：DayAssembleSpreadPrefix + MirrorNightArcherGoal +
@@ -260,7 +260,7 @@ internal static class Program
                 Check(Redirect(a, 99f, out float again), "repeat redirect");
                 Eq(target, again, "same instanceID → stable shallow target");
             }
-            // 墙外近区（镜像窄带内）也由走廊接管：101.5 → 墙内 [3,4)
+            // 墙外近区（镜像窄带内）也由走廊接管：101.5 → 墙内 [1.5,2.3)
             var (b, _) = NewArcher(Side.Right);
             Check(Redirect(b, 101.5f, out float outsideNear), "outside-near-band shallow goal redirected");
             InShallowBand(100f - outsideNear, "outside-near target");
@@ -270,14 +270,15 @@ internal static class Program
         {
             Night();
             var (a, _) = NewArcher(Side.Right);
-            Check(!Redirect(a, 98f, out _), "depth == Floor passes untouched");
+            Check(!Redirect(a, 98.5f, out _), "depth == Floor passes untouched");
             var (b, _) = NewArcher(Side.Right);
-            Check(Redirect(b, 98.0005f, out float t), "depth Floor−ε is a shallow candidate");
+            Check(Redirect(b, 98.5005f, out float t), "depth Floor−ε is a shallow candidate");
             InShallowBand(100f - t, "Floor−ε target");
             var (c, _) = NewArcher(Side.Right);
-            Check(!Redirect(c, 94f, out _), "depth 6 inside [Floor,Cap] passes");
+            Check(!Redirect(c, 97f, out _), "depth 3 inside [Floor,Cap] passes");
+            Check(!Redirect(c, 96f, out _), "depth == Cap passes untouched");
             var (d, _) = NewArcher(Side.Right);
-            Check(Redirect(d, 92.5f, out float deepT), "depth 7.5 (> Cap) is a deep candidate");
+            Check(Redirect(d, 95.5f, out float deepT), "depth 4.5 (> Cap) is a deep candidate");
             InBand(100f - deepT, "deep target");
         });
 
@@ -308,9 +309,9 @@ internal static class Program
         {
             Night();
             var (a, _) = NewArcher(Side.Right);
-            Check(!Redirect(a, 98f, out _), "depth 2 (== Floor) passes");
-            Check(!Redirect(a, 93.5f, out _), "depth 6.5 passes");
-            Check(!Redirect(a, 93f, out _), "depth 7 (== Cap) passes");
+            Check(!Redirect(a, 98.5f, out _), "depth 1.5 (== Floor) passes");
+            Check(!Redirect(a, 96.5f, out _), "depth 3.5 passes");
+            Check(!Redirect(a, 96f, out _), "depth 4 (== Cap) passes");
             Check(!Redirect(a, float.NaN, out _), "NaN goal passes");
             Check(!Redirect(a, float.PositiveInfinity, out _), "infinite goal passes");
             Eq(0, Infos.Count, "middle band never logs");
@@ -591,12 +592,12 @@ internal static class Program
             Eq(2f, m.Speed, "existing speed chain preserved");
             Wait sentinel = new(), result = sentinel;
             float speed = 2f;
-            Check(Intercept(m, 95f, ref speed, ref result), "middle-band goal passes through");
+            Check(Intercept(m, 97f, ref speed, ref result), "middle-band goal passes through");
             Check(ReferenceEquals(sentinel, result), "pass-through preserves the incoming result");
-            Wait native = m.SetGoal(95f, speed);
+            Wait native = m.SetGoal(97f, speed);
             Check(native != null && ReferenceEquals(native, m.LastWait), "native call returns its own Wait");
             Eq(2, m.NativeFloatGoals, "guard cleared: next goal lands normally");
-            Eq(95f, m.Goal, "middle-band goal untouched");
+            Eq(97f, m.Goal, "middle-band goal untouched");
         });
 
         Test("deep left-side goal is rewritten through the prefix with the left sign", () =>
@@ -617,7 +618,7 @@ internal static class Program
             var (a, m) = NewArcher(Side.Right);
             m.SetGoal(99f, 2f);
             Eq(1, m.NativeFloatGoals, "one native goal execution (no recursion)");
-            InShallowBand(100f - m.Goal, "shallow goal moved into [3,4)");
+            InShallowBand(100f - m.Goal, "shallow goal moved into [1.5,2.3)");
             Eq(2f, m.Speed, "existing speed chain preserved");
         });
 
@@ -629,7 +630,7 @@ internal static class Program
             a.Musketeer = true;
             m.SetGoal(99f, 2f);
             Eq(1, m.NativeFloatGoals, "musketeer corridor redirect recorded once");
-            InShallowBand(100f - m.Goal, "musketeer target inside [3,4)");
+            InShallowBand(100f - m.Goal, "musketeer target inside [1.5,2.3)");
         });
 
         Test("outside-narrow-band mirror lifts the target above the kill-band floor", () =>
@@ -638,10 +639,10 @@ internal static class Program
             Mover.FloatIntercept = Intercept;
             var (a, m) = NewArcher(Side.Right);
             a.behaviour.latestGoto = 10;             // 非城墙态：走廊放行，镜像接管
-            Wait result = m.SetGoal(101.5f, 2f);     // 墙外 1.5：旧式落 2.0（新击杀带）
+            Wait result = m.SetGoal(101.5f, 2f);     // 墙外 1.5：镜像目标深度 2.25
             Check(result != null && ReferenceEquals(result, m.LastWait), "wall mirror returns the native Wait");
             Eq(1, m.NativeFloatGoals, "mirror redirect recorded once");
-            Eq(97.25f, m.Goal, "mirrored to Floor+0.5×1.5 = 2.75 inside (Floor 2.0)");
+            Eq(97.75f, m.Goal, "mirrored to Floor+0.5×1.5 = 2.25 inside (Floor 1.5)");
             Check(100f - m.Goal >= PatchRoles_ArcherNightBand.Floor - Eps,
                 "mirror target clears the corridor floor");
         });
@@ -720,7 +721,7 @@ internal static class Program
             UnityEngine.Random.NextFraction = 0f;    // 下界 Cap−2
             Sweep(Managers.Inst.kingdom, a);
             Eq(1, m.NativeFloatGoals, "one relocation goal");
-            Eq(95f, m.Goal, "lower bound wall-5");
+            Eq(98f, m.Goal, "lower bound wall-2");
             float depth = (100f - m.Goal) * 1f;
             Check(depth <= Cap + Eps && depth >= Cap - 2f - Eps, "inside the ≤Cap band");
 
@@ -728,13 +729,13 @@ internal static class Program
             UnityEngine.Random.NextFraction = 1f;    // 上界 Cap
             Sweep(Managers.Inst.kingdom, b);
             Eq(1, n.NativeFloatGoals, "upper bound goal");
-            Eq(93f, n.Goal, "upper bound wall-7");
+            Eq(96f, n.Goal, "upper bound wall-4");
         });
 
         foreach (var (side, x, goalX) in new[]
         {
-            (Side.Right, 130f, 95f),
-            (Side.Left, -130f, -95f),
+            (Side.Right, 130f, 98f),
+            (Side.Left, -130f, -98f),
             (Side.Right, 130f, 100f), // The wall line is also a valid return target.
         })
         {
@@ -761,7 +762,7 @@ internal static class Program
             Sweep(Managers.Inst.kingdom, archer);
 
             Eq(2, mover.NativeFloatGoals, "sweep issued one correction");
-            Eq(95f, mover.Goal, "corrected to wall-5");
+            Eq(98f, mover.Goal, "corrected to wall-2");
             Eq(archer.walkSpeed, mover.Speed, "walks to the fallback goal");
         });
 
@@ -769,14 +770,14 @@ internal static class Program
         {
             Night();
             var (archer, mover) = NewArcher(Side.Right, 130f);
-            mover.SetGoal(95f, archer.runSpeed);
+            mover.SetGoal(98f, archer.runSpeed);
             mover._movingToGoal.value = false;
             UnityEngine.Random.NextFraction = 1f;
 
             Sweep(Managers.Inst.kingdom, archer);
 
             Eq(2, mover.NativeFloatGoals, "sweep issued one correction");
-            Eq(93f, mover.Goal, "corrected to wall-7");
+            Eq(96f, mover.Goal, "corrected to wall-4");
             Eq(archer.walkSpeed, mover.Speed, "walks to the fallback goal");
         });
 
@@ -787,7 +788,7 @@ internal static class Program
             tower.inGuardSlot = true;
             var (high, hm) = NewArcher(Side.Right, 102f);
             high.transform.position = new Vector3(102f, 3f, 0f);
-            var (inside, im) = NewArcher(Side.Right, 95f); // 墙内 depth 5
+            var (inside, im) = NewArcher(Side.Right, 97f); // 墙内 depth 3
             Sweep(Managers.Inst.kingdom, tower, high, inside);
             Eq(0, tm.NativeFloatGoals, "tower slot skipped");
             Eq(0, hm.NativeFloatGoals, "tower height skipped");
@@ -959,7 +960,7 @@ internal static class Program
             over._unitSpacingAtWall = 1f;
             over._guardRandomOffset = 0f;
             var (atCap, _) = NewArcher(Side.Right);
-            atCap._guardDepth = 6;
+            atCap._guardDepth = 3;
             atCap._minDistanceFromWall = 1f;
             atCap._unitSpacingAtWall = 1f;
             atCap._guardRandomOffset = 0f;
@@ -971,7 +972,7 @@ internal static class Program
             UnitScanCache.Archers = new[] { over, atCap, zero };
             RunDepthClamp();
             Eq(LargestFittingIndex(1f, 1f, 0f), over._guardDepth, "upper clamp rewritten to cap");
-            Eq(6, atCap._guardDepth, "d=cap left untouched");
+            Eq(3, atCap._guardDepth, "d=cap left untouched");
             Eq(0, zero._guardDepth, "d=0 left untouched");
             string scan = DepthScanLine();
             Check(scan != null && scan.Contains("clamped=1") && scan.Contains("neg=0"),

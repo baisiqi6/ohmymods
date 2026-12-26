@@ -478,9 +478,9 @@ internal static class SquadFollowGuard
         float anchor = x + original * facing;
         if (!float.IsFinite(anchor)) return false;
 #if IL2CPP
-        float ceiling = Il2CppFastRead.MaxF(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
+        float ceiling = Il2CppFastRead.MaxF(pullback, PatchRoles_ArcherNightBand.Cap - 0.8f);
 #else
-        float ceiling = Mathf.Max(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
+        float ceiling = Mathf.Max(pullback, PatchRoles_ArcherNightBand.Cap - 0.8f);
 #endif
         if (TrySamuraiSquadOffsetHook != null
             && TrySamuraiSquadOffsetHook(k, x, facing, sign, wall, pullback, ceiling, original, out float samuraiOffset))
@@ -490,15 +490,11 @@ internal static class SquadFollowGuard
         }
         float depth = (wall - anchor) * sign;
         if (depth < pullback)
-            adjusted = (wall - sign * pullback - x) / facing; // 浅锚点下限（死地 6.5 / 普通 4.2）
+            adjusted = (wall - sign * pullback - x) / facing; // 浅锚点下限（死地 6.5 / 普通 2.4）
         else
         {
-            // archer-night-band brief v2「随从侧」：对称深天花板。锚点深于
-            // Cap−2（后排展距≈2：前排≈锚点−2、后排≈锚点+2，实机租约日志口径）
-            // 时前挪，让随从弓手整体留在射击带 ≤Cap 内、对贴墙敌人保有射程。
-            // 天花板取 max(pullback, Cap−2)：死地随从（弩手射程 12）拉回量 6.5
-            // 高于通用天花板，避免与 6.5 设计对同一锚点交叉钳制——其天花板即
-            // 自身设计深度；普通随从 4.2 下限 + 5.0 天花板 = 射击带内。
+            // 2.5.3 普通弓随从锚点深度 2.4..3.2，给后排留出 0.8 的射击带余量。
+            // 天花板取 max(pullback, Cap−0.8)，死地随从保持 6.5 的独立设计深度。
             // 只在夜间守墙租约通道内生效（墙外/白天/任务切换均在调用前判掉）。
             if (depth > ceiling) adjusted = (wall - sign * ceiling - x) / facing;
         }

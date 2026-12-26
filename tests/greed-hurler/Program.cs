@@ -8,7 +8,7 @@ using System.Runtime.CompilerServices;
 using static KingdomEnhancedMod.GreedHurlerPolicy;
 
 Action[] cases = [WaveMix, CellsAndSampling, PalmAlignment, WallAndMonarchClearance, MeleeBounds, VictimPriority,
-    ThrowBudgetAndAbort, CarrierWeight, FlightAndRecovery, Codec, FlightRejoin, RejectBadRejoin, RejectBadPackets, PngHeaders];
+    ThrowBudgetAndAbort, CarrierWeight, HitFlashFade, ApproachSpeedBounds, FlightAndRecovery, Codec, FlightRejoin, RejectBadRejoin, RejectBadPackets, PngHeaders];
 int passed = 0;
 foreach (var test in cases)
 {
@@ -23,6 +23,36 @@ foreach (var test in cases)
 foreach (string assembly in args) VerifyEmbeddedAtlases(assembly);
 Console.WriteLine($"{passed}/{cases.Length} passed");
 return passed == cases.Length ? 0 : 1;
+
+static void HitFlashFade()
+{
+    Equal(0.2f, FlashSeconds);
+    Equal(1f, FlashAlpha(0.2f, 1f));
+    Equal(0.5f, FlashAlpha(0.1f, 1f));
+    Equal(0.25f, FlashAlpha(0.1f, 0.5f));
+    Equal(1f, FlashAlpha(1f, 2f));
+    foreach (float invalid in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        Equal(0f, FlashAlpha(invalid, 1f));
+        Equal(0f, FlashAlpha(0.2f, invalid));
+    }
+}
+
+static void ApproachSpeedBounds()
+{
+    Equal(0.8f, DefaultWalkSpeed);
+    Equal(1.6f, ApproachSpeed(0.8f, 1f, false));
+    Equal(1.6f, ApproachSpeed(0.8f, 3f, false));
+    Equal(0.8f, ApproachSpeed(0.8f, 0.5f, false));
+    Equal(0.8f, ApproachSpeed(0.8f, 3f, true));
+    foreach (float invalid in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        Equal(0f, ApproachSpeed(invalid, 1f, false));
+        Equal(0f, ApproachSpeed(invalid, 1f, true));
+        Equal(0f, ApproachSpeed(0.8f, invalid, false));
+        Equal(0.8f, ApproachSpeed(0.8f, invalid, true));
+    }
+}
 
 static void WaveMix()
 {

@@ -247,3 +247,12 @@ public static class ByteBuffer
     public static byte ReadByte() => Incoming[Position++];
     public static bool ReadBool() => ReadByte() != 0;
 }
+
+
+public static class Util
+{
+    public static Func<Vector2, Vector2, Vector2, int, bool> ParabolaCastForTests;
+
+    public static bool ParabolaCast(Vector2 startForce, Vector2 startPos, Vector2 targetPos, int layerMask)
+        => ParabolaCastForTests?.Invoke(startForce, startPos, targetPos, layerMask) ?? false;
+}

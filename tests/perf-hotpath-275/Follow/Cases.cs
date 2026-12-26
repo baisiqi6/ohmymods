@@ -37,7 +37,7 @@ public static class FollowCases
         aRoot.transform.parent = intermediate;
         SquadFollowGuard.BeforeMoverUpdate(a._mover);
         Check.Reads("shared archer and mover under a nested parent / IsChildOf", 1, aRoot.transform.ChildChecks);
-        Check.Equal(true, a._mover._goalOffset < -3f, "changed border visible immediately");
+        Check.Equal(true, a._mover._goalOffset < -1f, "changed border visible immediately");
         float pausedOffset = a._mover._goalOffset;
         int formationsBeforePause = a.FormationReads + k.FormationReads;
         Time.timeScale = 0;

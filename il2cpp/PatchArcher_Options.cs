@@ -149,6 +149,10 @@ internal static class PatchArcher_Options
     private const float FanHalfAngleDegrees = 10f;
     private const float ForceJitterMin = 0.9f;
     private const float ForceJitterMax = 1.1f;
+    private const int WallClearanceRetries = 3;
+    private const float MaxScatterElevationRadians = 82f * Mathf.Deg2Rad;
+    private const float MinHorizontalSpeed = 0.05f;
+    private static int _obstaclesLayerMask;
     private const float RateMin = 1f;
     private const float RateMax = 2f;
     /// <summary>临时 cadence 的小正下限：绝不低于原值（比原生更快者不被拖慢）。</summary>
@@ -311,6 +315,9 @@ internal static class PatchArcher_Options
                 return;
             }
 
+            bool checkWalls = TryResolveRelativeTarget(archer, arrowPosition, shootForce,
+                out Vector2 relativeTarget, out int obstaclesMask);
+            Vector2 origin2D = new Vector2(arrowPosition.x, arrowPosition.y);
             int spawned = 0;
             for (int i = 0; i < allowed; i++)
             {
@@ -323,7 +330,7 @@ internal static class PatchArcher_Options
                 }
                 try
                 {
-                    Vector2 force = Fan(shootForce);
+                    Vector2 force = SelectExtraForce(shootForce, origin2D, relativeTarget, obstaclesMask, checkWalls);
                     Arrow extra = Pool.Spawn<Arrow>(prefab, arrowPosition, Quaternion.identity, layer, true);
                     if (extra == null)
                     {
@@ -484,6 +491,76 @@ internal static class PatchArcher_Options
             _windowStamp = second;
             _windowCount = 0;
         }
+    }
+
+    private static int ObstaclesLayerMask()
+    {
+        if (_obstaclesLayerMask == 0) _obstaclesLayerMask = LayerMask.GetMask("Obstacles");
+        return _obstaclesLayerMask;
+    }
+
+    private static bool TryResolveRelativeTarget(Archer archer, Vector3 arrowPosition, Vector2 shootForce,
+        out Vector2 relativeTarget, out int obstaclesMask)
+    {
+        relativeTarget = default;
+        obstaclesMask = 0;
+        if (archer == null || !float.IsFinite(shootForce.x) || !float.IsFinite(shootForce.y)
+            || Mathf.Abs(shootForce.x) < MinHorizontalSpeed) return false;
+        GameObject target = archer._shootingTarget;
+        if (target == null || !target.activeInHierarchy || target.transform == null) return false;
+        Vector3 targetPos = target.transform.position;
+        relativeTarget = new Vector2(targetPos.x - arrowPosition.x, targetPos.y - arrowPosition.y);
+        if (!float.IsFinite(relativeTarget.x) || !float.IsFinite(relativeTarget.y)
+            || Mathf.Abs(relativeTarget.x) < MinHorizontalSpeed || shootForce.x * relativeTarget.x <= 0f)
+            return false;
+        obstaclesMask = ObstaclesLayerMask();
+        return obstaclesMask != 0;
+    }
+
+    private static Vector2 SelectExtraForce(Vector2 shootForce, Vector2 origin, Vector2 relativeTarget,
+        int obstaclesMask, bool checkWalls)
+    {
+        Vector2 candidate = Fan(shootForce);
+        if (!checkWalls)
+            return float.IsFinite(candidate.x) && float.IsFinite(candidate.y)
+                && (shootForce.x == 0f || candidate.x * shootForce.x > 0f) ? candidate : shootForce;
+        if (IsSafeCandidate(candidate, shootForce) && !HitsObstacle(candidate, origin, relativeTarget, obstaclesMask))
+            return candidate;
+
+        for (int i = 0; i < WallClearanceRetries; i++)
+        {
+            float factor = 1f + (float)Rng.NextDouble() * (ForceJitterMax - 1f);
+            float upDeg = 1f + (float)Rng.NextDouble() * (FanHalfAngleDegrees - 1f);
+            candidate = RotateUpward(shootForce, upDeg, factor);
+            if (IsSafeCandidate(candidate, shootForce) && !HitsObstacle(candidate, origin, relativeTarget, obstaclesMask))
+                return candidate;
+        }
+
+        float nudgeDegrees = 1f + (float)Rng.NextDouble() * 2f;
+        float nudgeFactor = 1f + (float)Rng.NextDouble() * 0.04f;
+        Vector2 nudged = RotateUpward(shootForce, nudgeDegrees, nudgeFactor);
+        return IsSafeCandidate(nudged, shootForce) && !HitsObstacle(nudged, origin, relativeTarget, obstaclesMask)
+            ? nudged : shootForce;
+    }
+
+    private static Vector2 RotateUpward(Vector2 shootForce, float upDeg, float factor)
+    {
+        float sign = shootForce.x >= 0f ? 1f : -1f;
+        float currentElev = Mathf.Atan2(shootForce.y, Mathf.Abs(shootForce.x));
+        float ceilingElev = Mathf.Max(currentElev, MaxScatterElevationRadians);
+        float newElev = Mathf.Min(ceilingElev, currentElev + upDeg * Mathf.Deg2Rad);
+        float mag = shootForce.magnitude * factor;
+        return new Vector2(sign * Mathf.Cos(newElev) * mag, Mathf.Sin(newElev) * mag);
+    }
+
+    private static bool IsSafeCandidate(Vector2 candidate, Vector2 reference) =>
+        float.IsFinite(candidate.x) && float.IsFinite(candidate.y)
+        && Mathf.Abs(candidate.x) >= MinHorizontalSpeed && candidate.x * reference.x > 0f;
+
+    private static bool HitsObstacle(Vector2 candidate, Vector2 origin, Vector2 relativeTarget, int obstaclesMask)
+    {
+        try { return Util.ParabolaCast(candidate, origin, relativeTarget, obstaclesMask); }
+        catch (Exception) { return false; }
     }
 
     /// <summary>扇射：+/-10 度、0.9–1.1 倍力度；只动方向与幅值，不使用 Unity 全局随机序列。</summary>
@@ -1326,6 +1403,7 @@ internal static class PatchArcher_Options
         _windowStamp = -1;
         _windowCount = 0;
         _batchLogs = 0;
+        _obstaclesLayerMask = 0;
     }
 }
 

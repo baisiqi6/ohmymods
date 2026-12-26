@@ -184,6 +184,7 @@ namespace KingdomArcherOptions.Combat.Tests
         internal Fixture(bool registerPool = true, bool prefabRigidbody = true, bool prefabSoftSim = true, int poolCapacity = int.MaxValue)
         {
             PatchArcher_Options.ResetForTests();
+            Util.ParabolaCastForTests = null;
             PatchArcher_Options.SeedForTests(20260914);
             FakeOps.Reset();
             Pool.ClearForTests();

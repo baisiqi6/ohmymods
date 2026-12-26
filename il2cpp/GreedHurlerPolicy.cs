@@ -12,8 +12,24 @@ internal static class GreedHurlerPolicy
     internal const float MeleeCameraShake = 0.25f;
     internal const float GrabFrameSeconds = 0.09f, WindupSeconds = 0.45f;
     internal const float FlightSeconds = 0.65f, SquashSeconds = 0.15f, DeathSeconds = 0.55f;
-    internal const float MeleeFrameSeconds = 0.085f, MeleeCooldown = 1.4f, RecoilSeconds = 0.12f;
-    internal const float CaptureRange = 2.5f, AbortCooldown = 2f, FlashSeconds = 0.14f;
+    internal const float MeleeFrameSeconds = 0.085f, MeleeCooldown = 1.4f;
+    internal const float CaptureRange = 2.5f, AbortCooldown = 2f, FlashSeconds = 0.2f;
+    internal const float DefaultWalkSpeed = 0.8f, MaxApproachSpeed = 1.6f;
+
+    internal static float FlashAlpha(float remaining, float baseAlpha)
+    {
+        if (!float.IsFinite(remaining) || !float.IsFinite(baseAlpha) || remaining <= 0f || baseAlpha <= 0f)
+            return 0f;
+        return Math.Clamp(remaining / FlashSeconds, 0f, 1f) * Math.Clamp(baseAlpha, 0f, 1f);
+    }
+
+    internal static float ApproachSpeed(float walkSpeed, float waveMultiplier, bool hasEngaged)
+    {
+        if (!float.IsFinite(walkSpeed) || walkSpeed <= 0f) return 0f;
+        if (hasEngaged) return walkSpeed;
+        float mult = float.IsFinite(waveMultiplier) && waveMultiplier > 0f ? waveMultiplier : 0f;
+        return Math.Min(MaxApproachSpeed, walkSpeed * 2f * mult);
+    }
 
     internal enum Pose : byte { Walk, Melee, Hit, Idle, Death, Grab }
     internal enum Event : byte { Appear = 1, ActionState, ThrowStart, ThrowAbort }

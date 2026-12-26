@@ -232,6 +232,92 @@ public static class PatchWorld_ShieldWallTotem
         if (!PatchRoles_KnightStyle.IsNorseStyleKnight(knight)) result = false;
     }
 
+    // Expand the template before native recruitment allocates its unit array.
+    internal static void ExpandShieldWallSlots(Formation formation)
+    {
+        if (formation == null) return;
+        var type = formation.formationType;
+        if (type != Formation.FormationType.ActiveShieldWall && type != Formation.FormationType.PassiveShieldWall)
+            return;
+        Side side = formation.side;
+        if (side != Side.Left && side != Side.Right) return;
+#if KTC_GAME_248 || KTC_GAME_250 || MONO
+        var baseTypes = formation.originalUnitTypes ?? formation.unitTypes;
+#else
+        var baseTypes = formation.unitTypes;
+#endif
+        if (baseTypes == null || baseTypes.Length >= ShieldWallTotemPolicy.MaxShieldWallSlots) return;
+        Kingdom kingdom = Managers.Inst?.kingdom;
+        if (kingdom == null) return;
+        float campfireX = kingdom.campfirePosition;
+        float sign = (float)side;
+        int eligible = 0;
+        if (kingdom._knights != null)
+        {
+            foreach (var knight in kingdom._knights)
+            {
+                if (eligible >= ShieldWallTotemPolicy.MaxShieldWallSlots) break;
+                if (knight != null && knight.gameObject != null && knight.gameObject.activeInHierarchy
+                    && knight.CanJoinFormation(type, side))
+                    eligible++;
+            }
+        }
+        if (eligible < ShieldWallTotemPolicy.MaxShieldWallSlots && kingdom._archers != null)
+        {
+            foreach (var archer in kingdom._archers)
+            {
+                if (eligible >= ShieldWallTotemPolicy.MaxShieldWallSlots) break;
+                if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy
+                    || !archer.CanJoinFormation(type, side)) continue;
+                Knight knight = archer._knight;
+                if (knight != null ? knight.side == side
+                    : archer._guardSide == side || (archer._guardSide != Side.Left && archer._guardSide != Side.Right
+                        && (archer.transform.position.x - campfireX) * sign >= 0f))
+                    eligible++;
+            }
+        }
+        if (eligible < ShieldWallTotemPolicy.MaxShieldWallSlots && kingdom._workers != null)
+        {
+            foreach (var worker in kingdom._workers)
+            {
+                if (eligible >= ShieldWallTotemPolicy.MaxShieldWallSlots) break;
+                if (worker != null && worker.gameObject != null && worker.gameObject.activeInHierarchy
+                    && worker.CanJoinFormation(type, side) && worker.npcShieldUser != null
+                    && worker.npcShieldUser.HasShield() && (worker.transform.position.x - campfireX) * sign >= 0f)
+                    eligible++;
+            }
+        }
+
+        int targetSlots = ShieldWallTotemPolicy.ComputeShieldWallSlotCount(baseTypes.Length, eligible);
+        if (targetSlots <= baseTypes.Length) return;
+#if MONO
+        var expanded = new Formation.UnitTypes[targetSlots];
+#elif ANDROID
+        var expanded = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Il2Cpp.Formation.UnitTypes>(targetSlots);
+#else
+        var expanded = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Formation.UnitTypes>(targetSlots);
+#endif
+        for (int i = 0; i < baseTypes.Length; i++) expanded[i] = baseTypes[i];
+        for (int i = baseTypes.Length; i < targetSlots; i++) expanded[i] = Formation.UnitTypes.AnyShieldedUnit;
+#if KTC_GAME_248 || KTC_GAME_250 || MONO
+        formation.originalUnitTypes = expanded;
+#else
+        var oldUnits = formation.units;
+#if ANDROID
+        var expandedUnits = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2Cpp.Formation.IFormationUnit>(targetSlots);
+#else
+        var expandedUnits = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Formation.IFormationUnit>(targetSlots);
+#endif
+        if (oldUnits != null)
+        {
+            int copy = Math.Min(oldUnits.Length, targetSlots);
+            for (int i = 0; i < copy; i++) expandedUnits[i] = oldUnits[i];
+        }
+        formation.unitTypes = expanded;
+        formation.units = expandedUnits;
+#endif
+    }
+
     internal static bool IsTransplantedShieldWall(Formation.FormationType type)
     {
         if (type != Formation.FormationType.ActiveShieldWall
@@ -530,6 +616,24 @@ public static class Formation_UnitsInFormation_ShieldWallTotem_Patch
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(
                 "[ShieldWallTotem/empty-abort] " + e);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Formation), nameof(Formation.StartRecruiting))]
+public static class Formation_StartRecruiting_ShieldWallTotem_Patch
+{
+    [HarmonyPrefix]
+    private static void Prefix(Formation __instance)
+    {
+        if (ModConfig.Enabled?.Value != true) return;
+        try
+        {
+            PatchWorld_ShieldWallTotem.ExpandShieldWallSlots(__instance);
+        }
+        catch (Exception e)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogError("[ShieldWallTotem/expand] " + e);
         }
     }
 }

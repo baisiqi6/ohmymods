@@ -78,6 +78,15 @@ internal static class Program
         Check(!ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(false, false),
             "empty passive shield wall is unaffected");
 
+        foreach (var (baseSlots, eligible, expected) in new (int, int, int)[]
+        {
+            (5, 0, 5), (5, 3, 5), (5, 5, 5), (5, 6, 6), (5, 8, 8), (5, 11, 11),
+            (5, 12, 12), (5, 13, 12), (5, 20, 12), (5, 25, 12), (0, 3, 5), (0, 9, 9),
+            (-1, 0, 5), (6, 4, 6), (12, 0, 12), (14, 3, 14),
+        })
+            Check(ShieldWallTotemPolicy.ComputeShieldWallSlotCount(baseSlots, eligible) == expected,
+                $"shield wall slots ({baseSlots}, {eligible}) = {expected}");
+
         var cache = new ShieldWallPollCache();
         var left = new IntPtr(1);
         var right = new IntPtr(2);

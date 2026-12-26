@@ -354,6 +354,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Worker_CanJoinFormation_ShieldWallTotem_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Archer_CanJoinFormation_ShieldWallTotem_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Formation_UnitsInFormation_ShieldWallTotem_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Formation_StartRecruiting_ShieldWallTotem_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.ShieldWallTotemPolling+IsPayablePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.ShieldWallTotemPolling+CanPayPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.ShieldWallTotemPolling+PayPatch", throwOnError: true), expectedTargets: 1),

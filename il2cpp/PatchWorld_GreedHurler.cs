@@ -41,7 +41,7 @@ internal static class PatchWorld_GreedHurler
         internal int DamageId;
         internal bool Authority;
         internal StateMachine HostAi;
-        internal int OrigInitialHp, OrigHp, OrigHitDamage, OrigWallHitDamage, OrigPhysicalLayer;
+        internal int OrigHitDamage, OrigWallHitDamage, OrigPhysicalLayer;
         internal float OrigWalkSpeed, OrigRetreatSpeed, OrigMass, OrigPause, OrigSpeed, OrigFacing, OrigGoalX, OrigGoalSpeed;
         internal Mover.GoalMode OrigGoalMode;
         internal RigidbodyType2D OrigBodyType;
@@ -50,6 +50,11 @@ internal static class PatchWorld_GreedHurler
         internal bool HasOrigRearing, DeathBodyFrozen, DeathCollidersDisabled;
         internal SpriteRenderer Renderer;
         internal Material NormalMaterial;
+        internal Color FlashColor;
+        internal bool HasOverlayProperty, OverlayDirty;
+#if ANDROID
+        internal Material FlashMaterial;
+#endif
         internal readonly List<SpriteRenderer> OwnsHide = new();
         internal readonly List<Collider2D> DisabledColliders = new();
         internal Pose Action;
@@ -94,7 +99,10 @@ internal static class PatchWorld_GreedHurler
     private static ContactFilter2D _wallFilter, _unitFilter, _victimFilter;
     private static bool _atlasLoadFailed;
     private static Sprite[] _frames, _victimFrames;
-    private static Material _flashMaterial;
+    private static int _overlayColorId;
+#if !ANDROID
+    private static MaterialPropertyBlock _overlayBlock;
+#endif
 
     static PatchWorld_GreedHurler()
     {
@@ -324,8 +332,6 @@ internal static class PatchWorld_GreedHurler
                 if (nativeAi == null || boss._mover == null || boss._physicalCollider == null
                     || boss._rigidbody == null || boss._rearingTrigger == null)
                     throw new InvalidOperationException("Boss carrier is not initialized.");
-                entry.OrigInitialHp = damageable.initialHitPoints;
-                entry.OrigHp = DamageableHp(damageable);
                 entry.OrigDestroyOnDeath = damageable.destroyOnDeath;
                 entry.OrigWalkSpeed = boss.walkSpeed;
                 entry.OrigRetreatSpeed = boss.retreatSpeed;
@@ -355,15 +361,14 @@ internal static class PatchWorld_GreedHurler
                 entry.HostAi = nativeAi;
                 boss._fsm = idle;
                 ResetFreeze(boss);
-                damageable.initialHitPoints = damageable.hitPoints = 30;
                 damageable.destroyOnDeath = false;
                 boss.retreatAtDawn = true;
                 boss.despawnOnLoad = true;
 #if !ANDROID
                 boss._rigidbody.mass = CarrierMass(entry.OrigMass);
 #endif
-                boss.walkSpeed = (entry.OrigWalkSpeed > 0f ? entry.OrigWalkSpeed : 1f) * 1.35f;
-                boss.retreatSpeed = Mathf.Max(entry.OrigRetreatSpeed, boss.walkSpeed * 1.5f);
+                boss.walkSpeed = entry.OrigWalkSpeed > 0f ? entry.OrigWalkSpeed : DefaultWalkSpeed;
+                boss.retreatSpeed = entry.OrigRetreatSpeed > 0f ? entry.OrigRetreatSpeed : boss.walkSpeed * 1.5f;
                 boss.hitDamage = UnitMeleeDamage;
                 boss.wallHitDamage = WallDamageNominal;
                 boss._rearingTrigger.Disabled = false;
@@ -380,13 +385,9 @@ internal static class PatchWorld_GreedHurler
             HideRenderers(boss.gameObject, entry.OwnsHide);
             entry.Renderer = CreateRenderer(OverlayName, boss.transform, boss._spriteRenderer);
             entry.NormalMaterial = entry.Renderer.sharedMaterial;
-            var normal = entry.NormalMaterial;
-            if (_flashMaterial == null && normal != null && (normal.HasProperty("_Overlay") || normal.HasProperty("_Flash")))
-            {
-                _flashMaterial = new Material(normal) { hideFlags = HideFlags.DontUnloadUnusedAsset };
-                if (_flashMaterial.HasProperty("_Overlay")) _flashMaterial.SetColor("_Overlay", Color.white);
-                if (_flashMaterial.HasProperty("_Flash")) _flashMaterial.SetFloat("_Flash", 1f);
-            }
+            entry.FlashColor = damageable.flashColor;
+            if (entry.FlashColor.a <= 0.001f) entry.FlashColor = new Color(0.51f, 0f, 0f, 1f);
+            entry.HasOverlayProperty = entry.NormalMaterial != null && entry.NormalMaterial.HasProperty("_Overlay");
             DrawHurler(entry);
             return entry;
         }
@@ -436,8 +437,6 @@ internal static class PatchWorld_GreedHurler
                 boss.isAttacking = entry.OrigAttacking;
                 if (boss.damageable != null)
                 {
-                    boss.damageable.initialHitPoints = entry.OrigInitialHp;
-                    boss.damageable.hitPoints = entry.OrigHp;
                     boss.damageable.destroyOnDeath = entry.OrigDestroyOnDeath;
                 }
 #if !ANDROID
@@ -459,6 +458,15 @@ internal static class PatchWorld_GreedHurler
                 boss.transform.localScale = scale;
             }
         }
+        entry.Flash = 0f;
+        entry.OverlayDirty = false;
+#if ANDROID
+        if (entry.FlashMaterial != null)
+        {
+            UnityEngine.Object.Destroy(entry.FlashMaterial);
+            entry.FlashMaterial = null;
+        }
+#endif
         DestroyRenderer(entry.Renderer);
         RestoreRenderers(entry.OwnsHide);
     }
@@ -624,7 +632,7 @@ internal static class PatchWorld_GreedHurler
             return;
         }
         if (!wallAhead)
-            boss._mover.SetSpeed(boss.walkSpeed * (entry.HasEngaged ? 1f : 2f * entry.WaveMultiplier));
+            boss._mover.SetSpeed(ApproachSpeed(boss.walkSpeed, entry.WaveMultiplier, entry.HasEngaged));
         else if (entry.Action != Pose.Idle) boss._mover.ForceStop();
         SetPose(entry, wallAhead ? Pose.Idle : Pose.Walk, facing);
     }
@@ -690,6 +698,7 @@ internal static class PatchWorld_GreedHurler
     private static void BeginDeath(Hurler entry)
     {
         if (entry.Action == Pose.Death) return;
+        entry.Flash = 0f;
         if (entry.Held != null) AbortGrab(entry.Held);
         var boss = entry.Boss;
         boss.isAttacking = false;
@@ -868,6 +877,7 @@ internal static class PatchWorld_GreedHurler
             WindupSeconds, FlightSeconds, SquashSeconds);
         var victim = BeginVictim(entry, troll, gameLayer, path, facing);
         if (victim == null) return false;
+        entry.HasEngaged = true;
         victim.WallX = wallX;
         entry.Boss._mover.ForceStop();
         SetPose(entry, Pose.Grab, facing);
@@ -1167,15 +1177,51 @@ internal static class PatchWorld_GreedHurler
     private static void DrawHurler(Hurler entry)
     {
         var renderer = entry.Renderer;
-        bool recoil = entry.Flash > FlashSeconds - RecoilSeconds && entry.Action is not (Pose.Grab or Pose.Death);
-        int frame = Frame(recoil ? Pose.Hit : entry.Action, entry.Elapsed);
+        int frame = Frame(entry.Action, entry.Elapsed);
         if (entry.Held != null) frame = Math.Min(frame, ReleaseFrame - 1);
         renderer.sprite = _frames[frame];
         renderer.flipX = FacingSign(entry.Boss.transform.localScale.x) != entry.Facing;
         bool flash = entry.Action != Pose.Death && entry.Flash > 0f;
-        renderer.sharedMaterial = flash && _flashMaterial != null ? _flashMaterial : entry.NormalMaterial;
-        renderer.color = entry.Action == Pose.Death ? new Color(1f, 0.65f, 0.85f)
-            : flash && _flashMaterial == null ? new Color(1f, 0.85f, 0.55f) : Color.white;
+        if (entry.HasOverlayProperty)
+        {
+            if (flash)
+            {
+                if (_overlayColorId == 0) _overlayColorId = Shader.PropertyToID("_Overlay");
+                Color color = entry.FlashColor;
+                color.a = FlashAlpha(entry.Flash, color.a);
+#if ANDROID
+                entry.FlashMaterial ??= new Material(entry.NormalMaterial);
+                entry.FlashMaterial.SetColor(_overlayColorId, color);
+                renderer.sharedMaterial = entry.FlashMaterial;
+#else
+                _overlayBlock ??= new MaterialPropertyBlock();
+                _overlayBlock.Clear();
+#if IL2CPP
+                Il2CppFastRead.PropertyBlockSetColor(_overlayBlock, _overlayColorId, color);
+                Il2CppFastRead.RendererSetPropertyBlock(renderer, _overlayBlock);
+#else
+                _overlayBlock.SetColor(_overlayColorId, color);
+                renderer.SetPropertyBlock(_overlayBlock);
+#endif
+#endif
+                entry.OverlayDirty = true;
+            }
+            else if (entry.OverlayDirty)
+            {
+#if ANDROID
+                renderer.sharedMaterial = entry.NormalMaterial;
+#else
+                _overlayBlock.Clear();
+#if IL2CPP
+                Il2CppFastRead.RendererSetPropertyBlock(renderer, _overlayBlock);
+#else
+                renderer.SetPropertyBlock(_overlayBlock);
+#endif
+#endif
+                entry.OverlayDirty = false;
+            }
+        }
+        renderer.color = entry.Action == Pose.Death ? new Color(1f, 0.65f, 0.85f) : Color.white;
         renderer.enabled = entry.Action != Pose.Death || entry.Elapsed < DeathSeconds;
     }
 
