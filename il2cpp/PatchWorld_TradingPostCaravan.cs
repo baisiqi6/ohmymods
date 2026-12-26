@@ -245,9 +245,11 @@ internal static class PatchWorld_TradingPostCaravan
                 if (kingdom.boatSailPosition != null) exclusions.Add(new(X(kingdom.boatSailPosition), 7f));
                 if (kingdom.wreckPlaceholder != null) exclusions.Add(new(X(kingdom.wreckPlaceholder), 7f));
                 if (kingdom.wharf != null) exclusions.Add(new(X(kingdom.wharf), 7f));
-                var bounds = managers.world.worldBoundsStrict;
-                float? selected = Policy.SelectFallbackPostX(kingdom.campfirePosition, bounds.left, bounds.right, exclusions, _preferredPost, fallbackOnly);
-                if (selected is float x) next.Post = new(Policy.Key(x), false, 0);
+                if (WorldBoundsCompat.TryGetStrictBounds(out float strictLeft, out float strictRight))
+                {
+                    float? selected = Policy.SelectFallbackPostX(kingdom.campfirePosition, strictLeft, strictRight, exclusions, _preferredPost, fallbackOnly);
+                    if (selected is float x) next.Post = new(Policy.Key(x), false, 0);
+                }
             }
             if (next.Post != _island.Post || next.Markets.Count != _island.Markets.Count) Store(next);
             if (_island.Post.Built && _state == CaravanState.Idle && _route == null
@@ -295,7 +297,8 @@ internal static class PatchWorld_TradingPostCaravan
                 RemoveMarket(market);
                 market.Portal = portal;
             }
-            int side = Policy.MarketSideSign(x, managers.world.worldBoundsStrict.right);
+            float worldRight = WorldBoundsCompat.TryGetStrictBounds(out _, out float strictRight) ? strictRight : (x + 100f);
+            int side = Policy.MarketSideSign(x, worldRight);
             float stallX = x + side * Policy.StallOffsetX;
             if (record.Built)
             {
@@ -571,7 +574,7 @@ internal static class PatchWorld_TradingPostCaravan
     private static float TradeX(CaravanStop stop)
     {
         if (stop.Kind != CaravanStopKind.PortalMarket) return stop.X;
-        float right = ManagersNow?.world?.worldBoundsStrict.right ?? (stop.X + 100f);
+        float right = WorldBoundsCompat.TryGetStrictBounds(out _, out float strictRight) ? strictRight : (stop.X + 100f);
         return stop.X + Policy.MarketSideSign(stop.X, right) * 2.4f;
     }
 

@@ -917,6 +917,7 @@ namespace KingdomEnhancedMod
     /// <summary>Scale boundaries (minimal self-owned-axis semantics; counters for assertions).</summary>
     internal static class GreekScaleScope
     {
+        internal static bool IsActive = true;
         internal static int ApplyYCalls;
         internal static void ApplyY(UnityEngine.Transform target, float y)
         {
@@ -926,7 +927,7 @@ namespace KingdomEnhancedMod
             target.localScale = scale;
         }
         internal static void Restore(UnityEngine.Transform target) { }
-        internal static void Reset() => ApplyYCalls = 0;
+        internal static void Reset() { IsActive = true; ApplyYCalls = 0; }
     }
 
     internal static class ScaleRegistryHolder

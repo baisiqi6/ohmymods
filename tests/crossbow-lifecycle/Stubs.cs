@@ -328,6 +328,7 @@ namespace KingdomEnhancedMod
         private static readonly Dictionary<UnityEngine.Transform, float> Originals =
             new Dictionary<UnityEngine.Transform, float>();
 
+        internal static bool IsActive = true;
         internal static int ApplyYCalls;
 
         internal static void ApplyY(UnityEngine.Transform target, float y)
@@ -351,6 +352,7 @@ namespace KingdomEnhancedMod
         internal static void Reset()
         {
             Originals.Clear();
+            IsActive = true;
             ApplyYCalls = 0;
         }
     }

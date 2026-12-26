@@ -988,6 +988,7 @@ internal static class CrossbowmanLifecycle
     /// </summary>
     private static void TrackScaleDrift(Archer archer)
     {
+        if (!GreekScaleScope.IsActive) return;
         if (Mathf.Abs(archer.transform.localScale.y - ScaleY) <= 0.02f) return;
         _scaleDriftCount++;
         if (_scaleDriftSample != null) return;

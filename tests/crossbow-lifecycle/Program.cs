@@ -1077,6 +1077,36 @@ static class Program
             Check(second > first, "fresh monotonic token");
         });
 
+        Test("scale drift warning is suppressed when GreekScaleScope is inactive and fires when active", () =>
+        {
+            var u1 = NewUnit("sd1");
+            var u2 = NewUnit("sd2");
+            Check(Apply(u1) && Apply(u2), "apply two crossbowmen");
+            var m1 = u1.Go.GetComponent<CrossbowmanMarker>();
+            var m2 = u2.Go.GetComponent<CrossbowmanMarker>();
+            Check(m1 != null && m2 != null, "markers attached");
+
+            // Non-Greek world / disabled role scale: y=1.000 must not log a drift warning.
+            GreekScaleScope.IsActive = false;
+            foreach (var u in new[] { u1, u2 })
+            {
+                var s = u.Archer.transform.localScale;
+                s.y = 1.0f;
+                u.Archer.transform.localScale = s;
+            }
+            int beforeInactive = KingdomEnhancedPlugin.Logger.Warnings.Count;
+            CrossbowmanLifecycle.ReconcileScan(new[] { m1, m2 }, u1.Profile);
+            Check(KingdomEnhancedPlugin.Logger.Warnings.Count == beforeInactive,
+                "inactive GreekScaleScope emits zero scale drift warnings");
+
+            // Active Greek world: y=1.000 drift must still be logged.
+            GreekScaleScope.IsActive = true;
+            CrossbowmanLifecycle.ReconcileScan(new[] { m1, m2 }, u1.Profile);
+            Check(KingdomEnhancedPlugin.Logger.Warnings.Count == beforeInactive + 1
+                && KingdomEnhancedPlugin.Logger.Warnings[beforeInactive].Contains("[Crossbowman] scale drift: marked=2 drifted=2"),
+                "active GreekScaleScope still logs real scale drift");
+        });
+
         Test("error logs stay bounded per path", () =>
         {
             // 50 次失败也不得刷屏：每条路径每进程最多 3 条（计数据是进程级，

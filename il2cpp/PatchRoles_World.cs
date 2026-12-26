@@ -41,19 +41,7 @@ public static class World_OnLevelLoaded_Patch
             Grass grassPrefab = Managers.Inst.holder.grassPrefab;
             if (grassPrefab == null) return;
 
-#if ANDROID
-            // The generated Sided<float> accessor does not marshal worldBounds correctly.
-            BoxCollider2D groundCol = World.GroundCollider;
-            if (groundCol == null || groundCol.transform == null) return;
-            float halfWidth = groundCol.size.x / 2f;
-            float centerX = groundCol.transform.position.x;
-            float leftBound = centerX - halfWidth + 8f;
-            float rightBound = centerX + halfWidth - 8f;
-            if (!float.IsFinite(leftBound) || !float.IsFinite(rightBound) || leftBound >= rightBound) return;
-#else
-            float leftBound = __instance.worldBounds.left;
-            float rightBound = __instance.worldBounds.right;
-#endif
+            if (!WorldBoundsCompat.TryGetPlayableBounds(out float leftBound, out float rightBound)) return;
 
             int notGrassableMask = LayerMask.GetMask("NotGrassable");
 

@@ -76,11 +76,9 @@ internal sealed class IslandMapSnapshot
         var kingdom = managers.kingdom;
         if (world == null || kingdom == null || world.gameLayer == null) return null;
         var layer = world.gameLayer;
-        var bounds = world.worldBoundsStrict;
-        if (!layer.gameObject.activeInHierarchy || bounds == null) return null;
-        float minimum = bounds.left, maximum = bounds.right, campfire = kingdom.campfirePosition;
-        if (!float.IsFinite(minimum) || !float.IsFinite(maximum) || !float.IsFinite(campfire) || minimum >= maximum)
-            return null;
+        if (!layer.gameObject.activeInHierarchy || !WorldBoundsCompat.TryGetStrictBounds(out float minimum, out float maximum)) return null;
+        float campfire = kingdom.campfirePosition;
+        if (!float.IsFinite(campfire)) return null;
 
         var pins = new List<Landmark>();
         var forests = new List<(double Start, double End)>();

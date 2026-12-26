@@ -975,7 +975,7 @@ internal static class FarmPastureRuntime
         GameObject wallObject = _kingdom.intactWall[direction];
         var wall = wallObject != null ? wallObject.GetComponent<Wall>() : null;
         if (wall == null || !wall.isIntact) return false;
-        float borderX = _kingdom.borderIntact[direction];
+        float borderX = _kingdom.GetBorderSideIntact(direction);
 
         float outer = FarmPasturePolicy.FarmRadius;
         var own = farm.farmlands;

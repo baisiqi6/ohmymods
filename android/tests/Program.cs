@@ -2368,6 +2368,7 @@ internal static class ArtifactChecks
         CheckLanDirectConnectArtifact(pe, reader);
         CheckHermesShadeArtifact(reader);
         CheckBackgroundWallExtendArtifact(pe, reader);
+        CheckNoBrokenSidedFloatAccessors(pe, reader);
 
         bool dontPatchAll = false;
         string targetFramework = null;
@@ -3213,6 +3214,71 @@ internal static class ArtifactChecks
             var method = reader.GetMethodDefinition(handle);
             return IlInstructionReader.Read(pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes(), reader.GetString(method.Name))
                 .Any(instruction => instruction.OpCode == opCode && instruction.OperandToken == token);
+        }
+    }
+
+    private static void CheckNoBrokenSidedFloatAccessors(PEReader pe, MetadataReader reader)
+    {
+        const string mod = "KingdomEnhancedMod";
+        foreach (string name in new[] { "WorldBoundsCompat", "ZhugeRuntime", "PatchWorld_TradingPostCaravan",
+            "FarmPastureRuntime", "World_OnLevelLoaded_Patch", "PatchEconomy_MerchantSpeed" })
+            Checks.Check(!FindType(reader, mod, name).IsNil, "Sided<float> gate covers " + name);
+
+        // IslandMapSnapshot is desktop-only (BIE && !ANDROID). The assembly-wide scan
+        // also covers it if it is ever linked into an Android artifact.
+        var forbidden = new Dictionary<EntityHandle, string>();
+        foreach (var handle in reader.MemberReferences)
+        {
+            var member = reader.GetMemberReference(handle);
+            if (member.GetKind() != MemberReferenceKind.Method) continue;
+            string name = reader.GetString(member.Name);
+            string type = TypeName(reader, member.Parent);
+            if (type == "Il2Cpp.World" && (name == "get_worldBounds" || name == "get_worldBoundsStrict"))
+                forbidden.Add(handle, type + "::" + name);
+            else if (member.Parent.Kind == HandleKind.TypeSpecification)
+            {
+                // ECMA-335 GENERICINST, VALUETYPE/CLASS, TypeDefOrRef, arity, ELEMENT_TYPE_R4.
+                var signature = reader.GetBlobReader(reader.GetTypeSpecification((TypeSpecificationHandle)member.Parent).Signature);
+                if (signature.ReadByte() != 0x15) continue;
+                byte kind = signature.ReadByte();
+                if (kind != 0x11 && kind != 0x12) continue;
+                string genericType = TypeName(reader, signature.ReadTypeHandle());
+                if ((genericType == "Sided`1" || genericType.EndsWith(".Sided`1", StringComparison.Ordinal))
+                    && signature.ReadCompressedInteger() == 1 && signature.ReadByte() == 0x0c)
+                    forbidden.Add(handle, genericType + "<System.Single>::" + name);
+            }
+        }
+
+        var violations = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var typeHandle in reader.TypeDefinitions)
+        {
+            var definition = reader.GetTypeDefinition(typeHandle);
+            string type = FullTypeName(typeHandle);
+            foreach (var methodHandle in definition.GetMethods())
+            {
+                var method = reader.GetMethodDefinition(methodHandle);
+                if (method.RelativeVirtualAddress == 0) continue;
+                string caller = type + "::" + reader.GetString(method.Name);
+                foreach (var instruction in IlInstructionReader.Read(pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes(), caller))
+                {
+                    if (instruction.OpCode.OperandType != OperandType.InlineMethod) continue;
+                    EntityHandle target = MetadataTokens.EntityHandle(instruction.OperandToken);
+                    if (target.Kind == HandleKind.MethodSpecification)
+                        target = reader.GetMethodSpecification((MethodSpecificationHandle)target).Method;
+                    if (forbidden.TryGetValue(target, out string member))
+                        violations.Add(caller + " -> " + member);
+                }
+            }
+        }
+
+        Checks.Check(violations.Count == 0, "artifact contains no broken Sided<float> accessors"
+            + (violations.Count == 0 ? "" : Environment.NewLine + string.Join(Environment.NewLine, violations)));
+
+        string FullTypeName(TypeDefinitionHandle handle)
+        {
+            var definition = reader.GetTypeDefinition(handle);
+            var declaring = definition.GetDeclaringType();
+            return declaring.IsNil ? TypeName(reader, handle) : FullTypeName(declaring) + "+" + reader.GetString(definition.Name);
         }
     }
 

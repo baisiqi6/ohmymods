@@ -353,6 +353,7 @@ internal static class PatchEconomy_MerchantSpeed
             float groundWidth = groundPtr != IntPtr.Zero ? ground.size.x : 0f;
 #endif
             float left = 0f, right = 0f, margin = 0f;
+#if !IL2CPP
             if (aligned && (!float.IsFinite(groundWidth) || groundWidth <= 0f))
             {
                 var world = managers.world;
@@ -364,6 +365,7 @@ internal static class PatchEconomy_MerchantSpeed
                     margin = World.WorldBoundsMargin;
                 }
             }
+#endif
 
             float width = MerchantSpeedPolicy.ResolveActualIslandWidth(groundWidth, left, right, margin);
             int difficulty = 0;
