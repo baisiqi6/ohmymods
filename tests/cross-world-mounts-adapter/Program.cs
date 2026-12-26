@@ -412,7 +412,7 @@ internal static class Program
         var repaired = new Steed { gameObject = repairedGo, steedType = (SteedType)2 };
         repairedGo.Components.Add(repaired);
         Resources.Items["Prefabs/Steeds/Lizard"] = repairedGo;
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix");
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix", BiomeHolder.Inst.curBiomeAssets);
         Check("C2 retry at init point picks up the repaired resource",
             BiomeHolder.Inst.curBiomeAssets.GetSteedByType((SteedType)2) != null
             && CrossWorldMountDependencies.AllSteedsReady);
@@ -438,7 +438,7 @@ internal static class Program
         // 首次查询钩子：未显式 Ensure 也保证映射存在。
         Reset();
         BiomeSpecificAssets queryAssets = BiomeHolder.Inst.curBiomeAssets;
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", queryAssets);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", queryAssets, (SteedType)22);
         Check("C2 query-before-init hook registers mappings",
             ResolvesTo(queryAssets, 4, "Prefabs/Steeds/Spookyhorse")
             && CrossWorldMountDependencies.AllSteedsReady);
@@ -450,7 +450,7 @@ internal static class Program
         reinitAssets.biomeSteeds.Clear();
         reinitAssets.objectSteedTypePairs.Clear();
         Check("C2 reinit simulation clears the mapping", reinitAssets.GetSteedByType((SteedType)6) == null);
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix");
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix", BiomeHolder.Inst.curBiomeAssets);
         Check("C2 same-asset reinit restores mappings", reinitAssets.GetSteedByType((SteedType)21) != null
             && CrossWorldMountDependencies.AllSteedsReady && reinitAssets.biomeSteeds.Count > 0);
 
@@ -572,17 +572,32 @@ internal static class Program
         Check("C3 missing pool collection leaves others granting", frame.Pending.Count == 2 && list.Count == 4);
         CrossWorldMountRuntime.Abort(frame);
 
-        // OFF 已拥有外来坐骑：池/映射保持可查询（不受功能开关影响）。
+        // OFF must stay lazy until a foreign steed is requested.
         Reset();
-        CrossWorldMountDependencies.EnsureAll();
         ModConfig.CrossWorldMountsEnabled.Value = false;
-        CrossWorldMountDependencies.EnsureAll();
+        var offAssets = BiomeHolder.Inst.curBiomeAssets;
+        int offLoads = Resources.Loads;
+        CrossWorldMountDependencies.OnAssetsInitialized(offAssets);
+        CrossWorldMountDependencies.OnPoolsRebuilt();
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", offAssets, (SteedType)8);
+        Check("C3 OFF native horse never preloads foreign assets", Resources.Loads == offLoads);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", offAssets, (SteedType)30);
+        Check("C3 OFF native Greek Cerberus never preloads foreign assets", Resources.Loads == offLoads);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", offAssets, (SteedType)29);
+        Check("C3 OFF native Greek Hippocampus never preloads foreign assets", Resources.Loads == offLoads);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", offAssets, (SteedType)27);
+        Check("C3 OFF query releases native pool collection snapshot",
+            typeof(CrossWorldMountDependencies).GetField("_poolCollections", PrivateStatic).GetValue(null) == null);
         Check("C3 OFF keeps foreign mappings queryable",
             BiomeHolder.Inst.curBiomeAssets.GetSteedByType((SteedType)27) != null
             && IsReady(Def(25)));
         ModConfig.Enabled.Value = false;
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", BiomeHolder.Inst.curBiomeAssets);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", BiomeHolder.Inst.curBiomeAssets, (SteedType)22);
         Check("C3 master-off hooks do nothing harmful", CrossWorldMountDependencies.AllSteedsReady);
+        CrossWorldMountDependencies.OnPrepareUnload();
+        Check("C3 unload clears steed readiness and pool snapshot", CrossWorldMountDependencies.ReadySteedCount == 0
+            && !CrossWorldMountDependencies.AllSteedsReady
+            && typeof(CrossWorldMountDependencies).GetField("_poolCollections", PrivateStatic).GetValue(null) == null);
     }
 
     // ------------------------------------------------------------------ variant overrides (Wolf type13/17, Kirin type6)

@@ -98,7 +98,7 @@ internal sealed class TradingPostCaravanVisuals
         stream.CopyTo(buffer);
         var texture = new Texture2D(layout.Width, layout.Height, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
         _textures.Add(texture);
-        if (!ImageConversion.LoadImage(texture, buffer.ToArray(), false) || texture.width != layout.Width || texture.height != layout.Height)
+        if (!ImageConversion.LoadImage(texture, buffer.ToArray(), true) || texture.width != layout.Width || texture.height != layout.Height)
             throw new InvalidDataException(layout.Name);
         var sprites = new Sprite[layout.Columns * layout.Rows];
         _atlases.Add(sprites);

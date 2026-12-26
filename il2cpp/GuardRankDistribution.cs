@@ -43,6 +43,7 @@ internal static class GuardRankDistribution
 {
     private const int MaxLoggedKeys = 16;
     private const int MaxEventLogs = 32;
+    private const int MaxNormalLogs = 1;
 
     private struct Entry
     {
@@ -54,7 +55,7 @@ internal static class GuardRankDistribution
     // Only bounded diagnostics survive across calls; the batch snapshot itself is built from
     // locals inside Reindex so no Archer wrapper is held past that call.
     private static readonly HashSet<string> Logged = new();
-    private static int _eventLogs;
+    private static int _eventLogs, _normalLogs;
 
     /// <summary>
     /// Entry point for the native distribution postfix. Never throws: a failure here must not
@@ -139,9 +140,10 @@ internal static class GuardRankDistribution
         {
             if (failed > 0)
                 Once("write-failed", "a rank write failed; this batch may be partial and the failed item's state is unknown");
-            if (_eventLogs < MaxEventLogs)
+            if (failed > 0 ? _eventLogs < MaxEventLogs : _normalLogs < MaxNormalLogs)
             {
-                _eventLogs++;
+                if (failed > 0) _eventLogs++;
+                else _normalLogs++;
                 Info("reindex: total=" + count + " left=" + left + " right=" + right
                     + " corrected=" + corrected
                     + (failed > 0 ? " failed=" + failed + " partial (failed state unknown)" : ""));

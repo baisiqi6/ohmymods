@@ -1137,7 +1137,7 @@ internal sealed class PalaceCourtAssets
         byte[] bytes = Read(relative);
         Texture2D texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         Textures.Add(texture); // 先登记：其后任何失败由调用方 DestroyAll 统一回滚
-        if (!ImageConversion.LoadImage(texture, bytes, false))
+        if (!ImageConversion.LoadImage(texture, bytes, true))
             throw new InvalidOperationException("decode failed: " + relative);
         ExpectedSize(relative, out int width, out int height);
         if (texture.width != width || texture.height != height)

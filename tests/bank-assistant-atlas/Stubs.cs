@@ -255,6 +255,7 @@ namespace UnityEngine
         public FilterMode filterMode;
         public TextureWrapMode wrapMode;
         public int anisoLevel;
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
 
         /// <summary>Android 原生像素面：真实 AllocHGlobal 缓冲区，owner 为 stub（Destroy/Reset 释放）。</summary>
         public IntPtr imageData;

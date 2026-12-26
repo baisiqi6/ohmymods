@@ -516,14 +516,14 @@ internal static class PatchWorld_CitizenSettlement
         using var bytes = new MemoryStream();
         stream.CopyTo(bytes);
         _atlas = new Texture2D(Policy.AtlasWidth, Policy.AtlasHeight, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-        if (!ImageConversion.LoadImage(_atlas, bytes.ToArray(), false) || _atlas.width != Policy.AtlasWidth || _atlas.height != Policy.AtlasHeight)
+        if (!ImageConversion.LoadImage(_atlas, bytes.ToArray(), true) || _atlas.width != Policy.AtlasWidth || _atlas.height != Policy.AtlasHeight)
             throw new InvalidDataException("Citizen settlement atlas dimensions");
         using var signStream = typeof(PatchWorld_CitizenSettlement).Assembly.GetManifestResourceStream("KingdomEnhancedMod.CitizenSettlementSignAtlas.png");
         if (signStream == null) throw new InvalidDataException("CitizenSettlementSignAtlas.png");
         using var signBytes = new MemoryStream();
         signStream.CopyTo(signBytes);
         _signTexture = new Texture2D(Policy.SignAtlasWidth, Policy.SignAtlasHeight, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-        if (!ImageConversion.LoadImage(_signTexture, signBytes.ToArray(), false) || _signTexture.width != Policy.SignAtlasWidth || _signTexture.height != Policy.SignAtlasHeight)
+        if (!ImageConversion.LoadImage(_signTexture, signBytes.ToArray(), true) || _signTexture.width != Policy.SignAtlasWidth || _signTexture.height != Policy.SignAtlasHeight)
             throw new InvalidDataException("Citizen settlement sign atlas dimensions");
         _frames = new Sprite[Policy.FrameCount];
         for (int i = 0; i < _frames.Length; i++)

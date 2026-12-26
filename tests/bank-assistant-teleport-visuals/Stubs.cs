@@ -224,6 +224,7 @@ namespace UnityEngine
 
     public class Texture2D : Object
     {
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
         public int width, height;
         public bool isReadable = true;
         public float[] OpaqueRect = System.Array.Empty<float>();   // x,y,w,h（纹理坐标）

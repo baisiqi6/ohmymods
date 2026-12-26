@@ -68,7 +68,7 @@ internal static class ZhugeVisuals
                 var frames = new Sprite[total];
                 try
                 {
-                    if (!ImageConversion.LoadImage(texture, bytes, false)
+                    if (!ImageConversion.LoadImage(texture, bytes, true)
                         || texture.width != _columns * _cellWidth || texture.height != _rows * _cellHeight)
                         throw new InvalidOperationException("Invalid atlas dimensions " + _resource);
 

@@ -26,6 +26,12 @@ internal static class ModConfig
     private static bool initialized;
     private static MelonPreferences_Category category;
     internal static Func<MelonPreferences_Category, bool> SaveInterceptor = null;
+    internal const int DefaultTargetFrameRate = 60;
+    internal static readonly int[] TargetFrameRateOptions = { 60, 90, 120 };
+    internal static MelonPreferences_Entry<int> TargetFrameRate;
+    internal static Action<MelonPreferences_Category> DeviceSaveInterceptor;
+    private static Action<int> targetFrameRateChanged;
+
     internal static MelonPreferences_Entry<float> SpeedMultiplier;
     internal static MelonPreferences_Entry<bool> InfiniteSteedStamina;
     internal static MelonPreferences_Entry<bool> HoldPurchaseEnabled;
@@ -182,6 +188,8 @@ internal static class ModConfig
         category = MelonPreferences.CreateCategory(CategoryIdentifier);
         // CreateEntry 内部经 File.SetupEntryFromRawValue 把 cfg 已存值吸入 entry（实际 IL
         // 已核），键缺失时保留默认值；不需要额外的 Load/每帧读回。
+        TargetFrameRate = category.CreateEntry<int>("TargetFrameRate", DefaultTargetFrameRate);
+        TargetFrameRate.Value = SanitizeTargetFrameRate(TargetFrameRate.Value);
         SpeedMultiplier = category.CreateEntry<float>("SpeedMultiplier", 1f);
         InfiniteSteedStamina = category.CreateEntry<bool>("InfiniteSteedStamina", false);
         HoldPurchaseEnabled = category.CreateEntry<bool>("HoldPurchaseEnabled", false);
@@ -389,7 +397,8 @@ internal static class ModConfig
             + " hermesHeadwearChance=" + HermesHeadwearChancePercent.Value
             + " crossWorldMounts=" + CrossWorldMountsEnabled.Value
             + " populationHud=" + ShowPopulationHud.Value
-            + " farmPasture=" + FarmPastureEnabled.Value);
+            + " farmPasture=" + FarmPastureEnabled.Value
+            + " targetFps=" + TargetFrameRate.Value);
     }
 
     private static void MigrateSidedRestockTargets()
@@ -879,6 +888,29 @@ internal static class ModConfig
         MelonLogger.Msg("ANDROID_POPULATION_ENABLED enabled=" + PopulationEnabled.Value);
         Save();
         return PopulationEnabled.Value;
+    }
+
+    internal static int SanitizeTargetFrameRate(int fps)
+    {
+        if (Array.IndexOf(TargetFrameRateOptions, fps) >= 0) return fps;
+        MelonLogger.Warning("ANDROID_SETTINGS_WARNING entry=TargetFrameRate invalid=" + fps + " fallback=60");
+        return DefaultTargetFrameRate;
+    }
+
+    internal static string FormatTargetFrameRate(int fps)
+        => fps == DefaultTargetFrameRate ? "60 FPS（默认）" : fps + " FPS";
+
+    internal static void SetTargetFrameRateCallback(Action<int> onChanged)
+        => targetFrameRateChanged = onChanged;
+
+    internal static void CycleTargetFrameRate()
+    {
+        int index = Array.IndexOf(TargetFrameRateOptions, TargetFrameRate.Value);
+        int fps = TargetFrameRate.Value = TargetFrameRateOptions[(index + 1) % TargetFrameRateOptions.Length];
+        MelonLogger.Msg("ANDROID_TARGET_FRAME_RATE fps=" + fps);
+        if (DeviceSaveInterceptor != null) DeviceSaveInterceptor(category);
+        else Save();
+        targetFrameRateChanged?.Invoke(fps);
     }
 
     internal static bool TogglePanelMoonlitTheme()

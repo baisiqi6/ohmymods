@@ -417,6 +417,90 @@ internal static unsafe class MobileDiagnosticsJni
         }
     }
 
+    internal static bool TrySetSurfaceFrameRate(int fps, out int updatedSurfaces, out string note)
+    {
+        updatedSurfaces = 0;
+        note = "none";
+        try
+        {
+            using var frame = new LocalFrame(128);
+            int sdk = SdkInt();
+            if (sdk < 30)
+            {
+                note = "sdk<30";
+                return false;
+            }
+            IntPtr activity = Activity();
+            IntPtr window = Checked(AndroidJNI.CallObjectMethodUnsafe(activity,
+                Method(Class("android/app/Activity"), "getWindow", "()Landroid/view/Window;"), null), "getWindow");
+            if (window == IntPtr.Zero) { note = "no-window"; return false; }
+            IntPtr decor = Checked(AndroidJNI.CallObjectMethodUnsafe(window,
+                Method(Class("android/view/Window"), "peekDecorView", "()Landroid/view/View;"), null), "peekDecorView");
+            if (decor == IntPtr.Zero) { note = "no-decor"; return false; }
+
+            IntPtr viewGroupClass = Class("android/view/ViewGroup");
+            IntPtr getChildCount = Method(viewGroupClass, "getChildCount", "()I");
+            IntPtr getChildAt = Method(viewGroupClass, "getChildAt", "(I)Landroid/view/View;");
+            IntPtr surfaceViewClass = Class("android/view/SurfaceView");
+            IntPtr getHolder = Method(surfaceViewClass, "getHolder", "()Landroid/view/SurfaceHolder;");
+            IntPtr getSurface = Method(Class("android/view/SurfaceHolder"), "getSurface", "()Landroid/view/Surface;");
+            IntPtr surfaceClass = Class("android/view/Surface");
+            IntPtr isValid = Method(surfaceClass, "isValid", "()Z");
+            IntPtr setFrameRate = sdk >= 31
+                ? Method(surfaceClass, "setFrameRate", "(FII)V")
+                : Method(surfaceClass, "setFrameRate", "(FI)V");
+
+            var stack = new System.Collections.Generic.Stack<IntPtr>(16);
+            stack.Push(decor);
+            jvalue* args = stackalloc jvalue[3];
+            int visited = 0;
+            while (stack.Count > 0 && visited < 64)
+            {
+                IntPtr view = stack.Pop();
+                visited++;
+                if (view == IntPtr.Zero) continue;
+                if (AndroidJNI.IsInstanceOf(view, surfaceViewClass))
+                {
+                    IntPtr holder = Checked(AndroidJNI.CallObjectMethodUnsafe(view, getHolder, null), "getHolder");
+                    if (holder != IntPtr.Zero)
+                    {
+                        IntPtr surface = Checked(AndroidJNI.CallObjectMethodUnsafe(holder, getSurface, null), "getSurface");
+                        if (surface != IntPtr.Zero && Checked(AndroidJNI.CallBooleanMethodUnsafe(surface, isValid, null), "surface.isValid"))
+                        {
+                            // FRAME_RATE_COMPATIBILITY_FIXED_SOURCE = 1; CHANGE_FRAME_RATE_ALWAYS = 1 (API 31+).
+                            args[0] = new jvalue { f = fps };
+                            args[1] = new jvalue { i = 1 };
+                            args[2] = new jvalue { i = 1 };
+                            CallVoid(surface, setFrameRate, args, sdk >= 31 ? "Surface.setFrameRate31" : "Surface.setFrameRate30");
+                            updatedSurfaces++;
+                        }
+                        DeleteLocal(surface);
+                    }
+                    DeleteLocal(holder);
+                }
+                else if (AndroidJNI.IsInstanceOf(view, viewGroupClass))
+                {
+                    int count = Checked(AndroidJNI.CallIntMethodUnsafe(view, getChildCount, null), "getChildCount");
+                    for (int i = 0; i < count && stack.Count < 64; i++)
+                    {
+                        jvalue idx = new() { i = i };
+                        IntPtr child = Checked(AndroidJNI.CallObjectMethodUnsafe(view, getChildAt, &idx), "getChildAt");
+                        if (child != IntPtr.Zero) stack.Push(child);
+                    }
+                }
+                if (view != decor) DeleteLocal(view);
+            }
+            note = updatedSurfaces > 0 ? "ok" : "no-valid-surface";
+            return updatedSurfaces > 0;
+        }
+        catch (Exception e)
+        {
+            ClearPendingException();
+            note = e.GetType().Name + ":" + e.Message;
+            return false;
+        }
+    }
+
     private static void CallVoid(IntPtr obj, IntPtr method, jvalue* args, string operation)
     {
         AndroidJNI.CallVoidMethodUnsafe(obj, method, args);

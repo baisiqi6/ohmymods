@@ -29,6 +29,7 @@ internal static class PatchUI_MobileCalendarHud
 
     internal static void Draw(FloatLayout layout, in MobileCalendar.Display display)
     {
+        if (Event.current == null || Event.current.type != EventType.Repaint) return;
         float baseWidth = display.ShowBank ? 816f : 650f;
         float safeWidth = layout.SafeRight - layout.SafeLeft;
         float scale = Math.Min(layout.Scale, Math.Max(0f, safeWidth - 24f) / baseWidth);

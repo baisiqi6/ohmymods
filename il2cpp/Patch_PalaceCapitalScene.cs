@@ -723,7 +723,7 @@ internal sealed class PalaceCapitalScene
             _textures.Add(texture);
             _uniqueTextures=_textures.Count;
             texture.name="palace-capital-"+asset.Id;
-            if(!ImageConversion.LoadImage(texture,bytes,false))
+            if(!ImageConversion.LoadImage(texture,bytes,true))
                 throw new InvalidOperationException("LoadImage failed: "+asset.Id);
             if(texture.width!=asset.Width||texture.height!=asset.Height)
                 throw new InvalidOperationException("texture size: "+asset.Id+":"+texture.width+"x"+texture.height

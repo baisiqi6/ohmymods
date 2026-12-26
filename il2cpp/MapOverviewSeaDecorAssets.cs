@@ -77,7 +77,7 @@ namespace KingdomEnhancedMod
                 using var bytes = new MemoryStream();
                 stream.CopyTo(bytes);
                 texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (!ImageConversion.LoadImage(texture, bytes.ToArray(), false) ||
+                if (!ImageConversion.LoadImage(texture, bytes.ToArray(), true) ||
                     texture.width != spec.Width || texture.height != spec.Height)
                     return false;
 

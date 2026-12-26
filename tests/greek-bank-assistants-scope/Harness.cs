@@ -227,7 +227,6 @@ static class Harness
             SetStatic(typeof(SharedBankNative), field, null);
         SetStatic(typeof(SharedBankNative), "_bankSerial", 0);
 
-        SetStatic(AssistantsType, "_allBankerPrefabs", null);
         SetStatic(AssistantsType, "_bankerPrefab", null);
         SetStatic(AssistantsType, "_registeredCoordinatorType", false);
         SetStatic(AssistantsType, "_loggedControllerSet", false);

@@ -5,19 +5,19 @@
    "display": "Santa Reindeer",
    "resource": "KingdomEnhancedMod.KEM_MapSantaReindeer.png",
    "file": "assets/KEM_MapSantaReindeer.png",
-   "sheetW": 1774,
-   "sheetH": 887,
+   "sheetW": 444,
+   "sheetH": 222,
    "normal": [
-    372.0,
-    122.0,
-    450.0,
-    616.0
+    93.0,
+    29.0,
+    114.0,
+    158.0
    ],
    "locked": [
-    1106.0,
-    122.0,
-    450.0,
-    616.0
+    275.0,
+    29.0,
+    116.0,
+    158.0
    ],
    "uiW": 24.0,
    "uiH": 32.0,
@@ -26,26 +26,26 @@
     0.0
    ],
    "ppu": 100.0,
-   "sha256": "debd5d87908761130a40444b42e1288c8c23dedf76b15b3f084e2e27cf789172"
+   "sha256": "b5847b18005c9214f1750bef37bffdbb5eb6841784d7500442ec94e9e2bac824"
   },
   {
    "type": 4,
    "display": "Spookyhorse",
    "resource": "KingdomEnhancedMod.KEM_MapSpookyhorse.png",
    "file": "assets/KEM_MapSpookyhorse.png",
-   "sheetW": 1774,
-   "sheetH": 887,
+   "sheetW": 444,
+   "sheetH": 222,
    "normal": [
-    93.0,
-    177.0,
-    702.0,
-    435.0
+    22.0,
+    42.0,
+    179.0,
+    113.0
    ],
    "locked": [
-    951.0,
-    177.0,
-    702.0,
-    435.0
+    236.0,
+    42.0,
+    180.0,
+    113.0
    ],
    "uiW": 40.0,
    "uiH": 25.0,
@@ -54,26 +54,26 @@
     0.0
    ],
    "ppu": 100.0,
-   "sha256": "dcf9b143b9e5b2eb950e0159c5f4f161ce1a2fc45a0e954512b642bfc1a1b808"
+   "sha256": "8c1759cebd4bd6254a70f430a2ceb35509fa39a3303c38e3a843f4300c97e113"
   },
   {
    "type": 38,
    "display": "Rainbow Pony",
    "resource": "KingdomEnhancedMod.KEM_MapRainbowPony.png",
    "file": "assets/KEM_MapRainbowPony.png",
-   "sheetW": 1774,
-   "sheetH": 887,
+   "sheetW": 444,
+   "sheetH": 222,
    "normal": [
-    193.0,
-    207.0,
-    630.0,
-    409.0
+    46.0,
+    50.0,
+    162.0,
+    106.0
    ],
    "locked": [
-    971.0,
-    207.0,
-    630.0,
-    409.0
+    242.0,
+    50.0,
+    160.0,
+    106.0
    ],
    "uiW": 40.0,
    "uiH": 26.0,
@@ -82,7 +82,7 @@
     0.0
    ],
    "ppu": 100.0,
-   "sha256": "65090951f3b29f2f9b54351c15a3907c5cf014dc9a2f9fe9d2418a7eaac97979"
+   "sha256": "b70a447708fa837f324a3dfd5fd84ff1c8c2f0a2fee5d21766d90087bdaec222"
   }
  ]
 }

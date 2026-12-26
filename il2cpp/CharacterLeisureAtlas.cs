@@ -54,6 +54,7 @@ internal static class CharacterLeisureAtlas
             pending.filterMode = FilterMode.Point;
             pending.wrapMode = TextureWrapMode.Clamp;
             pending.anisoLevel = 0;
+            pending.Apply(false, true);
             pendingSprites = new Sprite[Frames];
             Vector2 pivot = new Vector2(31f / width, 2f / height);
             for (int frame = 0; frame < Frames; frame++)

@@ -385,6 +385,7 @@ internal static class ShopV2Art
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.anisoLevel = 0;
+            texture.Apply(false, true);
             var pivot = new Vector2(ShopV2Layout.PivotX(kind), ShopV2Layout.PivotY(kind));
             int cellWidth = ShopV2Layout.CellWidth(kind), cellHeight = ShopV2Layout.CellHeight(kind);
             int rows = ShopV2Layout.Rows(kind);

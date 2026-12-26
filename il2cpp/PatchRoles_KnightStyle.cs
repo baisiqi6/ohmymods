@@ -143,11 +143,6 @@ public static class PatchRoles_KnightStyle
     private const float FollowerDiagMinIntervalSeconds = 60f;
     private static bool _followerDiagHasBaseline;  // 上次输出计数缓存是否有效
     private static float _nextFollowerDiagAt;      // 最早允许下次输出的 Time.time
-    private static int _diagLastArchers = -1;
-    private static int _diagLastWithKnight = -1;
-    private static int _diagLastInStates = -1;
-    private static int _diagLastStyled = -1;
-    private static int _diagLastSkippedFamily = -1;
     private static int _diagLastSkippedOther = -1;
 
     // ---- 协程守卫 ----
@@ -1785,10 +1780,12 @@ public static class PatchRoles_KnightStyle
         internal void LogIfChanged()
         {
             int withKnight = _controllers.Count;
-            if (Time.time < _nextFollowerDiagAt || (_followerDiagHasBaseline
-                && Archers == _diagLastArchers && withKnight == _diagLastWithKnight
-                && InStates == _diagLastInStates && Styled == _diagLastStyled
-                && SkippedFamily == _diagLastSkippedFamily && SkippedOther == _diagLastSkippedOther)) return;
+            if (Time.time < _nextFollowerDiagAt) return;
+            if (_followerDiagHasBaseline && !(SkippedOther > 0 && SkippedOther != _diagLastSkippedOther))
+            {
+                _diagLastSkippedOther = SkippedOther;
+                return;
+            }
 
 #if !ANDROID && BIE
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1808,11 +1805,6 @@ public static class PatchRoles_KnightStyle
 
                 _followerDiagHasBaseline = true;
                 _nextFollowerDiagAt = Time.time + FollowerDiagMinIntervalSeconds;
-                _diagLastArchers = Archers;
-                _diagLastWithKnight = withKnight;
-                _diagLastInStates = InStates;
-                _diagLastStyled = Styled;
-                _diagLastSkippedFamily = SkippedFamily;
                 _diagLastSkippedOther = SkippedOther;
                 LogInfo("follower diag: archers=" + Archers
                     + " withKnight=" + withKnight

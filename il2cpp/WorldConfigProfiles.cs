@@ -667,11 +667,13 @@ internal static partial class WorldConfigProfiles
                 "KingdomEnhancedMod", "world-profiles.v1.json"));
             _initialized = true;
             ModConfig.SaveInterceptor = TryHandleAndroidSave;
+            ModConfig.DeviceSaveInterceptor = SaveAndroidDeviceSettings;
         }
         catch (Exception ex)
         {
             _initialized = false;
             ModConfig.SaveInterceptor = null;
+            ModConfig.DeviceSaveInterceptor = null;
             KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[WorldProfiles] Initialization failed: " + ex.Message);
         }
     }
@@ -690,6 +692,7 @@ internal static partial class WorldConfigProfiles
         ClearHostOverride();
         if (_onlineClientProfileActive) RestoreLocalProfile();
         ModConfig.SaveInterceptor = null;
+        ModConfig.DeviceSaveInterceptor = null;
         try
         {
             if (_activeBiome >= 0) Apply(_globalDefaults, notifySideEffects: true);
@@ -715,6 +718,14 @@ internal static partial class WorldConfigProfiles
         PatchWorld_CitizenSettlement.ClearAll();
         PatchRoles_ForeignMercenaries.ClearAll();
         PatchWorld_TeleporterNetwork.ClearAll();
+        try { CrossWorldMountDependencies.OnPrepareUnload(); } catch { }
+        try { CrossWorldArtefactsRuntime.OnPrepareUnload(); } catch { }
+        try { PatchEconomy_BankAssistants.OnPrepareUnload(); } catch { }
+        try { PatchRoles_Castle.OnPrepareUnload(); } catch { }
+#if KTC_GAME_248 || KTC_GAME_250
+        try { PatchRoles_EgyptDemolisherHermit.OnPrepareUnload(); } catch { }
+        try { PatchWorld_EgyptFleetBoats.OnPrepareUnload(); } catch { }
+#endif
 #endif
         bool keepOnline = _onlineClientProfileActive && IsOnlineClient();
         if (_hostOverrideActive || (_onlineClientProfileActive && !keepOnline))
@@ -998,6 +1009,40 @@ internal static partial class WorldConfigProfiles
     }
 #endif
 #if ANDROID
+    private static void SaveAndroidDeviceSettings(MelonLoader.MelonPreferences_Category category)
+    {
+        try
+        {
+            if (_activeBiome < 0 && !_hostOverrideActive && !_onlineClientProfileActive)
+            {
+                category?.SaveToFile(false);
+                return;
+            }
+
+            var current = CaptureSyncState();
+            bool remoteProfile = _hostOverrideActive || _onlineClientProfileActive;
+            var local = remoteProfile ? _preOverrideLocal : current;
+            var global = local.BiomeIndex < 0 ? local.Snapshot : _globalDefaults;
+            try
+            {
+                Apply(global, notifySideEffects: false, syncedGlobals: remoteProfile ? local : null);
+                category?.SaveToFile(false);
+            }
+            finally
+            {
+                Apply(current.Snapshot, notifySideEffects: false, syncedGlobals: remoteProfile ? current : null);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_androidSaveFailureLogged)
+            {
+                _androidSaveFailureLogged = true;
+                MelonLoader.MelonLogger.Warning("[WorldProfiles] Could not save Android device settings: " + ex.Message);
+            }
+        }
+    }
+
     private static bool TryHandleAndroidSave(MelonLoader.MelonPreferences_Category category)
     {
         if (_hostOverrideActive)
@@ -1275,8 +1320,11 @@ internal static partial class WorldConfigProfiles
 #if BIE
                 ModConfig.BottomlessPurseEnabled.Value = globals.BottomlessPurseEnabled;
 #else
-                PatchRoles_WorkerSpeedCombat.RefreshAllWorkerSpeeds();
-                PatchRoles_WorkerSpeedCombat.RefreshAllPeasantSpeeds();
+                if (notifySideEffects)
+                {
+                    PatchRoles_WorkerSpeedCombat.RefreshAllWorkerSpeeds();
+                    PatchRoles_WorkerSpeedCombat.RefreshAllPeasantSpeeds();
+                }
 #endif
             }
             try { Wallet.InfiniteMoney = false; }

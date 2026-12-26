@@ -34,8 +34,36 @@ internal static class PatchWorld_EgyptFleetBoats
         => NetworkBigBoss.HasWorldAuth && ModConfig.Enabled?.Value == true
             && ModConfig.EgyptFleetBoatsEnabled?.Value == true && IsEligibleEgyptCampaign(campaign);
 
+    private static bool ShouldRegisterPools()
+    {
+        if (BiomeHolder.Inst?.BiomeIndex != WorldConfigProfiles.EgyptBiomeIndex) return false;
+        if (ModConfig.Enabled?.Value == true && ModConfig.EgyptFleetBoatsEnabled?.Value == true
+            || NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return true;
+        try
+        {
+            var campaign = CampaignSaveData.current;
+            if (campaign != null)
+            {
+                var carry = campaign.carryForward;
+#if MONO
+                if (carry.present && carry.numFleetBoats > 0) return true;
+#else
+                if (carry != null && carry.present && carry.numFleetBoats > 0) return true;
+#endif
+            }
+        }
+        catch (Exception) { }
+        try
+        {
+            var kingdom = Managers.Inst?.kingdom;
+            return kingdom != null && (kingdom.NumFleetBoatsOnStandby > 0 || kingdom.FleetBoatCount > 0);
+        }
+        catch (Exception) { return false; }
+    }
+
     internal static void EnsurePools()
     {
+        if (!ShouldRegisterPools()) return;
         var biome = BiomeHolder.Inst;
         var pools = Managers.Inst?.pools;
         if (biome?.BiomeIndex != WorldConfigProfiles.EgyptBiomeIndex
@@ -65,11 +93,20 @@ internal static class PatchWorld_EgyptFleetBoats
 
     private static T FindResource<T>(string prefabName) where T : Component
     {
-        var assets = Resources.LoadAll<T>("");
-        for (int i = 0; i < assets.Length; i++)
+        var folders = new[] { "Prefabs/Buildings and Interactive/Greece", "Prefabs/Objects" };
+        foreach (var folder in folders)
         {
-            T asset = assets[i];
-            if (asset != null && asset.gameObject.name == prefabName) return asset;
+            var direct = Resources.Load<GameObject>(folder + "/" + prefabName)?.GetComponent<T>();
+            if (direct != null && direct.gameObject.name == prefabName) return direct;
+        }
+        foreach (var folder in folders)
+        {
+            var assets = Resources.LoadAll<T>(folder);
+            for (int i = 0; assets != null && i < assets.Length; i++)
+            {
+                T asset = assets[i];
+                if (asset != null && asset.gameObject.name == prefabName) return asset;
+            }
         }
         return null;
     }
@@ -291,6 +328,8 @@ internal static class PatchWorld_EgyptFleetBoats
         return !NetworkBigBoss.HasWorldAuth && root != null
             && PatchWorld_FleetBoatRecovery.IsSceneBoat(root.GetComponentInChildren<FleetBoat>(), root);
     }
+
+    internal static void OnPrepareUnload() => ClearForDeinitialize();
 
     internal static void ClearForDeinitialize()
     {

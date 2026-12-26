@@ -21,6 +21,7 @@ internal static class PatchUI_MobilePopulationHud
     internal static void Draw(FloatLayout layout, bool clientUnavailable, string[] roles, string knights,
         string[] styles, int styleCount, string barrels, string fireAmmo)
     {
+        if (Event.current == null || Event.current.type != EventType.Repaint) return;
         float scale = layout.Scale;
         float x = layout.SafeLeft + 12f * scale;
         float y = layout.SafeTop + 56f * scale;

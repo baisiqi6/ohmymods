@@ -692,4 +692,12 @@
            Text="SupportModuleDir '$(SupportModuleDir)' is missing %(_RequiredSupportModule.Identity)." />
   </Target>
 
+  <Target Name="GenerateAndroidProbeBuildInfo" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)AndroidProbeBuildInfo.g.cs"
+      Lines="namespace OhMyMods.AndroidProbe { internal static class ProbeBuildInfo { internal const string Version = &quot;$(Version)&quot;%3B } }"
+      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)AndroidProbeBuildInfo.g.cs" />
+    </ItemGroup>
+  </Target>
 </Project>

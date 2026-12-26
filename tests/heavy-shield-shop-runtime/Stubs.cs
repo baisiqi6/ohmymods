@@ -159,6 +159,7 @@ namespace UnityEngine
     }
     public class Texture2D : Object
     {
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
         public int width, height, anisoLevel;
         public FilterMode filterMode; public TextureWrapMode wrapMode;
         public TextureFormat format;

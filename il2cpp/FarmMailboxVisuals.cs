@@ -65,7 +65,7 @@ internal static class FarmMailboxVisuals
             var frames = new Sprite[rows * _columns];
             try
             {
-                if (!ImageConversion.LoadImage(texture, bytes, false)
+                if (!ImageConversion.LoadImage(texture, bytes, true)
                     || texture.width != _columns * _cellWidth || texture.height != rows * _cellHeight)
                     throw new InvalidOperationException("Invalid embedded atlas " + _name);
 

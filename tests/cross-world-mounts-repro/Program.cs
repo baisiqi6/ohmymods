@@ -296,7 +296,7 @@ internal static class Program
         // 同 asset 重初始化（原生清空映射）在真实 prefix 互调下恢复。
         assets.biomeSteeds.Clear();
         assets.objectSteedTypePairs.Clear();
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix");
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix", BiomeHolder.Inst.curBiomeAssets);
         Check("R1 same-asset reinit restores mappings under the hook",
             assets.GetSteedByType((SteedType)21) != null && CrossWorldMountDependencies.AllSteedsReady);
         Check("R1 reinit stays bounded",
@@ -305,7 +305,7 @@ internal static class Program
         // 部分失败（缺 19）：有界收敛，其余条目照常就绪。
         Reset(new Scenario { MissingSteeds = { 19 } });
         BiomeSpecificAssets.HookEnabled = true;
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix");
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix", BiomeHolder.Inst.curBiomeAssets);
         Check("R1 partial failure stays bounded under the hook",
             BiomeSpecificAssets.Capped == 0 && BiomeSpecificAssets.BudgetExhausted == 0
             && BiomeSpecificAssets.MaxHookDepth <= 3);
@@ -329,7 +329,7 @@ internal static class Program
             BiomeSpecificAssets.Capped == 0 && BiomeSpecificAssets.BudgetExhausted == 0 && !ScopeHeld());
 
         int loadsBefore = Resources.Loads;
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix");
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix", BiomeHolder.Inst.curBiomeAssets);
         Check("R2 force retry at the init point recovers after the exception",
             CrossWorldMountDependencies.AllSteedsReady && assets.GetSteedByType((SteedType)21) != null);
         Check("R2 retry actually re-reads the resource (no permanent lock)",
@@ -355,7 +355,7 @@ internal static class Program
             var steed = new Steed { gameObject = go, steedType = (SteedType)aliasType };
             go.Components.Add(steed);
             Resources.Items[AliasPath(owner, aliasType)] = go;
-            InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix");
+            InvokePrivate(typeof(PatchRide_CrossWorldMount_AssetsInit), "Postfix", BiomeHolder.Inst.curBiomeAssets);
             Check("R3 repaired alias " + aliasType + " re-enables its definition",
                 IsReady(owner) && CrossWorldMountDependencies.AllSteedsReady);
         }
@@ -415,8 +415,8 @@ internal static class Program
 
         // 全就绪热路径：查询不再产生资源加载/建池。
         int loads = Resources.Loads, creates = Pool.CreatePoolForCalls;
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", assets);
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", assets);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", assets, (SteedType)22);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", assets, (SteedType)22);
         Console.WriteLine("MEASURE R4 hotpathQueries=2 loadsDelta=" + (Resources.Loads - loads)
             + " poolCreatesDelta=" + (Pool.CreatePoolForCalls - creates));
         Check("R4 fully-ready hot path does no resource/pool work",
@@ -426,11 +426,28 @@ internal static class Program
         Reset();
         ModConfig.CrossWorldMountsEnabled.Value = false;
         BiomeSpecificAssets offAssets = BiomeHolder.Inst.curBiomeAssets;
-        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", offAssets);
+        int offLoads = Resources.Loads;
+        CrossWorldMountDependencies.OnAssetsInitialized(offAssets);
+        CrossWorldMountDependencies.OnPoolsRebuilt();
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", offAssets, (SteedType)8);
+        Check("R4 OFF native horse, asset init and pool rebuild do not preload", Resources.Loads == offLoads);
+        InvokePrivate(typeof(PatchRide_CrossWorldMount_SteedQuery), "Prefix", offAssets, (SteedType)22);
         Check("R4 OFF keeps query-path registration and pool recovery",
             CrossWorldMountDependencies.AllSteedsReady && IsReady(Def(22))
             && Managers.Inst.pools.cachedSyncIdPoolPairs.Count == 5
             && offAssets.GetSteedByType((SteedType)25) != null);
+        var deps = typeof(CrossWorldMountDependencies);
+        Check("R4 pool collections released after query", deps.GetField("_poolCollections", PrivateStatic).GetValue(null) == null);
+        int readyLoads = Resources.Loads;
+        CrossWorldMountDependencies.OnPoolsRebuilt();
+        Check("R4 existing live skill pools do not reload collections", Resources.Loads == readyLoads);
+        CrossWorldMountDependencies.OnAssetsInitialized(new BiomeSpecificAssets());
+        Check("R4 foreign asset initialization keeps current mappings ready", CrossWorldMountDependencies.AllSteedsReady);
+        CrossWorldMountDependencies.OnPrepareUnload();
+        Check("R4 unload releases mapping and pool readiness", CrossWorldMountDependencies.ReadySteedCount == 0
+            && !CrossWorldMountDependencies.AllSteedsReady
+            && !(bool)deps.GetField("_allPoolsReady", PrivateStatic).GetValue(null)
+            && deps.GetField("_poolCollections", PrivateStatic).GetValue(null) == null);
     }
 
     // ------------------------------------------------------------------ R5

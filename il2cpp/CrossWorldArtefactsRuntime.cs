@@ -29,14 +29,15 @@ internal readonly struct OrbitItemVisual
 internal static class CrossWorldArtefactsRuntime
 {
     private static readonly int[] Biomes = { Policy.NorseBiomeIndex, Policy.GreeceBiomeIndex, Policy.EgyptBiomeIndex };
-    private static readonly BiomeData[] BiomeAssets = new BiomeData[Policy.EgyptBiomeIndex + 1];
+    private static readonly bool[] LoadedBiomes = new bool[Policy.EgyptBiomeIndex + 1];
     private static readonly ItemOfPower[] Items = new ItemOfPower[Policy.MaximumItemType + 1];
     private static readonly ChangeItemOfPowerShop[] ShrineAssets = new ChangeItemOfPowerShop[Policy.EgyptBiomeIndex + 1];
     private static readonly bool[] ReadyItems = new bool[Policy.MaximumItemType + 1];
-    private static readonly Dictionary<GameObject, Pool> PoolTemplates = new();
+    private static Dictionary<GameObject, Pool> PoolTemplates;
+    private static PoolManager _registeredPoolsManager;
     private static readonly List<Pool> OwnedPools = new();
     private static readonly HashSet<string> Reported = new(StringComparer.Ordinal);
-    private static bool _searchedPools, _searchedShrines;
+    private static bool _searchedShrines;
 
     private sealed class Shrine
     {
@@ -382,9 +383,11 @@ internal static class CrossWorldArtefactsRuntime
         get
         {
 #if KTC_GAME_248 || KTC_GAME_250
-            if (BiomeAssets[Policy.EgyptBiomeIndex] == null && BiomeHolder.Inst != null)
-                LoadAssets(BiomeHolder.Inst);
-            return BiomeAssets[Policy.EgyptBiomeIndex] != null && HasFullItemSet(Policy.EgyptBiomeIndex);
+            if (LoadedBiomes[Policy.EgyptBiomeIndex])
+                return HasFullItemSet(Policy.EgyptBiomeIndex);
+            var paths = BiomeHolder.Inst?.biomePathStrings;
+            return paths != null && paths.Length > Policy.EgyptBiomeIndex
+                && !string.IsNullOrEmpty(paths[Policy.EgyptBiomeIndex]);
 #else
             return false;
 #endif
@@ -418,10 +421,10 @@ internal static class CrossWorldArtefactsRuntime
             if (paths == null || biome >= paths.Length || string.IsNullOrEmpty(paths[biome])) continue;
             var data = holder.biomeData;
             var asset = data != null && biome < data.Length ? data[biome] : null;
-            if (asset == null) asset = BiomeAssets[biome];
+            if (asset == null && LoadedBiomes[biome] && HasFullItemSet(biome)) continue;
             if (asset == null) asset = Resources.Load<BiomeData>(paths[biome]);
             if (asset == null) continue;
-            BiomeAssets[biome] = asset;
+            LoadedBiomes[biome] = true;
             var items = asset.biomeSpecificAssets?.itemsOfPower;
             for (int i = 0; items != null && i < items.Count; i++)
             {
@@ -470,21 +473,83 @@ internal static class CrossWorldArtefactsRuntime
         if (!missing) return;
 
         _searchedShrines = true;
-        var shops = Resources.LoadAll<ChangeItemOfPowerShop>("");
+        var shops = Resources.LoadAll<ChangeItemOfPowerShop>("Prefabs/Buildings and Interactive");
         for (int i = 0; shops != null && i < shops.Length; i++)
             foreach (int biome in Biomes)
                 if (IsSupported(biome) && ShrineAssets[biome] == null && MatchesShrine(shops[i], biome))
                     ShrineAssets[biome] = shops[i];
     }
 
-    private static void InjectItems(BiomeSpecificAssets assets)
+    private static bool IsForeignItem(int item, int biome, bool egyptAvailable)
+        => item > 0 && item < Items.Length && (item < 9 || egyptAvailable)
+            && !Policy.IsNativeItem(item, biome, egyptAvailable);
+
+    private static bool ShouldPreloadForeignAssets(int currentBiome)
+    {
+        if (Enabled || NetworkBigBoss.IsOnline && !HasWorldAuthority()) return true;
+        bool egyptAvailable = EgyptAvailable;
+        try
+        {
+            var campaign = CampaignSaveData.current;
+            for (int item = 1; campaign != null && item < Items.Length; item++)
+                if (IsForeignItem(item, currentBiome, egyptAvailable)
+                    && campaign.GetRulerItemStatus((ItemOfPower.ItemType)item).lockState == Player.LockState.Unlocked)
+                    return true;
+        }
+        catch (Exception) { }
+        try
+        {
+            var kingdom = Managers.Inst?.kingdom;
+            if (kingdom?.playerOne != null && IsForeignItem((int)kingdom.playerOne.equippedItemOfPower, currentBiome, egyptAvailable)
+                || kingdom?.playerTwo != null && IsForeignItem((int)kingdom.playerTwo.equippedItemOfPower, currentBiome, egyptAvailable))
+                return true;
+        }
+        catch (Exception) { }
+        try
+        {
+            if (ArtefactOrbitPersistence.TryGetCurrent(out var binding))
+                foreach (var player in binding.Players)
+                {
+                    if (IsForeignItem(player.HandItem, currentBiome, egyptAvailable)) return true;
+                    foreach (var entry in player.Orbit)
+                        if (IsForeignItem(entry.ItemType, currentBiome, egyptAvailable)) return true;
+                }
+        }
+        catch (Exception) { }
+        return false;
+    }
+
+    internal static void EnsureForeignReadyForItem(int itemType)
+    {
+        var holder = BiomeHolder.Inst;
+        if (itemType <= 0 || ChallengeData.Current != null || holder == null
+            || !IsSupported(holder.BiomeIndex) || !IsForeignItem(itemType, holder.BiomeIndex, EgyptAvailable)) return;
+        var pairs = holder.curBiomeAssets?._itemOfPowerPairs;
+        bool missingPair = pairs != null && !pairs.ContainsKey((ItemOfPower.ItemType)itemType);
+        if (Items[itemType] == null || !ReadyItems[itemType] || missingPair)
+        {
+            InjectItems(holder.curBiomeAssets, force: true);
+            RegisterPools(Managers.Inst?.pools, force: true);
+        }
+    }
+
+    private static bool HasLoadedForeignAssets(int currentBiome, PoolManager manager)
+    {
+        if (manager != null && _registeredPoolsManager != manager) return false;
+        foreach (int biome in Biomes)
+            if (biome != currentBiome && IsSupported(biome) && !LoadedBiomes[biome])
+                return false;
+        return true;
+    }
+
+    private static void InjectItems(BiomeSpecificAssets assets, bool force = false)
     {
         var holder = BiomeHolder.Inst;
         if (holder == null || assets == null || ChallengeData.Current != null) return;
         var pairs = assets._itemOfPowerPairs;
         if (pairs == null || Policy.FirstItem(holder.BiomeIndex, true) == 0) return;
 
-        // A preference change must not invalidate an equipped item on the next load or voyage.
+        if (!force && !ShouldPreloadForeignAssets(holder.BiomeIndex)) return;
         LoadAssets(holder);
         if (!IsSupported(holder.BiomeIndex)) return;
         for (int item = 1; item < Items.Length; item++)
@@ -496,7 +561,7 @@ internal static class CrossWorldArtefactsRuntime
         }
     }
 
-    internal static void RegisterPools(PoolManager manager)
+    internal static void RegisterPools(PoolManager manager, bool force = false)
     {
         if (manager == null || manager.cachedPools == null || ChallengeData.Current != null) return;
 #if ANDROID
@@ -504,19 +569,25 @@ internal static class CrossWorldArtefactsRuntime
 #endif
         var holder = BiomeHolder.Inst;
         if (holder == null || Policy.FirstItem(holder.BiomeIndex, true) == 0) return;
+        if (!force && !ShouldPreloadForeignAssets(holder.BiomeIndex)) return;
         LoadAssets(holder);
         if (!IsSupported(holder.BiomeIndex)) return;
 
-        for (int item = 1; item < Items.Length; item++)
+        try
         {
-            ReadyItems[item] = false;
-            if (Policy.IsNativeItem(item, holder.BiomeIndex, EgyptAvailable) || item >= 9 && !EgyptAvailable)
-                continue;
-            var prefab = Items[item];
-            if (prefab == null) continue;
-            try { ReadyItems[item] = RegisterDependencies(manager, item, prefab.gameObject); }
-            catch (Exception e) { Report("Pool registration for " + prefab.name + " failed: " + e.Message); }
+            for (int item = 1; item < Items.Length; item++)
+            {
+                ReadyItems[item] = false;
+                if (Policy.IsNativeItem(item, holder.BiomeIndex, EgyptAvailable) || item >= 9 && !EgyptAvailable)
+                    continue;
+                var prefab = Items[item];
+                if (prefab == null) continue;
+                try { ReadyItems[item] = RegisterDependencies(manager, item, prefab.gameObject); }
+                catch (Exception e) { Report("Pool registration for " + prefab.name + " failed: " + e.Message); }
+            }
+            _registeredPoolsManager = manager;
         }
+        finally { PoolTemplates = null; }
     }
 
     private static bool RegisterDependencies(PoolManager manager, int item, GameObject root)
@@ -605,8 +676,8 @@ internal static class CrossWorldArtefactsRuntime
 
     private static void LoadPoolTemplates()
     {
-        if (_searchedPools) return;
-        _searchedPools = true;
+        if (PoolTemplates != null) return;
+        PoolTemplates = new();
         var collections = Resources.LoadAll<BiomeObjectPools>("Object Pools");
         for (int i = 0; collections != null && i < collections.Length; i++)
         {
@@ -680,6 +751,7 @@ internal static class CrossWorldArtefactsRuntime
 
     private static void BeforePoolRebuild(PoolManager manager)
     {
+        _registeredPoolsManager = null;
         Array.Clear(ReadyItems, 0, ReadyItems.Length);
         for (int i = OwnedPools.Count - 1; i >= 0; i--)
         {
@@ -801,6 +873,11 @@ internal static class CrossWorldArtefactsRuntime
         {
             if (_land >= 0) ClearShrines();
             return;
+        }
+        if (!HasLoadedForeignAssets(biome, managers.pools))
+        {
+            InjectItems(BiomeHolder.Inst?.curBiomeAssets, force: true);
+            RegisterPools(managers.pools, force: true);
         }
         int land = game.currentLand;
         if (_worldLayer != layer || _land != land || _biome != biome)
@@ -948,7 +1025,7 @@ internal static class CrossWorldArtefactsRuntime
             || managers?.world?.gameLayer != _worldLayer || CampaignSaveData.current?.BiomeIndex != _biome
             || !IsActiveShrine(Shrines[request.SourceBiome])) return false;
         bool supported = request.SourceBiome != Policy.EgyptBiomeIndex
-            || BiomeAssets[Policy.EgyptBiomeIndex] != null && HasFullItemSet(Policy.EgyptBiomeIndex);
+            || LoadedBiomes[Policy.EgyptBiomeIndex] && HasFullItemSet(Policy.EgyptBiomeIndex);
         if (!supported || !Policy.IsNativeItem(request.ItemType, request.SourceBiome, true)) return false;
         var kingdom = managers.kingdom;
         var buyer = kingdom?.playerTwo;
@@ -986,6 +1063,11 @@ internal static class CrossWorldArtefactsRuntime
             return;
         }
 
+        if (!HasLoadedForeignAssets(desired.Biome, managers.pools))
+        {
+            InjectItems(BiomeHolder.Inst?.curBiomeAssets, force: true);
+            RegisterPools(managers.pools, force: true);
+        }
         if (_worldLayer != layer || _land != desired.Land || _biome != desired.Biome)
         {
             RetireAll();
@@ -1191,6 +1273,22 @@ internal static class CrossWorldArtefactsRuntime
     {
         foreach (int biome in Biomes) Retire(biome);
         ForgetRetired();
+    }
+
+    internal static void OnPrepareUnload()
+    {
+        try { Clear(); }
+        finally
+        {
+            Array.Clear(Items, 0, Items.Length);
+            Array.Clear(ShrineAssets, 0, ShrineAssets.Length);
+            Array.Clear(LoadedBiomes, 0, LoadedBiomes.Length);
+            Array.Clear(ReadyItems, 0, ReadyItems.Length);
+            OwnedPools.Clear();
+            PoolTemplates = null;
+            _registeredPoolsManager = null;
+            _searchedShrines = false;
+        }
     }
 
     internal static void Clear()

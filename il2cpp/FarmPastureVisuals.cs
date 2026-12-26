@@ -71,7 +71,7 @@ internal static class FarmPastureVisuals
             _frames = new Sprite[_columns * _rows];
             try
             {
-                if (!ImageConversion.LoadImage(_texture, buffer.ToArray(), false)
+                if (!ImageConversion.LoadImage(_texture, buffer.ToArray(), true)
                     || _texture.width != _columns * _width || _texture.height != _rows * _height)
                     throw new InvalidOperationException("Invalid atlas dimensions for " + _resource);
                 _texture.filterMode = FilterMode.Point;

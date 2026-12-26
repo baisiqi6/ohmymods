@@ -62,16 +62,21 @@ internal static class PatchRoles_EgyptDemolisherHermit
             if (_effectPrefab == null)
             {
                 _effectPrefab = Resources.Load<GameObject>("Prefabs/Effects/DemolishEffect")
-                    ?? Resources.Load<GameObject>("Prefabs/DemolishEffect");
+                    ?? Resources.Load<GameObject>("Prefabs/DemolishEffect")
+                    ?? Resources.Load<GameObject>("Prefabs/Particles/DemolishEffect");
                 if (_effectPrefab == null)
                 {
-                    foreach (var prefab in Resources.LoadAll<GameObject>("Prefabs"))
+                    foreach (var folder in new[] { "Prefabs/Effects", "Prefabs/Particles" })
                     {
-                        if (prefab != null && (prefab.name == "DemolishEffect" || prefab.GetComponent<DemolishEffect>() != null))
+                        foreach (var prefab in Resources.LoadAll<GameObject>(folder))
                         {
-                            _effectPrefab = prefab;
-                            break;
+                            if (prefab != null && (prefab.name == "DemolishEffect" || prefab.GetComponent<DemolishEffect>() != null))
+                            {
+                                _effectPrefab = prefab;
+                                break;
+                            }
                         }
+                        if (_effectPrefab != null) break;
                     }
                 }
             }
@@ -251,8 +256,13 @@ internal static class PatchRoles_EgyptDemolisherHermit
         _cabin = null;
     }
 
+    internal static void OnPrepareUnload() => ClearForDeinitialize();
+
     internal static void ClearForDeinitialize()
     {
+        _hermitPrefab = null;
+        _cabinPrefab = null;
+        _effectPrefab = null;
         RetireCabin();
         _effectPool = null;
         _placements = null;

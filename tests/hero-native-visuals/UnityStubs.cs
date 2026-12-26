@@ -420,6 +420,7 @@ namespace UnityEngine
 
     public sealed class Texture2D : Object
     {
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
         private Color32[] _pixels;
 
         public int width { get; private set; }
