@@ -167,6 +167,14 @@ internal static class CoopConfigSync
         s.CitizenSettlementEnabled = codec.Field(nameof(s.CitizenSettlementEnabled), s.CitizenSettlementEnabled);
         s.ForeignMercenariesEnabled = codec.Field(nameof(s.ForeignMercenariesEnabled), s.ForeignMercenariesEnabled);
         s.TradingPostCaravanEnabled = codec.Field(nameof(s.TradingPostCaravanEnabled), s.TradingPostCaravanEnabled);
+        s.ArtefactBoostEnabled = codec.Field(nameof(s.ArtefactBoostEnabled), s.ArtefactBoostEnabled);
+        s.ThorLightningStrikeCount = codec.Field(nameof(s.ThorLightningStrikeCount), s.ThorLightningStrikeCount);
+        s.ArtemisBowArrowCount = codec.Field(nameof(s.ArtemisBowArrowCount), s.ArtemisBowArrowCount);
+        s.AutoRestockPikemenEnabled = codec.Field(nameof(s.AutoRestockPikemenEnabled), s.AutoRestockPikemenEnabled);
+        s.AutoRestockPikemenLeftTarget = codec.Field(nameof(s.AutoRestockPikemenLeftTarget), s.AutoRestockPikemenLeftTarget);
+        s.AutoRestockPikemenRightTarget = codec.Field(nameof(s.AutoRestockPikemenRightTarget), s.AutoRestockPikemenRightTarget);
+        s.AutoRestockJavelinThrowersEnabled = codec.Field(nameof(s.AutoRestockJavelinThrowersEnabled), s.AutoRestockJavelinThrowersEnabled);
+        s.AutoRestockJavelinThrowersTarget = codec.Field(nameof(s.AutoRestockJavelinThrowersTarget), s.AutoRestockJavelinThrowersTarget);
     }
 
     private enum CodecMode { Manifest, Read, Write }

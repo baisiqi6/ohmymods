@@ -21,6 +21,9 @@ internal static class MobilePlayerMenu
     private static readonly Action ToggleDivineParameters = ModConfig.ToggleDivineParameters;
     private static readonly Action CycleFlailOfAnubisCooldown = ModConfig.CycleFlailOfAnubisCooldown;
     private static readonly Action CycleOtherArtefactCooldown = ModConfig.CycleOtherArtefactCooldown;
+    private static readonly Action ToggleArtefactBoost = ModConfig.ToggleArtefactBoost;
+    private static readonly Action CycleThorLightningStrikes = ModConfig.CycleThorLightningStrikes;
+    private static readonly Action CycleArtemisBowArrows = ModConfig.CycleArtemisBowArrows;
     private static readonly Action DecrementFlailWarriorCount = ModConfig.DecrementFlailWarriorCount;
     private static readonly Action IncrementFlailWarriorCount = ModConfig.IncrementFlailWarriorCount;
     private static readonly Action DecrementFlailGreeceSquadCount = ModConfig.DecrementFlailGreeceSquadCount;
@@ -57,6 +60,13 @@ internal static class MobilePlayerMenu
             "石堡或解锁本世界任一神器后，在双侧完好城墙之间交换神器。", ToggleCrossWorldArtefacts);
         panel.Step("其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier.Value + "x",
             "下次使用时应用；不影响坐骑、法杖或连枷。", CycleOtherArtefactCooldown);
+        panel.Toggle("启用神器增强", ModConfig.ArtefactBoostEnabled.Value,
+            "提升雷神之锤落雷数量和阿耳忒弥斯之弓箭数。", ToggleArtefactBoost);
+        string boostHelp = ModConfig.ArtefactBoostEnabled.Value ? "下次使用时生效。" : "开启神器增强后生效。";
+        panel.Step("雷神之锤落雷数", ArtefactBoostPolicy.FormatCount(ArtefactBoostPolicy.SanitizeThorStrikes(ModConfig.ThorLightningStrikeCount.Value)),
+            boostHelp, CycleThorLightningStrikes);
+        panel.Step("阿耳忒弥斯之弓箭数", ArtefactBoostPolicy.FormatCount(ArtefactBoostPolicy.SanitizeArtemisArrows(ModConfig.ArtemisBowArrowCount.Value)),
+            boostHelp, CycleArtemisBowArrows);
         string summonPrefix = WorldConfigProfiles.IsGreeceActive ? "三头犬 · " : "连枷 · ";
         panel.Quantity(summonPrefix + "阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount.Value,
             "埃及连枷与希腊三头犬共用，需含埃及 DLC 的版本。下次召唤时生成 0–16 名战士，持续 25 秒。", DecrementFlailWarriorCount, IncrementFlailWarriorCount,

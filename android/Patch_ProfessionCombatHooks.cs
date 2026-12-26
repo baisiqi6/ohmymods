@@ -184,6 +184,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.CoinCourierPersistence+ChallengeDeletePatch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.CoinCourierPersistence+ChallengeDeleteRoutinePatch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchDivine_ArtefactBoost", throwOnError: true), expectedTargets: 2),
             new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch", throwOnError: true)),

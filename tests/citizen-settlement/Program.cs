@@ -12,6 +12,11 @@ void Check(bool condition, string message)
 }
 void Near(float actual, float expected) => Check(Math.Abs(actual - expected) < 0.0001f, $"expected {expected}, actual {actual}");
 
+Near(Policy.ResolveGroundY(true, 1.25f), 1.25f);
+Near(Policy.ResolveGroundY(false, 1.25f), Policy.DefaultGroundY);
+foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    Near(Policy.ResolveGroundY(true, invalid), 0.875f);
+
 Check(Policy.MaxCitizens(1) == 1 && Policy.MaxCitizens(2) == 4 && Policy.MaxCitizens(3) == 6, "capacities");
 foreach (float native in new[] { 240f, 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
 {

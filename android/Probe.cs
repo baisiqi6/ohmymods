@@ -33,6 +33,8 @@ public sealed class Probe : MelonMod
    null,
 #endif
    static () => KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged(null, EventArgs.Empty));
+  KingdomEnhancedMod.ModConfig.SetArtefactBoostCallback(
+   static () => KingdomEnhancedMod.PatchDivine_ArtefactBoost.OnSettingsChanged(null, EventArgs.Empty));
   KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(KingdomEnhancedMod.PatchDivine_HermesHeadwear.OnSettingsChanged);
   KingdomEnhancedMod.ModConfig.SetWorkerSpeedCallbacks(
    KingdomEnhancedMod.PatchRoles_WorkerSpeedCombat.RefreshAllWorkerSpeeds,

@@ -40,6 +40,7 @@
     <Compile Include="../MobileDiagnosticsCore.cs" />
     <Compile Include="../PanelGesture.cs" />
     <Compile Include="../MobilePlayerConfig.cs" />
+    <Compile Include="../../il2cpp/PatchDivine_ArtefactBoost.cs" />
     <Compile Include="../AndroidLanDirectConnectPolicy.cs" />
     <Compile Include="../../il2cpp/PlayerSpeedPolicy.cs" />
     <Compile Include="../../il2cpp/BackgroundWallExtendPolicy.cs" />

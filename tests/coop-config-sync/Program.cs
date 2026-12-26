@@ -230,10 +230,16 @@ static CoopSyncPayload Sample(int biome = WorldConfigProfiles.GreeceBiomeIndex)
             property.PropertyType == typeof(int) ? (object)2 : 1.25f;
         property.SetValue(snapshot, value);
     }
+    var profile = (WorldConfigSnapshot)snapshot;
+    profile.ThorLightningStrikeCount = 20;
+    profile.ArtemisBowArrowCount = 30;
+    profile.AutoRestockPikemenLeftTarget = 12;
+    profile.AutoRestockPikemenRightTarget = 19;
+    profile.AutoRestockJavelinThrowersTarget = 24;
     return new CoopSyncPayload
     {
         BiomeIndex = biome,
-        Snapshot = WorldConfigPresets.SanitizeForBiome((WorldConfigSnapshot)snapshot, biome),
+        Snapshot = WorldConfigPresets.SanitizeForBiome(profile, biome),
         NonNorseWorkerSpeedEnabled = true,
         NorsePeasantSpeedEnabled = true,
         BottomlessPurseEnabled = true,
@@ -249,14 +255,20 @@ static byte[] Encode(CoopSyncPayload payload)
 
 static void SchemaAndPayload()
 {
-    Check(LocalSchemaHash == 0x9DD30617u && SnapshotBytes == 238, "schema hash/size changed");
+    Check(LocalSchemaHash == 0xFE365DCCu && SnapshotBytes == 261, "schema hash/size changed");
     foreach (int biome in new[] { WorldConfigProfiles.GreeceBiomeIndex, WorldConfigProfiles.EgyptBiomeIndex })
     {
         var sample = Sample(biome);
         byte[] bytes = Encode(sample);
-        Check(bytes[^10] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(bytes.Length - 9)) == 2,
+        Check(bytes[228] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(229)) == 2,
             "Greed Hurler settings are appended to the snapshot");
-        Check(bytes[^5] == 1 && bytes[^4] == 1 && bytes[^3] == 1 && bytes[^2] == 1 && bytes[^1] == 1, "unified enemy and teleporter network tail fields");
+        Check(bytes[233] == 1 && bytes[234] == 1 && bytes[235] == 1 && bytes[236] == 1 && bytes[237] == 1, "unified enemy and teleporter network tail fields");
+        Check(TryDecode(bytes, out var boostDecoded) && boostDecoded.Snapshot.ArtefactBoostEnabled
+            && boostDecoded.Snapshot.ThorLightningStrikeCount == 20 && boostDecoded.Snapshot.ArtemisBowArrowCount == 30
+            && boostDecoded.Snapshot.AutoRestockPikemenEnabled && boostDecoded.Snapshot.AutoRestockPikemenLeftTarget == 12
+            && boostDecoded.Snapshot.AutoRestockPikemenRightTarget == 19
+            && boostDecoded.Snapshot.AutoRestockJavelinThrowersEnabled == (biome == WorldConfigProfiles.EgyptBiomeIndex)
+            && boostDecoded.Snapshot.AutoRestockJavelinThrowersTarget == 24, "boost and restock field round trip");
         var disabled = sample;
         disabled.Snapshot.UnifiedBiomeEnemiesEnabled = false;
         disabled.Snapshot.TeleporterNetworkEnabled = false;
@@ -316,7 +328,7 @@ static void Reassembly()
     var request = client.Take(KindRequest).Single();
     Deliver(host, request);
     var chunks = host.Take(KindSnapshotChunk);
-    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 86, "chunk split");
+    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 109, "chunk split");
     Deliver(client, Change(chunks[1], b => b[0] ^= 1));
     Deliver(client, Change(chunks[1], b => b[12] ^= 1));
     Deliver(client, Change(chunks[1], b => b[16] ^= 1));
@@ -504,6 +516,11 @@ static void MemoryOnly(bool activeWorld)
         Deliver(host, client.Take(KindRequest).Single());
         foreach (var chunk in host.Take(KindSnapshotChunk)) Deliver(client, chunk);
         Deliver(host, client.Take(KindAck).Single());
+        Check(ModConfig.ArtefactBoostEnabled.Value && ModConfig.ThorLightningStrikeCount.Value == 20
+            && ModConfig.ArtemisBowArrowCount.Value == 30 && ModConfig.AutoRestockPikemenEnabled.Value
+            && ModConfig.AutoRestockPikemenLeftTarget.Value == 12 && ModConfig.AutoRestockPikemenRightTarget.Value == 19
+            && !ModConfig.AutoRestockJavelinThrowersEnabled.Value && ModConfig.AutoRestockJavelinThrowersTarget.Value == 24,
+            "host boost and restock values applied on client");
         Check(WorldConfigProfiles.HasHostOverride && WorldConfigProfiles.IsGreeceActive
             && WorldConfigProfiles.HostOverrideBiome == WorldConfigProfiles.GreeceBiomeIndex
             && WorldConfigProfiles.PanelSubtitleText == "当前世界配置：希腊（主机同步 · 只读）"
@@ -543,6 +560,15 @@ static void MemoryOnly(bool activeWorld)
         Deliver(host, client.Take(KindAck).Single());
         Check(ModConfig.NativeGemChestBonus.Value == 8 && !ModConfig.UnifiedBiomeEnemiesEnabled.Value
             && !ModConfig.TeleporterNetworkEnabled.Value && !ModConfig.TradingPostCaravanEnabled.Value, "real live override");
+        host.State.BiomeIndex = WorldConfigProfiles.EgyptBiomeIndex;
+        host.State.Snapshot.AutoRestockJavelinThrowersEnabled = true;
+        host.State.Snapshot.ArtefactBoostEnabled = false;
+        host.State.Snapshot.ThorLightningStrikeCount = 25;
+        host.State.Snapshot.ArtemisBowArrowCount = 36;
+        host.State.Snapshot.AutoRestockPikemenEnabled = false;
+        host.State.Snapshot.AutoRestockPikemenLeftTarget = 0;
+        host.State.Snapshot.AutoRestockPikemenRightTarget = 200;
+        host.State.Snapshot.AutoRestockJavelinThrowersTarget = 200;
         host.State.Snapshot.TeleporterNetworkEnabled = true;
         host.State.Snapshot.TradingPostCaravanEnabled = true;
         host.Core.NotifyHostConfigChanged();
@@ -550,6 +576,13 @@ static void MemoryOnly(bool activeWorld)
         foreach (var chunk in host.Take(KindSnapshotChunk)) Deliver(client, chunk);
         Deliver(host, client.Take(KindAck).Single());
         Check(ModConfig.TeleporterNetworkEnabled.Value && ModConfig.TradingPostCaravanEnabled.Value, "teleporter network and trading post live re-enable");
+        Check(WorldConfigProfiles.HostOverrideBiome == WorldConfigProfiles.EgyptBiomeIndex
+            && !ModConfig.ArtefactBoostEnabled.Value && ModConfig.ThorLightningStrikeCount.Value == 25
+            && ModConfig.ArtemisBowArrowCount.Value == 36 && !ModConfig.AutoRestockPikemenEnabled.Value
+            && ModConfig.AutoRestockPikemenLeftTarget.Value == 0 && ModConfig.AutoRestockPikemenRightTarget.Value == 200
+            && ModConfig.AutoRestockJavelinThrowersEnabled.Value && ModConfig.AutoRestockJavelinThrowersTarget.Value == 200,
+            "live Egypt update applies every new field");
+
         if (activeWorld) client.Core.OnSessionReset();
         else client.Core.Tick(online: false, host: false, client.Generation, now: 2);
 

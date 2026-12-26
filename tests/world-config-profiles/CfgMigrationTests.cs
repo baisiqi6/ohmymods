@@ -151,6 +151,7 @@ namespace KingdomEnhancedMod
     internal static class PatchDivine_HermesHeadwear { internal static void OnSettingsChanged() { } }
     internal static class PatchDivine_HermesStaff { internal static void OnStaffCooldownMultiplierChanged(object s, EventArgs e) { } }
     internal static class PatchDivine_AnubisFlail { internal static void OnSettingsChanged(object s, EventArgs e) { } }
+    internal static class PatchDivine_ArtefactBoost { internal static void OnSettingsChanged(object s, EventArgs e) { } }
     internal static class PatchDivine_OtherArtefactCooldown { internal static void OnCooldownSettingsChanged(object s, EventArgs e) { } }
     internal static class PatchRide_SteedCooldown { internal static void OnMultiplierChanged(object s, EventArgs e) { } }
 }

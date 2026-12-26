@@ -18,9 +18,9 @@ namespace KingdomEnhancedMod;
 /// FindObjects / Resources 扫描；seed 仅在首次启用 / 王国·世界·层上下文变化 /
 /// enabledMask 变化 / 一次性异常恢复时对 kingdom.characters 做一次枚举。
 /// 索引 0=Worker,1=Archer,2=Ninja,3=Berserker,4=Peasant,5=Farmer（Archer 排除占塔守位单位；
-/// Ninja 含 _isFisher；Pikeman 无 Ninja 组件不计；Berserker 仅计普通狂战士、排除狂战士队长；
+/// Ninja 含 _isFisher；Pikeman 单独计双翼；Berserker 仅计普通狂战士、排除狂战士队长；
 /// Farmer 按 Farmer 组件，与 Peasant 不混）。
-/// 索引 6=埃及卷轴，只统计书铺货架。投石车油桶与火塔罐弹药由 SiegeAmmoCounts 独立维护。
+/// 索引 6=埃及卷轴，7=大铁剑，8=长枪兵，9=标枪兵。投石车油桶与火塔罐弹药由 SiegeAmmoCounts 独立维护。
 /// Unity 主线程模型：无锁无 Volatile。
 /// 订阅/读取失败一律 fail-closed：一次恢复 reseed，仍失败则 latch 不可用，
 /// 直到新上下文/配置或新相关事件，绝不静默发布低计数。
@@ -35,9 +35,12 @@ internal static class AutoRestockCounts
     private const int RoleFarmer = 5;
     internal const int RolePapyrusScroll = 6;
     internal const int RoleForgeSword = 7;
-    private const int RoleCount = 8;
+    internal const int RolePikeman = 8;
+    internal const int RoleJavelinThrower = 9;
+    private const int RoleCount = 10;
 
     private static bool _shopArtisanTagUnsupported, _papyrusScrollTagUnsupported;
+    private static bool _shopPikeLeftTagUnsupported, _shopPikeRightTagUnsupported, _shopJavelinTagUnsupported;
     private static bool _shopChangeItemTagUnsupported, _changeItemShopTagUnsupported, _shopChangeRulerTagUnsupported;
     private const int SideLeft = 0, SideRight = 1;
 
@@ -56,6 +59,7 @@ internal static class AutoRestockCounts
         public int Side;
         public Ninja Ninja;
         public Berserker Berserker;
+        public Pikeman Pikeman;
         public Archer Archer;
         public IntPtr ArcherPtr;
         public bool Dead;
@@ -187,6 +191,8 @@ internal static class AutoRestockCounts
 
     private static int ShopSide(PayableShop shop)
     {
+        if (TryCompareOptionalTag(shop.gameObject, "ShopPikeLeft", ref _shopPikeLeftTagUnsupported)) return SideLeft;
+        if (TryCompareOptionalTag(shop.gameObject, "ShopPikeRight", ref _shopPikeRightTagUnsupported)) return SideRight;
 #if IL2CPP
         var sided = shop.TryCast<PayableSidedShop>();
         if (Il2CppFastRead.IsLive(sided))
@@ -359,6 +365,8 @@ internal static class AutoRestockCounts
         if (On(ModConfig.AutoRestockFarmersEnabled)) mask |= 1 << RoleFarmer;
         if (On(ModConfig.AutoRestockPapyrusScrollsEnabled)) mask |= 1 << RolePapyrusScroll;
         if (On(ModConfig.AutoRestockForgeSwordsEnabled)) mask |= 1 << RoleForgeSword;
+        if (On(ModConfig.AutoRestockPikemenEnabled)) mask |= 1 << RolePikeman;
+        if (On(ModConfig.AutoRestockJavelinThrowersEnabled)) mask |= 1 << RoleJavelinThrower;
         return mask;
     }
 
@@ -425,6 +433,7 @@ internal static class AutoRestockCounts
         var entry = new ActorEntry { Ptr = ptr, Ref = c, Role = role, Valid = true };
         if (role == RoleNinja) entry.Ninja = c.GetComponent<Ninja>();
         else if (role == RoleBerserker) entry.Berserker = c.GetComponent<Berserker>();
+        else if (role == RolePikeman) entry.Pikeman = c.GetComponent<Pikeman>();
         if (role == RoleArcher)
         {
             Archer archer = c.GetComponent<Archer>();
@@ -437,7 +446,7 @@ internal static class AutoRestockCounts
         entry.Side = ActorSide(entry);
         _tracked[ptr] = entry;
         if (entry.ArcherPtr != IntPtr.Zero) _trackedArchers[entry.ArcherPtr] = entry;
-        if (role == RoleNinja || role == RoleBerserker) _trackedSided.Add(entry);
+        if (role == RoleNinja || role == RoleBerserker || role == RolePikeman) _trackedSided.Add(entry);
         if (entry.Counted)
         {
             _live[SideIndex(role, entry.Side)]++;
@@ -460,6 +469,19 @@ internal static class AutoRestockCounts
 
     private static int ActorSide(ActorEntry entry)
     {
+#if IL2CPP
+        if (Il2CppFastRead.IsLive(entry.Pikeman))
+#else
+        if (entry.Pikeman != null)
+#endif
+        {
+            Side native = entry.Pikeman.side;
+            if (native == Side.Left) return SideLeft;
+            if (native == Side.Right) return SideRight;
+            native = entry.Pikeman.assignedGP.side;
+            if (native == Side.Left) return SideLeft;
+            if (native == Side.Right) return SideRight;
+        }
 #if IL2CPP
         if (Il2CppFastRead.IsLive(entry.Ninja))
 #else
@@ -500,7 +522,7 @@ internal static class AutoRestockCounts
     }
 
     // Native assignment can change without an Add/RemoveCharacter event. Only
-    // the two sided careers are visited here, never the full native roster or shops.
+    // the sided careers are visited here, never the full native roster or shops.
     private static void RefreshTrackedSides()
     {
         if (_trackedSided.Count == 0) return;
@@ -577,7 +599,7 @@ internal static class AutoRestockCounts
         return true;
     }
 
-    /// <summary>角色分类：0..5；Beggar 不计活农民。Pikeman 无 Ninja 组件不计。</summary>
+    /// <summary>角色分类；Beggar 不计活农民，带 Archer 的标枪兵按弓箭手计。</summary>
     private static int Classify(Character c)
     {
         try
@@ -588,6 +610,9 @@ internal static class AutoRestockCounts
             if (go.GetComponent<Ninja>() != null) return RoleNinja;       // 含 _isFisher 白天样式
             var archer = go.GetComponent<Archer>();
             if (archer != null) return MusketeerIdentity.IsUnit(archer) || HeavyShieldIdentity.IsKnownCareerRoot(go) ? -1 : RoleArcher;
+            if (go.GetComponent<Pikeman>() != null) return RolePikeman;
+            // Egypt's tag is also usable on game versions without the JavelinThrower type.
+            if (go.tag == "JavelinThrower") return RoleJavelinThrower;
             if (go.GetComponent<Worker>() != null) return RoleWorker;
             // 农夫先于 Peasant 判定：持镰刀的农民即使模型残留 Peasant 组件也只计农夫，不混入无业村民。
             if (go.GetComponent<Farmer>() != null) return RoleFarmer;
@@ -853,7 +878,7 @@ internal static class AutoRestockCounts
     private static void RetireEntry(ActorEntry entry)
     {
         entry.Valid = false;
-        if (entry.Role == RoleNinja || entry.Role == RoleBerserker) _trackedSided.Remove(entry);
+        if (entry.Role == RoleNinja || entry.Role == RoleBerserker || entry.Role == RolePikeman) _trackedSided.Remove(entry);
         if (entry.Counted) _live[SideIndex(entry.Role, entry.Side)]--;
         entry.Counted = false;
         if (entry.Damageable != null && entry.DeathHandler != null)
@@ -1062,6 +1087,9 @@ internal static class AutoRestockCounts
             if (go == null || IsNonVendingShop(shop, go)) return -1;
             Droppable prefab = shop.itemPrefab;
             if (prefab == null) return -1;
+            if (TryCompareOptionalTag(go, "ShopPikeLeft", ref _shopPikeLeftTagUnsupported)
+                || TryCompareOptionalTag(go, "ShopPikeRight", ref _shopPikeRightTagUnsupported)) return RolePikeman;
+            if (TryCompareOptionalTag(go, "ShopJavelin", ref _shopJavelinTagUnsupported)) return RoleJavelinThrower;
             if (prefab.CompareTag("BerserkerTool")) return RoleBerserker;
             if (prefab.CompareTag("Katana")) return RoleNinja;
             if (prefab.CompareTag("Bow")) return go.CompareTag("ShopBow") ? RoleArcher : -1;

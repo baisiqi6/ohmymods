@@ -92,6 +92,14 @@ public static class ModConfig
     public static ConfigEntry<float> FlailOfAnubisCooldownMultiplier;
     public static ConfigEntry<bool> CrossWorldArtefactsEnabled;
     public static ConfigEntry<float> OtherArtefactCooldownMultiplier;
+    public static ConfigEntry<bool> ArtefactBoostEnabled;
+    public static ConfigEntry<int> ThorLightningStrikeCount;
+    public static ConfigEntry<int> ArtemisBowArrowCount;
+    public static ConfigEntry<bool> AutoRestockPikemenEnabled;
+    public static ConfigEntry<int> AutoRestockPikemenLeftTarget;
+    public static ConfigEntry<int> AutoRestockPikemenRightTarget;
+    public static ConfigEntry<bool> AutoRestockJavelinThrowersEnabled;
+    public static ConfigEntry<int> AutoRestockJavelinThrowersTarget;
     public static ConfigEntry<int> FlailOfAnubisWarriorCount;
     public static ConfigEntry<int> FlailOfAnubisGreeceSquadCount;
     public static ConfigEntry<int> FlailOfAnubisNorseSquadCount;
@@ -343,6 +351,19 @@ public static class ModConfig
         FlailOfAnubisCooldownMultiplier = config.Bind("Cooldown", "FlailOfAnubisCooldownMultiplier", 1.0f,
             "埃及阿努比斯连枷CD倍率（0.2=最短，为原版1/5；1.0=原版60秒）");
 
+        ArtefactBoostEnabled = config.Bind("Artefacts", "ArtefactBoostEnabled", false, "启用神器增强");
+        ThorLightningStrikeCount = config.Bind("Artefacts", "ThorLightningStrikeCount", 6, "雷神之锤落雷数（6/10/15/20/25）");
+        ArtemisBowArrowCount = config.Bind("Artefacts", "ArtemisBowArrowCount", 6, "阿耳忒弥斯之弓箭数（6/12/18/24/30/36）");
+        int thorStrikes = ArtefactBoostPolicy.SanitizeThorStrikes(ThorLightningStrikeCount.Value);
+        if (thorStrikes != ThorLightningStrikeCount.Value) ThorLightningStrikeCount.Value = thorStrikes;
+        int artemisArrows = ArtefactBoostPolicy.SanitizeArtemisArrows(ArtemisBowArrowCount.Value);
+        if (artemisArrows != ArtemisBowArrowCount.Value) ArtemisBowArrowCount.Value = artemisArrows;
+        AutoRestockPikemenEnabled = config.Bind("AutoRestock", "PikemenEnabled", false, "自动补货长矛");
+        AutoRestockPikemenLeftTarget = config.Bind("AutoRestock", "PikemenLeftTarget", 15, new ConfigDescription("长枪兵左翼目标", new AcceptableValueRange<int>(0, 200)));
+        AutoRestockPikemenRightTarget = config.Bind("AutoRestock", "PikemenRightTarget", 15, new ConfigDescription("长枪兵右翼目标", new AcceptableValueRange<int>(0, 200)));
+        AutoRestockJavelinThrowersEnabled = config.Bind("AutoRestock", "JavelinThrowersEnabled", false, "自动补货标枪（仅埃及）");
+        AutoRestockJavelinThrowersTarget = config.Bind("AutoRestock", "JavelinThrowersTarget", 15, new ConfigDescription("标枪兵目标", new AcceptableValueRange<int>(1, 200)));
+
         CrossWorldArtefactsEnabled = config.Bind("Artefacts", "CrossWorldArtefactsEnabled", true,
             "北欧、希腊、埃及的城镇可交换外来神器。");
         OtherArtefactCooldownMultiplier = config.Bind("Cooldown", "OtherArtefactCooldownMultiplier", 1.0f,
@@ -393,6 +414,10 @@ public static class ModConfig
         Enabled.SettingChanged += PatchDivine_AnubisFlail.OnSettingsChanged;
         OtherArtefactCooldownMultiplier.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         Enabled.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
+        Enabled.SettingChanged += PatchDivine_ArtefactBoost.OnSettingsChanged;
+        ArtefactBoostEnabled.SettingChanged += PatchDivine_ArtefactBoost.OnSettingsChanged;
+        ThorLightningStrikeCount.SettingChanged += PatchDivine_ArtefactBoost.OnSettingsChanged;
+        ArtemisBowArrowCount.SettingChanged += PatchDivine_ArtefactBoost.OnSettingsChanged;
         SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
     }
 

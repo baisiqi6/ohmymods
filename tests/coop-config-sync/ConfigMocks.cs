@@ -218,6 +218,14 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<float> FlailOfAnubisCooldownMultiplier = null;
         internal static ConfigEntry<bool> CrossWorldArtefactsEnabled = null;
         internal static ConfigEntry<float> OtherArtefactCooldownMultiplier = null;
+        internal static ConfigEntry<bool> ArtefactBoostEnabled = null;
+        internal static ConfigEntry<int> ThorLightningStrikeCount = null;
+        internal static ConfigEntry<int> ArtemisBowArrowCount = null;
+        internal static ConfigEntry<bool> AutoRestockPikemenEnabled = null;
+        internal static ConfigEntry<int> AutoRestockPikemenLeftTarget = null;
+        internal static ConfigEntry<int> AutoRestockPikemenRightTarget = null;
+        internal static ConfigEntry<bool> AutoRestockJavelinThrowersEnabled = null;
+        internal static ConfigEntry<int> AutoRestockJavelinThrowersTarget = null;
         internal static ConfigEntry<int> FlailOfAnubisWarriorCount = null;
         internal static ConfigEntry<int> FlailOfAnubisGreeceSquadCount = null;
         internal static ConfigEntry<int> FlailOfAnubisNorseSquadCount = null;

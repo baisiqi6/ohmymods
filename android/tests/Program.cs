@@ -1006,7 +1006,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 108, "all other 108 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 116, "all other 116 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -1098,7 +1098,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 110, "Initialize creates 110 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 118, "Initialize creates 118 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1872,6 +1872,9 @@ internal static class MenuChecks
         {
             ("Step", "阿努比斯连枷冷却", "FlailOfAnubisCooldownMultiplier", new[] { "CycleFlailOfAnubisCooldown" }),
             ("Step", "其他神器冷却", "OtherArtefactCooldownMultiplier", new[] { "CycleOtherArtefactCooldown" }),
+            ("Toggle", "启用神器增强", "ArtefactBoostEnabled", new[] { "ToggleArtefactBoost" }),
+            ("Step", "雷神之锤落雷数", "ThorLightningStrikeCount", new[] { "CycleThorLightningStrikes" }),
+            ("Step", "阿耳忒弥斯之弓箭数", "ArtemisBowArrowCount", new[] { "CycleArtemisBowArrows" }),
             ("Quantity", "阿努比斯战士", "FlailOfAnubisWarriorCount", new[] { "DecrementFlailWarriorCount", "IncrementFlailWarriorCount" }),
             ("Quantity", "希腊亡灵小队", "FlailOfAnubisGreeceSquadCount", new[] { "DecrementFlailGreeceSquadCount", "IncrementFlailGreeceSquadCount" }),
             ("Quantity", "北欧亡灵小队", "FlailOfAnubisNorseSquadCount", new[] { "DecrementFlailNorseSquadCount", "IncrementFlailNorseSquadCount" }),
@@ -3641,11 +3644,9 @@ internal static class ArtifactChecks
         "android/MobileCalendar.cs",
         "android/MobileGenerationMenu.cs",
         "android/MobileModPanel.cs",
-        "android/MobilePlayerMenu.cs",
         "android/MobileUiInputSurface.cs",
         "android/MobileVegetationMenu.cs",
         "android/MobileWorldMenu.cs",
-        "android/Patch_EconomyAutoRestockMenu.cs",
         "android/PatchUI_MobileProfessionMenu.cs",
         "android/OptionalQoLScope.cs",
         "android/PanelGesture.cs",
@@ -3656,7 +3657,6 @@ internal static class ArtifactChecks
         "android/PatchWorld_Mover.cs",
         "android/TouchClaims.cs",
         "android/tests/MelonLoggerStub.cs",
-        "android/tests/EconomyMenuChecks.cs",
         "android/tests/MelonPreferencesStub.cs",
         "android/tests/population-android/Stubs.cs",
         "android/tests/population-android/Program.cs",
@@ -3684,11 +3684,9 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "c6ea8e398df239c4caec62bcdb1ae1e0d6ba11bfbe0c202b7dcb258dd4b22901" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "f73b66faab955a4278835171e5bcf34bd3bed6c1646984996de837b14182e95e" },
-            { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "506e37a73d36ef56375df7551fcd30a8a38c1aa790f8188bfa719ce22b4c4b37" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -3699,7 +3697,6 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "61e1f50f231342a9788af2282b04292e150ea6cf8ab9045adcc5c21af1fbfbb7" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "4375951d128185995b5f45f148f8ce07eb1c36e08f229b53f00eeb16081cc672" },
             { "android/tests/MelonPreferencesStub.cs", "edc8807a38e79673fb251e90f9a8c7c92ffae3b8f6c50f761c552b4abe27ae50" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "1c6041f8fe66cfeaca8c985df81018d9de989a0fe0edc792e414449061d97463" },
@@ -4233,7 +4230,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 555 : isAndroid245 ? 595 : 594;
+        int expectedOwnerCount = !hasLurkerHooks ? 556 : isAndroid245 ? 596 : 595;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -4337,6 +4334,7 @@ internal static class ArtifactChecks
             ("Worker_OnEnable_Patch", 1, false),
             ("NpcShieldUser_RPCRegistration_Patch", 1, false),
             ("PatchDivine_OtherArtefactCooldown", 2, false),
+            ("PatchDivine_ArtefactBoost", 2, false),
             ("GiantificationPersistence+IslandHooks", 5, false),
             ("GiantificationPersistence+PrefsHooks", 3, false),
             ("GiantificationPersistence+CampaignDeleteRoutineHook", 1, false),
@@ -5129,8 +5127,8 @@ internal static class ArtifactChecks
             "OnGUI", "DrawHud", "OhMyMods.AndroidProbe.MobilePopulation"), "ProbeTicker.OnGUI calls MobilePopulation.DrawHud");
 
         var restock = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_AutoRestock");
-        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 17,
-            "the Android restock artifact has seventeen lanes, including the two hermit tower roles");
+        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 20,
+            "the Android restock artifact has twenty lanes, including pike wings and javelin throwers");
         if (restock.IsNil) return;
         var target = reader.GetTypeDefinition(restock).GetMethods().Select(reader.GetMethodDefinition)
             .Single(method => reader.GetString(method.Name) == "RoleTarget");
@@ -5144,7 +5142,9 @@ internal static class ArtifactChecks
             "Android RoleTarget reads the papyrus shop preference");
         Checks.Check(fields.Contains("AutoRestockForgeSwordsTarget"),
             "Android RoleTarget reads the forge shelf preference");
-        foreach (string role in new[] { "Ninjas", "Berserkers", "CatapultBarrels", "FireTowerAmmo" })
+        Checks.Check(fields.Contains("AutoRestockJavelinThrowersTarget"),
+            "Android RoleTarget reads the javelin throwers preference");
+        foreach (string role in new[] { "Ninjas", "Berserkers", "CatapultBarrels", "FireTowerAmmo", "Pikemen" })
         {
             foreach (string side in new[] { "Left", "Right" })
                 Checks.Check(fields.Contains("AutoRestock" + role + side + "Target"),

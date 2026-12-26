@@ -122,6 +122,8 @@ namespace KingdomEnhancedMod
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockFarmersEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockForgeSwordsEnabled;
+        public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockPikemenEnabled;
+        public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockJavelinThrowersEnabled;
     }
 }
 
@@ -161,6 +163,12 @@ public class Berserker : UnityEngine.Component
     public Side side;
     public PayableShop leaderShop;
     public bool isLeader;
+}
+public class Pikeman : UnityEngine.Component
+{
+    public struct GuardPosition { public Side side; }
+    public Side side;
+    public GuardPosition assignedGP;
 }
 public class Ninja : UnityEngine.Component
 {

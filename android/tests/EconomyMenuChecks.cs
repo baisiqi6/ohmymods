@@ -15,12 +15,12 @@ namespace OhMyMods.AndroidProbe.Tests
     {
         private const string Category = "OhMyMods.Android";
         private const string SeedFlag = "--seed-economy-targets";
-        private const int ExpectedRowCount = 30;
+        private const int ExpectedRowCount = 35;
         private static bool seeded;
         internal static bool TargetsSeeded => seeded;
         internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
         internal static bool ExpectedAutoTax => !seeded;
-        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, 1, 11, 42, int.MaxValue };
+        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, -2, 201, 1, 11, 42, int.MaxValue };
         private static readonly (int Role, string Title, string Key,
             Func<MelonPreferences_Entry<bool>> Enabled, Func<MelonPreferences_Entry<int>> Target)[] Rows =
         {
@@ -31,6 +31,8 @@ namespace OhMyMods.AndroidProbe.Tests
             (3, "狂战士", "Berserkers", () => Config.AutoRestockBerserkersEnabled, () => Config.AutoRestockBerserkersTarget),
             (4, "无业村民 · 面包", "Peasants", () => Config.AutoRestockPeasantsEnabled, () => Config.AutoRestockPeasantsTarget),
             (5, "农民 · 镰刀", "Farmers", () => Config.AutoRestockFarmersEnabled, () => Config.AutoRestockFarmersTarget),
+            (13, "长枪兵 · 长矛", "Pikemen", () => Config.AutoRestockPikemenEnabled, () => Config.AutoRestockPikemenLeftTarget),
+            (14, "标枪兵 · 标枪", "JavelinThrowers", () => Config.AutoRestockJavelinThrowersEnabled, () => Config.AutoRestockJavelinThrowersTarget),
             (9, "埃及卷轴 · 书铺", "PapyrusScrolls", () => Config.AutoRestockPapyrusScrollsEnabled, () => Config.AutoRestockPapyrusScrollsTarget),
             (10, "铁匠铺 · 大铁剑", "ForgeSwords", () => Config.AutoRestockForgeSwordsEnabled, () => Config.AutoRestockForgeSwordsTarget),
             (6, "投石车 · 火药桶", "CatapultBarrels", () => Config.AutoRestockCatapultBarrelsEnabled, () => Config.AutoRestockCatapultBarrelsTarget),
@@ -49,7 +51,12 @@ namespace OhMyMods.AndroidProbe.Tests
             {
                 var row = Rows[i];
                 MelonPreferencesStub.Seed(Category, row.Key + "Enabled", row.Target == null || i % 2 == 0);
-                if (row.Target != null)
+                if (row.Role == 13)
+                {
+                    MelonPreferencesStub.Seed(Category, "PikemenLeftTarget", Loaded[i]);
+                    MelonPreferencesStub.Seed(Category, "PikemenRightTarget", 201);
+                }
+                else if (row.Target != null)
                     MelonPreferencesStub.Seed(Category, row.Key + "Target", Loaded[i]);
             }
             return true;
@@ -75,6 +82,14 @@ namespace OhMyMods.AndroidProbe.Tests
                 Checks.Check(row.Enabled().Value == expectedEnabled, "economy loaded boolean: " + row.Key);
                 if (row.Target == null) continue;
 
+                if (row.Role == 13)
+                {
+                    Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/PikemenLeftTarget default=15")
+                        && MelonPreferencesStub.CreatedEntries.Contains(Category + "/PikemenRightTarget default=15")
+                        && Config.AutoRestockPikemenLeftTarget.Value == (seeded ? 0 : 15)
+                        && Config.AutoRestockPikemenRightTarget.Value == (seeded ? 200 : 15), "pike wing preferences");
+                    continue;
+                }
                 int defaultTarget = row.Role is 9 or 10 ? 4 : 15;
                 int maxTarget = row.Role is 9 or 10 ? 10 : 200;
                 Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Target default=" + defaultTarget),
@@ -111,7 +126,7 @@ namespace OhMyMods.AndroidProbe.Tests
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
             MobileEconomyMenu.Draw(panel, 560f, 1f);
-            Checks.Check(panel.Rows.Count == ExpectedRowCount, "gem chest bonus and auto tax precede thirteen restock toggles and fifteen targets");
+            Checks.Check(panel.Rows.Count == ExpectedRowCount, "gem chest bonus and auto tax precede fifteen restock toggles and eighteen targets");
             if (panel.Rows.Count != ExpectedRowCount) return;
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
@@ -216,8 +231,16 @@ namespace OhMyMods.AndroidProbe.Tests
                     (title + "自动补货", true, "仅埃及可用"),
                     (title + "目标（本）", true, "仅埃及可用")
                 }), "outside Egypt, both scroll controls are blocked with the Egypt badge");
+            const string javelin = "标枪兵 · 标枪";
+            Checks.Check(restricted.Rows.Where(row => row.Title.StartsWith(javelin, StringComparison.Ordinal))
+                .Select(row => (row.Title, row.Blocked, row.BlockedBadge)).SequenceEqual(new[]
+                {
+                    (javelin + "自动补货", true, "仅埃及可用"),
+                    (javelin + "目标（人）", true, "仅埃及可用")
+                }), "outside Egypt, both javelin controls are blocked");
             Checks.Check(restricted.Rows.Count == ExpectedRowCount && restricted.Rows
-                .Where(row => !row.Title.StartsWith(title, StringComparison.Ordinal)).All(row => !row.Blocked),
+                .Where(row => !row.Title.StartsWith(title, StringComparison.Ordinal)
+                    && !row.Title.StartsWith(javelin, StringComparison.Ordinal)).All(row => !row.Blocked),
                 "the Egypt lock leaves the other restock roles, including both hermit towers, available");
         }
 
@@ -226,6 +249,7 @@ namespace OhMyMods.AndroidProbe.Tests
             2 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockNinjasLeftTarget, () => Config.AutoRestockNinjasRightTarget },
             3 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockBerserkersLeftTarget, () => Config.AutoRestockBerserkersRightTarget },
             6 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockCatapultBarrelsLeftTarget, () => Config.AutoRestockCatapultBarrelsRightTarget },
+            13 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockPikemenLeftTarget, () => Config.AutoRestockPikemenRightTarget },
             7 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockFireTowerAmmoLeftTarget, () => Config.AutoRestockFireTowerAmmoRightTarget },
             _ => Array.Empty<Func<MelonPreferences_Entry<int>>>()
         };
