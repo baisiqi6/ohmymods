@@ -1221,7 +1221,7 @@ internal static class PatchWorld_GreedHurler
                 entry.OverlayDirty = false;
             }
         }
-        renderer.color = entry.Action == Pose.Death ? new Color(1f, 0.65f, 0.85f) : Color.white;
+        renderer.color = Color.white;
         renderer.enabled = entry.Action != Pose.Death || entry.Elapsed < DeathSeconds;
     }
 
@@ -1298,7 +1298,7 @@ internal static class PatchWorld_GreedHurler
             _unitFilter.SetLayerMask(LayerMask.GetMask("Player", "Citizens"));
             _victimFilter.SetLayerMask(LayerMask.GetMask("Enemies"));
             if (_frames == null || _frames[0] == null)
-                _frames = LoadAtlas("KingdomEnhancedMod.GreedHurlerAtlas.png", 512, 288, 64, 48, MainFrames);
+                _frames = LoadAtlas("KingdomEnhancedMod.GreedHurlerAtlas.png", 768, 504, 96, 72, MainFrames);
             if (_victimFrames == null || _victimFrames[0] == null)
                 _victimFrames = LoadAtlas("KingdomEnhancedMod.GreedHurlerVictimAtlas.png", 192, 32, 32, 32, VictimFrames);
             return true;
