@@ -387,6 +387,26 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四路程序集 `AssemblyFileVersion`（`11.19.1.0`）与 `AssemblyInformationalVersion`（`11.19.1+<最终合入SHA>`）、Git 标签 `v11.19.1`、四份公开包名、`RELEASE_MANIFEST_v11.19.1_*.json` 与 `release/MOD_V11.19.1版本更新说明.txt` 统一使用 `11.19.1`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、五份产物（4 份公开纯 Mod ZIP + 私有 `android-253-beta.13` APK）体积与 SHA-256、Mac `2.5.3` Mono 洁净解包 `--check-only` 与 ARM64 实机冷启冒烟、Windows `E:\ohmymods-releases\v11.19.1\` 归档及 Mac/Windows 隔离副本安全热部署情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建全部产物并核验 DLL 元数据精确等于 `11.19.1+<最终合入SHA>`、内置资源桌面 `358` / Android `112`、Android `2.5.3` & `2.5.4` `AdapterTests --strict` 双向零失配、零游戏文件泄漏扫描 0 命中后再打标发布。Windows `2.5.5` 与 Mac `2.5.3` 实机长局、Android `2.5.4` 纯 Mod 在已有 LemonLoader 真机上的实测、Issue `#788` Retina 高分屏缩放（排入下一批）及既有仅单机边界均如实列明。
 
+## Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono + Android 2.5.3 / 2.5.4 全端 11.19.2 批次（2026-12-26）
+
+- 用户已授权基于 `v11.19.1`（`1305cce7`）至 `origin/release/v9.5.13 @ 71d85583` 合入的 2 个已审合纯修复提交，发布全端 PATCH 修订版 **`v11.19.2`**（Windows `2.5.1–2.5.5` x64 IL2CPP、Mac `2.5.3` Mono 兼 `2.4.7`、Android `2.5.3` 与 `2.5.4` 纯 Mod 产物 A，以及本机/Windows 归档私有内测 `android-253-beta.14`）。本批全部为高分屏 UI 缩放修复、全仓 IL2CPP 泛型结构体封送修复与伪漂移告警清理，无新增玩法开关、无旧存档或配置破坏（桌面按世界独立配置档保持 **`93`** 项，Android 设备配置保持 **`111`** 项，内置资源保持桌面 **`358`** / Android **`112`**，Android 2.5.3/2.5.4 Harmony Hook owners 保持 **`593`** + 5 条常规 ARM64 NativeDetour 与 1 条按需 `Mover.Update`，共享联机总线保持 **`Channel 1..19`**；玩法图鉴沿用 `V11.19.0`）：
+  1. **桌面端「营火账簿」F5 设置面板高分屏等比缩放修复（Issue `#788` / PR `#790`，`bc951560`）**：
+     - 在 `il2cpp/ModPanelLayout.cs` 新增纯几何结构 `ModPanelLayout.DesktopViewport` 并由 Windows IL2CPP 与 Mac Mono 双路径在 `il2cpp/ModPanel.cs` 共用：低分屏维持 `1120×720` 下限（最低 `0.25×`），`1080p` 及以下 `Scale = 1.0` 零回归，高于 `1080p` 按 `min(W/1600, H/1080)` 等比放大至最高 `3.0×`（Mac Retina `3024×1654` 约 `1.53×`、2K `1.33×`、4K 精确整数 `2.00×`），并扩充 `tests/mod-panel-layout` 覆盖 `52` 项布局与退化用例；
+  2. **根治全仓库 IL2CPP `Sided<float>` 泛型结构体封送失效与非希腊弩手伪漂移告警（Issue `#791` / PR `#792`，`71d85583`）**：
+     - 新增共享 `il2cpp/WorldBoundsCompat.cs`（严格复刻原版 `World.OnLevelLoaded` 的 `World.GroundCollider` 地面边界与 `PlayableInset = 8f` 公式），一并修复 Android IL2CPP 端 **诸葛孔明草庐无法刷出与流马存盘卸货边界**（`ZhugeRuntime.cs`）、**商站/商队与传送门集市选址及朝向**（`PatchWorld_TradingPostCaravan.cs`）、**桑基鱼塘/牧场 `borderIntact`**（`FarmPastureRuntime.cs` 改走原生 `_kingdom.GetBorderSideIntact`），并同步统一桌面端 **岛屿小地图边界**（`IslandMapSnapshot.cs`，仅 `#if BIE && !ANDROID`）及共享 `PatchRoles_World.cs`、收窄 `PatchEconomy_MerchantSpeed.cs` 旧兜底；
+     - `android/tests/Program.cs` 落地全程序集静态门控 `CheckNoBrokenSidedFloatAccessors`（永久禁止 `Il2Cpp.World::get_worldBounds` / `get_worldBoundsStrict` 及任意闭合 `Sided<Single>` 访问器，`AdapterTests --strict` 2.5.3 / 2.5.4 双版扩展至 `3817` 项）；
+     - `CrossbowmanLifecycle.TrackScaleDrift` 补齐 `GreekScaleScope.IsActive` 判断，消除非希腊世界 `14` 条伪 `[Crossbowman] scale drift` 警告；
+     - 已获 Android 真机平板实测验证（`PA2671` / Android 17 / 游戏 `2.5.3` `versionCode=25978`，埃及 Land 5 后期存档冷启实测：`[Zhuge] cottage placed land=5 mode=strict x=30.50 campfire=0.00 nearestTree=57.50 trees=177`、`0 ERROR / 0 Exception`、`0` 弩手伪漂移告警）。
+  整批无新增玩法功能且无旧存档或配置不兼容破坏，按整批最高变更类型递增一次 PATCH：`11.19.1` → **`11.19.2`**。
+- 本批在单一 GitHub Public Release `v11.19.2` 仅提供 **4 份 100% 独立纯 Mod 正式包**、manifest 与中文更新说明（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥；玩法图鉴沿用 `V11.19.0`）：
+  1. **Windows 2.5.1–2.5.5 x64（IL2CPP）**：`KingdomEnhancedMod_v11.19.2_Windows251-255_x64.zip`；
+  2. **Mac 2.5.3 Mono（Universal 2，兼容 2.4.7）**：`KingdomEnhancedMod_v11.19.2_Mac253_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.19.2_Android253_PureMod.zip`；
+  4. **Android 2.5.4 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.19.2_Android254_PureMod.zip`（与 `2.5.3` 严格分包防混装）。
+  一体化私测 APK `android-253-beta.14`（基于 `ca4d` `2.5.3` 底座、`versionCode=25978` 与长期私钥 `8d2067e5...`）仅归档于本机 `.local/releases/android-253-beta.14/` 与 Windows `E:\ohmymods-releases\v11.19.2\android-253-beta.14\`，绝不入仓亦绝不上传 GitHub Release。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四路程序集 `AssemblyFileVersion`（`11.19.2.0`）与 `AssemblyInformationalVersion`（`11.19.2+<最终合入SHA>`）、Git 标签 `v11.19.2`、四份公开包名、`RELEASE_MANIFEST_v11.19.2_*.json` 与 `release/MOD_V11.19.2版本更新说明.txt` 统一使用 `11.19.2`。
+- 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、五份产物（4 份公开纯 Mod ZIP + 私有 `android-253-beta.14` APK）体积与 SHA-256、Mac `2.5.3` Mono 洁净解包 `--check-only` 与 ARM64 实机冷启冒烟、Windows 归档与双端隔离副本热部署情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建全部产物并核验 DLL 元数据精确等于 `11.19.2+<最终合入SHA>`、内置资源桌面 `358` / Android `112`、Android `2.5.3` & `2.5.4` `AdapterTests --strict`（`3817/0`）双向零失配、零游戏文件泄漏扫描 0 命中后再打标发布。Windows `2.5.5` 2K/4K 与 Mac Retina 现场观感复核、Android `2.5.4` 纯 Mod 真机实测及既有仅单机边界均如实列明。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
