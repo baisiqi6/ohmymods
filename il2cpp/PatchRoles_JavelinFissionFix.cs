@@ -34,6 +34,38 @@ public static class PatchRoles_JavelinFissionFix
     private static void SyncUnarmed(JavelinThrower thrower, bool hasJavelin)
         => JavelinPickupPolicy.SyncUnarmed(thrower.GetInstanceID(), thrower.isActiveAndEnabled, hasJavelin);
 
+    private static void StopHaglet(Coatsink.Common.IHaglet routine)
+    {
+        if (routine == null) return;
+#if MONO
+        routine.Stop(true);
+#else
+        routine.TryCast<Coatsink.Common.Haglet>()?.Stop(true);
+#endif
+    }
+
+    private static void StopPendingCombatRoutines(JavelinThrower thrower)
+    {
+        if (thrower == null) return;
+        StopHaglet(thrower.shoot);
+        StopHaglet(thrower.attack);
+        thrower.CancelInvoke("PlayerShoot");
+    }
+
+    private static bool CanAllowJavelinThrow(JavelinThrower thrower)
+    {
+        if (ModConfig.Enabled?.Value != true || thrower == null) return true;
+
+        GameObject go = thrower.gameObject;
+        Character character = thrower._character;
+        Damageable damageable = thrower._damageable;
+        Petrifiable petrifiable = thrower._petrifiable;
+        return JavelinPickupPolicy.CanThrowJavelin(
+            thrower.isActiveAndEnabled, go != null && go.activeInHierarchy, thrower._hasJavelin,
+            character != null && character.grabbed, character != null && character.inert,
+            damageable != null && damageable.isDead, petrifiable != null && petrifiable.IsPetrified);
+    }
+
     private static void ReleasePreviousTargetIfOwned(JavelinThrower thrower, Droppable next)
     {
         var previous = thrower._targetJavelinTool;
@@ -97,6 +129,23 @@ public static class PatchRoles_JavelinFissionFix
         private static bool BeforeWarriorPeasantPickup(WarriorPeasant __instance, DroppableTool tool)
             => AllowToolPickup(__instance, tool);
 
+        [HarmonyPatch(typeof(Droppable), nameof(Droppable.OnEnable))]
+        [HarmonyPostfix]
+        private static void AfterDroppableEnabled(Droppable __instance)
+        {
+            if (ModConfig.Enabled?.Value != true || __instance == null || __instance.parentShopRef is null) return;
+            if (JavelinPickupPolicy.ShouldClearStaleShopRefOnEnable(__instance.CompareTag("Javelin"), true))
+                __instance.parentShopRef = null;
+        }
+
+        [HarmonyPatch(typeof(JavelinThrower), "OnEnable")]
+        [HarmonyPrefix]
+        private static void BeforeThrowerEnabled(JavelinThrower __instance)
+        {
+            if (ModConfig.Enabled?.Value == true && __instance != null)
+                StopPendingCombatRoutines(__instance);
+        }
+
         [HarmonyPatch(typeof(JavelinThrower), "OnEnable")]
         [HarmonyPostfix]
         private static void AfterThrowerEnabled(JavelinThrower __instance)
@@ -108,8 +157,11 @@ public static class PatchRoles_JavelinFissionFix
         [HarmonyPrefix]
         private static void BeforeThrowerDisabled(JavelinThrower __instance)
         {
-            if (ModConfig.Enabled?.Value == true && __instance != null && NetworkBigBoss.HasWorldAuth)
-                ReleasePreviousTargetIfOwned(__instance, null);
+            if (ModConfig.Enabled?.Value == true && __instance != null)
+            {
+                StopPendingCombatRoutines(__instance);
+                if (NetworkBigBoss.HasWorldAuth) ReleasePreviousTargetIfOwned(__instance, null);
+            }
         }
 
         [HarmonyPatch(typeof(JavelinThrower), "OnDisable")]
@@ -118,6 +170,24 @@ public static class PatchRoles_JavelinFissionFix
         {
             if (__instance != null) JavelinPickupPolicy.RemoveUnarmed(__instance.GetInstanceID());
         }
+
+        [HarmonyPatch(typeof(JavelinThrower), nameof(JavelinThrower.StartPetrifyInternal))]
+        [HarmonyPrefix]
+        private static void BeforeThrowerPetrified(JavelinThrower __instance)
+        {
+            if (ModConfig.Enabled?.Value == true && __instance != null)
+                StopPendingCombatRoutines(__instance);
+        }
+
+        [HarmonyPatch(typeof(JavelinThrower), "FireArrow", new[] { typeof(int), typeof(bool), typeof(bool) })]
+        [HarmonyPrefix, HarmonyPriority(Priority.First)]
+        private static bool BeforeFireArrow(JavelinThrower __instance)
+            => CanAllowJavelinThrow(__instance);
+
+        [HarmonyPatch(typeof(JavelinThrower), "PlayerShoot")]
+        [HarmonyPrefix, HarmonyPriority(Priority.First)]
+        private static bool BeforePlayerShoot(JavelinThrower __instance)
+            => CanAllowJavelinThrow(__instance);
 
         [HarmonyPatch(typeof(JavelinThrower), "SetHasJavelin", new[] { typeof(bool), typeof(bool) })]
         [HarmonyPostfix]

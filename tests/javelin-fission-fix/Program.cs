@@ -9,6 +9,8 @@ internal static class Program
     {
         TestPeasantPickup();
         TestProjectileHits();
+        TestThrowGuard();
+        TestStaleShopRefCleanup();
         TestUnarmedTracker();
         TestPreviousTargetRelease();
         Console.WriteLine($"RESULT: {_passed} passed, {_failed} failed");
@@ -68,6 +70,71 @@ internal static class Program
             "A marked javelin blocks a repeated collision even while active");
         Check(!JavelinPickupPolicy.ShouldBlockDuplicateJavelinHit(true, false, true),
             "A pooled javelin with its hit flag reset can strike again");
+    }
+
+    private static void TestThrowGuard()
+    {
+        // Only the combination with the first three flags set and all four blockers clear can throw.
+        for (int flags = 0; flags < 128; flags++)
+        {
+            bool activeAndEnabled = (flags & 1) != 0;
+            bool activeInHierarchy = (flags & 2) != 0;
+            bool hasJavelin = (flags & 4) != 0;
+            bool grabbed = (flags & 8) != 0;
+            bool inert = (flags & 16) != 0;
+            bool dead = (flags & 32) != 0;
+            bool petrified = (flags & 64) != 0;
+            Check(JavelinPickupPolicy.CanThrowJavelin(activeAndEnabled, activeInHierarchy, hasJavelin,
+                    grabbed, inert, dead, petrified) == (flags == 7),
+                $"Throw guard: enabled={activeAndEnabled}, active={activeInHierarchy}, armed={hasJavelin}, " +
+                $"grabbed={grabbed}, inert={inert}, dead={dead}, petrified={petrified}");
+        }
+
+        Check(!JavelinPickupPolicy.CanThrowJavelin(false, false, true, false, false, false, false),
+            "Demoted/inactive thrower cannot throw");
+        Check(!JavelinPickupPolicy.CanThrowJavelin(false, true, true, false, false, false, false),
+            "Disabled thrower component cannot throw");
+        Check(!JavelinPickupPolicy.CanThrowJavelin(true, false, true, false, false, false, false),
+            "Thrower outside the active hierarchy cannot throw");
+        Check(!JavelinPickupPolicy.CanThrowJavelin(true, true, false, false, false, false, false),
+            "Unarmed thrower cannot throw");
+        Check(!JavelinPickupPolicy.CanThrowJavelin(true, true, true, true, false, false, false),
+            "Grabbed thrower cannot throw");
+        Check(!JavelinPickupPolicy.CanThrowJavelin(true, true, true, false, true, false, false),
+            "Inert thrower cannot throw");
+        Check(!JavelinPickupPolicy.CanThrowJavelin(true, true, true, false, false, true, false),
+            "Dead thrower cannot throw");
+        Check(!JavelinPickupPolicy.CanThrowJavelin(true, true, true, false, false, false, true),
+            "Petrified thrower cannot throw");
+        Check(JavelinPickupPolicy.CanThrowJavelin(true, true, true, false, false, false, false),
+            "Live active armed thrower can throw");
+    }
+
+    private static void TestStaleShopRefCleanup()
+    {
+        (bool Javelin, bool Shop, bool Clear)[] cases =
+        [
+            (false, false, false),
+            (false, true,  false),
+            (true,  false, false),
+            (true,  true,  true),
+        ];
+        foreach (var (javelin, shop, clear) in cases)
+            Check(JavelinPickupPolicy.ShouldClearStaleShopRefOnEnable(javelin, shop) == clear,
+                $"Clear stale shop ref: javelin={javelin}, shop={shop}, expected={clear}");
+
+        bool hasParentShop = true;
+        Check(JavelinPickupPolicy.CanPeasantPickupJavelin(hasParentShop, true, false, true),
+            "A stale shop reference bypasses arrow-dropped javelin pickup blocking");
+        if (JavelinPickupPolicy.ShouldClearStaleShopRefOnEnable(isJavelinTag: true, hasParentShop))
+            hasParentShop = false;
+        Check(!JavelinPickupPolicy.CanPeasantPickupJavelin(hasParentShop, true, false, true),
+            "Clearing the stale shop reference restores arrow-dropped javelin pickup blocking");
+
+        // A genuine shop javelin receives its current shop reference after pool activation.
+        hasParentShop = true;
+        Check(JavelinPickupPolicy.CanPeasantPickupJavelin(hasParentShop, false, false, true),
+            "A genuine shop javelin remains pickable even when a thrower is unarmed");
     }
 
     private static void TestUnarmedTracker()

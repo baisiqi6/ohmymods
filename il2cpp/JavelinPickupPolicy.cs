@@ -19,6 +19,25 @@ internal static class JavelinPickupPolicy
     internal static bool ShouldMarkJavelinHit(bool hasDroppableTool, bool isActiveSelf)
         => hasDroppableTool && !isActiveSelf;
 
+    internal static bool CanThrowJavelin(
+        bool isActiveAndEnabled,
+        bool isActiveInHierarchy,
+        bool hasJavelin,
+        bool isGrabbed,
+        bool isInert,
+        bool isDead,
+        bool isPetrified)
+        => isActiveAndEnabled
+            && isActiveInHierarchy
+            && hasJavelin
+            && !isGrabbed
+            && !isInert
+            && !isDead
+            && !isPetrified;
+
+    internal static bool ShouldClearStaleShopRefOnEnable(bool isJavelinTag, bool hasParentShop)
+        => isJavelinTag && hasParentShop;
+
     internal static bool CanPeasantPickupJavelin(
         bool hasParentShop, bool dropperIsArrow, bool dropperIsCharacter, bool hasUnarmedJavelinThrower)
     {
