@@ -243,8 +243,7 @@ internal static class ZhugeRuntime
         }
         else _inMenu = false;
 
-        var snap = Snapshot(managers, world, biome);
-        if (!snap.IsPlaying || snap.IsSaving)
+        if (!TrySnapshot(managers, world, biome, out var snap) || !snap.IsPlaying || snap.IsSaving)
         {
             BlockPayments();
             return;
@@ -267,20 +266,22 @@ internal static class ZhugeRuntime
             _doorElapsed = Math.Min(_doorElapsed + snap.DeltaTime, ZhugeCottageAnimation.ExitEndSeconds);
     }
 
-    private static ZhugeWorldTimeSnapshot Snapshot(Managers managers, World world, int biome)
+    private static bool TrySnapshot(Managers managers, World world, int biome, out ZhugeWorldTimeSnapshot snapshot)
     {
+        snapshot = default;
+        if (!WorldBoundsCompat.TryGetStrictBounds(out float groundMinX, out float groundMaxX)) return false;
         var director = managers.director;
-        var bounds = world.worldBoundsStrict;
 #if KTC_GAME_248 || KTC_GAME_250 || MONO
         float dayStart = director.DayStart, dayEnd = director.DayEnd;
 #else
         float dayStart = director.dayStart, dayEnd = director.dayEnd;
 #endif
-        return new ZhugeWorldTimeSnapshot(true, IsPlayingWorld(_game),
+        snapshot = new ZhugeWorldTimeSnapshot(true, IsPlayingWorld(_game),
             IslandSaveData.isSavingGame, NetworkBigBoss.IsOnline, NetworkBigBoss.HasWorldAuth, false, _land, biome, director.IsDaytime, director.IsNight,
             managers.enemies.isRedMoon, world.IsWinter, director.currentTime, dayStart, dayEnd, director.TotalDaysInReign,
-            _kingdom.campfirePosition, bounds.left, bounds.right, World.GroundLevelHeight,
+            _kingdom.campfirePosition, groundMinX, groundMaxX, World.GroundLevelHeight,
             _reference != null ? _reference.transform.position.z : _layer.position.z, Time.deltaTime);
+        return true;
     }
 
     private static void UpdateCottage(in ZhugeWorldTimeSnapshot snap, PayableManager payables)
@@ -968,10 +969,10 @@ internal static class ZhugeRuntime
             {
                 if (site.Payer == payer && site.Settled) return;
                 if (site.Payer == payer) site.Settled = true;
-                if (site.Payer == payer && canPay && paid == site.ArmedPrice && paid == ExpectedPrice(site, player))
+                var managers = Managers.Inst;
+                if (site.Payer == payer && canPay && paid == site.ArmedPrice && paid == ExpectedPrice(site, player)
+                    && TrySnapshot(managers, managers.world, _record.BiomeIndex, out var snap))
                 {
-                    var managers = Managers.Inst;
-                    var snap = Snapshot(managers, managers.world, _record.BiomeIndex);
                     if (site.Kind == SiteKind.Prayer)
                     {
                         accepted = ZhugeEastWindRuntime.TryPray(in snap, paid);
@@ -1115,9 +1116,9 @@ internal static class ZhugeRuntime
             flags |= ZhugeSync.Flags.PavilionActive;
             if (_right?.Payable != null && !_right.Payable.forceBlockPayment) flags |= ZhugeSync.Flags.WorkshopCanPay;
             var managers = Managers.Inst;
-            if (managers?.director != null && managers.enemies != null && managers.world != null)
+            if (managers?.director != null && managers.enemies != null && managers.world != null
+                && TrySnapshot(managers, managers.world, _record.BiomeIndex, out var snap))
             {
-                var snap = Snapshot(managers, managers.world, _record.BiomeIndex);
                 if (ZhugeEastWindRuntime.CanPray(in snap)) flags |= ZhugeSync.Flags.PrayerCanPay;
                 if (ZhugeEastWindPolicy.PrayerCoolingDown(_record, _reign, snap.AbsGameHours))
                     flags |= ZhugeSync.Flags.PrayerCoolingDown;
@@ -1171,7 +1172,7 @@ internal static class ZhugeRuntime
                 site = _left;
                 var managers = Managers.Inst;
                 if (managers?.director == null || managers.enemies == null || managers.world == null) return false;
-                var snap = Snapshot(managers, managers.world, _record.BiomeIndex);
+                if (!TrySnapshot(managers, managers.world, _record.BiomeIndex, out var snap)) return false;
                 if (!ZhugeEastWindRuntime.TryPray(in snap, expectedPrice)) return false;
                 break;
             default:
@@ -1192,7 +1193,7 @@ internal static class ZhugeRuntime
 
         var managers = Managers.Inst;
         if (managers?.director == null || managers.enemies == null || managers.world == null) return false;
-        var snap = Snapshot(managers, managers.world, _record.BiomeIndex);
+        if (!TrySnapshot(managers, managers.world, _record.BiomeIndex, out var snap)) return false;
         if (kind == ZhugeSync.BuyKind.WorkshopUnlock)
         {
             if (expectedPrice != WorkshopUnlockPrice || _record.IsWorkshopUnlocked(_land)
@@ -1608,8 +1609,8 @@ internal static class ZhugeRuntime
         ZhugeMuNiuRuntime.SaveIslandSnapshot(_record, _land);
         BlockPayments();
         CancelPendingTransactions();
-        var bounds = Managers.Inst.world.worldBoundsStrict;
-        ZhugeLiumaRuntime.FlushAllCargoToGroundForSave(_layer, _kingdom, bounds.left, bounds.right);
+        if (!WorldBoundsCompat.TryGetStrictBounds(out float minX, out float maxX)) minX = maxX = 0f;
+        ZhugeLiumaRuntime.FlushAllCargoToGroundForSave(_layer, _kingdom, minX, maxX);
     }
 
     internal static void Clear(string reason, bool releaseOnDisable = false)
