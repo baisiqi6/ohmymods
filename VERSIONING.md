@@ -437,6 +437,28 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（`android/Probe.cs` 经 `ProbeBuildInfo.Version` 自动继承 `11.20.0`）、四路程序集 `AssemblyFileVersion`（`11.20.0.0`）与 `AssemblyInformationalVersion`（`11.20.0+<最终合入SHA>`）、Git 标签 `v11.20.0`、四份公开包名、`RELEASE_MANIFEST_v11.20.0_*.json`、`release/MOD_V11.20.0版本更新说明.txt`、`release/MOD_V11.20.0功能与玩法说明.md` 与《MOD V11.20.0 玩法图鉴》统一使用 `11.20.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 `main` PR 审合、tag、GitHub Release、五份产物（4 份公开纯 Mod ZIP + 私有 `android-253-beta.15` APK）与图鉴体积/SHA-256、Mac `2.5.3` Mono 洁净解包 `--check-only` 与 ARM64 实机冷启冒烟、Windows 归档与空闲副本热更情况以第二阶段终版发布回执为准。正式合入 `main` 后，须基于最终合入 SHA 干净重建全部产物并核验 DLL 元数据精确等于 `11.20.0+<最终合入SHA>`、内置资源桌面 `358` / Android `112`、Android `2.5.3` & `2.5.4` `AdapterTests --strict`（`3946/0`）双向零失配、零游戏文件泄漏扫描 0 命中后再打标发布。Android `90/120 FPS` 不同厂商高刷屏实机表现、Android `2.5.4` 纯 Mod 真机实测、Steam 双人联机长局、Intel x86_64 实体 Mac 及既有仅单机边界均如实列明。
 
+## Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono + Android 2.5.3 / 2.5.4 全端 11.20.1 批次（2026-12-26）
+
+- 用户已授权基于 `v11.20.0`（`8c802e54`）至 `origin/main @ 77e9bbc3` 精确纳入的 2 笔已审合提交，按两段式发版纪律（先开准备 PR `--base main` 审合，再基于最终合入 SHA 干净重建全部产物并打标发布）推出全端 PATCH 修订版 **`v11.20.1`**（含 Windows `2.5.1–2.5.5` x64 IL2CPP、Mac `2.5.3` Mono 兼 `2.4.7`、Android `2.5.3` 与 `2.5.4` 纯 Mod 产物 A，以及仅本地与 Windows 私有归档的 `android-253-beta.16` APK）。本批全部为体验优化与实机 Bug 修复，无新增玩法开关、无旧存档或配置破坏（桌面按世界独立配置档保持 **`101`** 项、`ModConfig.cs` 保持 **`113`** 项 `Bind`、自动补货保持 **`15` 类 / `20` 通道**，Android 配置保持 **`120`** 项、`595` Harmony Hook owners + 5 条常规 ARM64 NativeDetour，内置资源保持桌面 **`358`** / Android **`112`**，共享联机总线保持 **`Channel 1..19`**；完整玩法与离线视觉图鉴沿用 `V11.20.0`）：
+  1. **桌面端「营火账簿」F5 面板右侧开关统一对齐 + 三端自动补货原生上限收紧（Issue `#805` / PR `#807`，`a7c023ae`）**：
+     - `il2cpp/ModPanelLayout.cs`（`ToggleSquareX` / `CompositeSliderRects` / `CompositeBadgeRect` / `CompositeRightToggleHit`）与 `il2cpp/ModPanel.cs` 将桌面端 F5 面板所有带开关的复合行（单目标自动补货行与弓箭页 2 项复合行）橙色开关方块统一对齐至最右侧同一纵列（`标题 | [− === +] | 数值 | [■]`），点击左侧标题或右侧方块均可切换；`tests/mod-panel-layout` 扩充至 `10` 组右对齐与热区不相交用例；
+     - 三端（Windows / Mac / Android）收紧存在明确原生货架或弹药上限的自动补货目标范围：埃及卷轴书铺 `PapyrusScrollsTarget` `1–4`（原 `1–10`）、铁匠铺大铁剑 `ForgeSwordsTarget` `1–4`（原 `1–10`）、希腊火焰塔弹药 `FireTowerAmmoTarget` / 左右翼 `0–12`（默认 **`12`**，原默认 `15` / 上限 `200`）；旧配置与分世界档案超限值自动平滑夹回；火药桶与各职业人数上限保持不变；
+  2. **商站与传送门集市图层/木牌位置/墙外招募与满编体验修复 + 无害日志降噪（Issue `#806` / PR `#808`，`77e9bbc3`）**：
+     - `PatchWorld_TradingPostCaravan.cs`（`FindBuildingReferenceRenderer`）与 `TradingPostCaravanVisuals.cs` 将商站及传送门集市帐篷绑定至原生背景建筑层，修复帐篷遮挡君主与飞马的图层错位；
+     - `TradingPostCaravanPolicy.cs` 将集市建造/招募木牌水平外移至帐篷外侧清晰空位（`MarketSignOffsetX = 7.45f`）并按可玩边界调整侧向判定（`MarketSideSign`）；
+     - `ForeignMercenaryPolicy.cs`（`ClampSpawnX` / `ClampShoveX`）与 `PatchRoles_ForeignMercenaries.cs` 取消墙外集市招募与受击击退时的城墙瞬移夹回，改在集市现场出生并同步金白现身粒子/提示音（`MercFx.Recruit`）后自行跑回防线；
+     - `TradingPostCaravanPolicy.ShouldShowRecruitSign` 在对应外国雇佣兵达到上限后自动隐藏招募木牌，减员后自动恢复；
+     - `Patch_MountIslandFreshObserver.cs` 将 Mac 冷启无出发前像 `[MountIslandFresh]` 降为单次 Info，`PatchPerformance_NightVolley.cs` 在暂停菜单（`Game.State.Menu` 且 `timeScale <= 0`）静音 `[ClockDiag]`。
+  整批无新增玩法功能且无旧存档或配置不兼容破坏，按整批最高变更类型递增一次 PATCH：`11.20.0` → **`11.20.1`**。
+- 本批在单一 GitHub Public Release `v11.20.1` 仅提供 **4 份 100% 独立纯 Mod 正式包**、构建清单与中文更新说明（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥；玩法图鉴沿用 `V11.20.0` HTML / PDF）：
+  1. **Windows 2.5.1–2.5.5 x64（IL2CPP）**：`KingdomEnhancedMod_v11.20.1_Windows251-255_x64.zip`；
+  2. **Mac 2.5.3 Mono（Universal 2，兼容 2.4.7）**：`KingdomEnhancedMod_v11.20.1_Mac253_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.20.1_Android253_PureMod.zip`；
+  4. **Android 2.5.4 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.20.1_Android254_PureMod.zip`（与 `2.5.3` 通过编译期元数据与发版前 `AdapterTests --strict` 双向门控严格分包；运行时无自动拒装拦截，请玩家按设备游戏版本手动选用）。
+  一体化私测 APK `android-253-beta.16`（基于 `ca4d` `2.5.3` 底座、`versionCode=25978` 与长期私钥 `8d2067e5...`）仅归档于本机 `.local/releases/android-253-beta.16/` 与 Windows `E:\ohmymods-releases\v11.20.1\android-253-beta.16\`，绝不入仓亦绝不上传 GitHub Release；严禁绕过 `2.5.4` 原厂 PairIP。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（`android/Probe.cs` 经 `ProbeBuildInfo.Version` 自动继承 `11.20.1`）、四路程序集 `AssemblyFileVersion`（`11.20.1.0`）与 `AssemblyInformationalVersion`（`11.20.1+<最终合入SHA>`）、Git 标签 `v11.20.1`、四份公开包名、`RELEASE_MANIFEST_v11.20.1_*.json` 与 `release/MOD_V11.20.1版本更新说明.txt` 统一使用 `11.20.1`。
+- 此条仅登记版本决定，不预付发布状态；实际 `main` PR 审合、tag、GitHub Release、五份产物（4 份公开纯 Mod ZIP + 私有 `android-253-beta.16` APK）体积与 SHA-256、Mac `2.5.3` Mono 洁净解包 `--check-only` 与 ARM64 实机冷启冒烟、Windows 归档与空闲副本热更情况以第二阶段终版发布回执为准。正式合入 `main` 后，须基于最终合入 SHA 干净重建全部产物并核验 DLL 元数据精确等于 `11.20.1+<最终合入SHA>`、内置资源桌面 `358` / Android `112`、Android `2.5.3` & `2.5.4` `AdapterTests --strict`（`3947/0`）双向零失配、零游戏文件泄漏扫描 0 命中后再打标发布。Android `90/120 FPS` 不同厂商高刷屏表现、Android `2.5.4` 纯 Mod 真机实测、Steam 双人联机长局、Intel x86_64 实体 Mac 及既有仅单机边界均如实列明。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。

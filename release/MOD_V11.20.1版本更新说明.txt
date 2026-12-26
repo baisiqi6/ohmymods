@@ -1,0 +1,54 @@
+Kingdom Enhanced Mod 11.20.1 — Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono（兼容 2.4.7）+ Android 2.5.3 / 2.5.4 全端正式修订版（桌面 F5 开关右侧统一对齐 + 自动补货原生上限收紧 + 商站/传送门集市图层/木牌/墙外招募与满编修复）
+
+本批基于 v11.20.0（8c802e54）之后合入 main 的 2 笔已审合提交（至 77e9bbc3），发布全端 PATCH 修订版（4 份公开纯 Mod 正式包）。本批全部为体验优化与实机 Bug 修复，无新增玩法开关、完全兼容旧存档与既有配置（桌面按世界独立配置保持 101 项、ModConfig 保持 113 项 Bind、自动补货保持 15 类 20 通道；Android 配置保持 120 项、Harmony Hook owners 保持 595 + 5 条常规 ARM64 NativeDetour；内置资源保持桌面 358 / Android 112；共享联机总线保持 Channel 1..19）。按 VERSIONING.md 整批最高变更类型递增一次 PATCH：v11.20.0 → v11.20.1。
+注：本批为 PATCH 修订版无新增玩法，完整功能与离线图文玩法图鉴继续沿用 V11.20.0（GitHub Release v11.20.0 所附 MOD_V11.20.0玩法图鉴 HTML / PDF 及 MOD_V11.20.0功能与玩法说明.md）。
+
+【发布矩阵与合规红线】
+- Windows 2.5.1–2.5.5 x64（IL2CPP，基于 2.5.5 Build 26092 底座）、Mac 2.5.3 Mono（Universal 2，兼容 2.4.7 Mono）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.5.4 纯 Mod（产物 A，versionCode=26034）同步发布；
+- Android 2.5.3 与 2.5.4 两份纯 Mod 包通过编译期元数据与发版前 AdapterTests --strict（3947/0）双向校验严格分包（运行时无自动拒装拦截，请玩家务必按设备实际游戏版本手动选用对应压缩包，切勿混装）；
+- 私有签名 APK android-253-beta.16（基于 ca4d 2.5.3 底座与长期私钥 8d2067e5...）仅归档于本机与 Windows 私有归档目录，严禁上传 GitHub Release；严禁绕过 2.5.4 原厂 PairIP；
+- 全部 4 份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。
+
+一、本批核心修复与优化内容（精确对应 v11.20.0..77e9bbc3 共 2 笔提交）
+
+1. 桌面端 F5「营火账簿」复合行右侧开关统一对齐 + 三端自动补货原生上限收紧（#805 / PR #807，a7c023ae）：
+   - 桌面端 F5「营火账簿」所有带开关的复合行（单目标自动补货行与弓箭页 2 项复合行）将橙色开关方块统一对齐至最右侧同一纵列（标题 | [− === +] | 数值 | [■]），点击标题或右侧方块均可切换；
+   - 三端（Windows / Mac / Android）收紧存在明确原生货架或弹药上限的自动补货目标范围：
+     * 埃及卷轴 · 书铺（PapyrusScrollsTarget）：1–4（原 1–10）；
+     * 铁匠铺 · 大铁剑（ForgeSwordsTarget）：1–4（原 1–10）；
+     * 希腊火焰塔 · 弹药（FireTowerAmmoTarget 及左右翼）：0–12，默认 12（原默认 15 / 上限 200）；
+   - 旧配置与分世界档案中的超限数值在加载时自动平滑夹回新上限；火药桶与各职业人数上限保持不变。
+
+2. 商站与传送门集市图层/木牌/墙外招募与满编体验修复 + 无害日志降噪（#806 / PR #808，77e9bbc3）：
+   - 修复商站与传送门集市帐篷图层错位：改为绑定原生背景建筑层，帐篷不再遮挡君主与飞马；
+   - 集市建造/招募木牌水平移至帐篷外侧清晰空位（MarketSignOffsetX = 7.45f），并结合可玩边界自动选择外侧方向，告别木牌与帐篷重叠；
+   - 取消墙外集市招募外国雇佣兵与受击击退时的城墙瞬移夹回：改在集市现场出生并同步金白现身粒子与提示音，随后自行跑回防线；
+   - 对应外国雇佣兵达到上限后自动隐藏该集市招募木牌，减员后自动恢复显示；
+   - 顺手将 Mac 冷启无出发前像的 [MountIslandFresh] 降为单次 Info，并在暂停菜单静音 [ClockDiag]。
+
+二、四份公开纯 Mod 包安装与升级指引（操作前务必先备份存档与配置）
+
+【A. Windows 2.5.1–2.5.5 x64（KingdomEnhancedMod_v11.20.1_Windows251-255_x64.zip）】
+1. 完全退出游戏，备份存档及 BepInEx\config\。
+2. 若游戏刚通过 Steam 更新至 2.5.3 / 2.5.5：先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 目录，再将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）；游戏本体未变且已装旧版者直接解压覆盖即可。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.20.1 build=11.20.1。
+
+【B. Mac 2.5.3 Mono（兼容 2.4.7，KingdomEnhancedMod_v11.20.1_Mac253_Mono.zip）】
+1. 仅适用于 Mac 2.5.3 或 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录再迁回个人配置（绝不修改 .app）。
+2. 浏览器下载后仅对 3 个入口文件非递归解除 Gatekeeper 隔离：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.20.1.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.20.1 build=11.20.1 loading...。
+
+【C. Android 2.5.3 纯 Mod（产物 A：KingdomEnhancedMod_v11.20.1_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）！切勿装入 2.5.4 设备。
+- 完全退出游戏后将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+
+【D. Android 2.5.4 纯 Mod（产物 A：KingdomEnhancedMod_v11.20.1_Android254_PureMod.zip）】
+- 仅适用于已自行配置兼容 LemonLoader 的 Android 2.5.4（versionCode=26034）设备！切勿装入 2.5.3 设备。
+- 本公开包严格仅含 2.5.4 纯 Mod DLL 与校验说明（不含游戏 APK、LemonLoader 或任何 PairIP 绕过组件）；部署路径同上。
+
+三、验证关口与持续观察边界
+- 合入前发布关口：四路 Release 构建（mac253-mono / win255 / android253 / android254 全 0W/0E）、81 套现役核心回归全过（含 mod-panel-layout 10/10、world-config-profiles 37/37、coop-config-sync 13/0、auto-restock 225/0、auto-restock-counts 107/0、trading-post-caravan 323/0、foreign-mercenaries 20/0、MonoCompatTests 17/17、AdapterTests --strict 2.5.3 & 2.5.4 双版 3947/0 与双向交叉版本校验拦截复核 3946/1 等）、零游戏文件泄漏扫描及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式合入 main 后，须基于最终合入 SHA 干净重建全部 5 份产物（4 份公开纯 Mod ZIP + 私有 android-253-beta.16 APK），逐包核验 DLL 元数据精确匹配 11.20.1+<最终合入SHA>、内置资源保持桌面 358 / Android 112、Mac 严格 4 DLL / 0 冲突 shim 及隔离洁净解包冷启冒烟后再打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.20.1 与 RELEASE_MANIFEST_v11.20.1_*.json 为准。
+- 持续观察与既定边界：Android 90/120 FPS 不同厂商高刷屏表现、Android 2.5.4 纯 Mod 真机实测、Steam 双人联机跨岛长局、Intel x86_64 实体 Mac 及既有仅单机边界均持续观察。
