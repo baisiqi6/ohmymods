@@ -412,6 +412,11 @@
     <Compile Include="../il2cpp/CitizenSettlementPolicy.cs" Link="Shared/CitizenSettlementPolicy.cs" />
     <Compile Include="../il2cpp/CitizenSettlementPersistence.cs" Link="Shared/CitizenSettlementPersistence.cs" />
     <Compile Include="../il2cpp/PatchWorld_CitizenSettlement.cs" Link="Shared/PatchWorld_CitizenSettlement.cs" />
+    <Compile Include="../il2cpp/MetroOutpostPolicy.cs" Link="Shared/MetroOutpostPolicy.cs" />
+    <Compile Include="../il2cpp/MetroOutpostPersistence.cs" Link="Shared/MetroOutpostPersistence.cs" />
+    <Compile Include="../il2cpp/MetroOutpostSync.cs" Link="Shared/MetroOutpostSync.cs" />
+    <Compile Include="../il2cpp/MetroOutpostVisuals.cs" Link="Shared/MetroOutpostVisuals.cs" />
+    <Compile Include="../il2cpp/PatchWorld_MetroOutpost.cs" Link="Shared/PatchWorld_MetroOutpost.cs" />
     <Compile Include="../il2cpp/TradingPostCaravanPolicy.cs" Link="Shared/TradingPostCaravanPolicy.cs" />
     <Compile Include="../il2cpp/TradingPostCaravanPersistence.cs" Link="Shared/TradingPostCaravanPersistence.cs" />
     <Compile Include="../il2cpp/TradingPostCaravanSync.cs" Link="Shared/TradingPostCaravanSync.cs" />
@@ -642,6 +647,15 @@
     <EmbeddedResource Include="../il2cpp/Assets/FarmPasturePitchforkTool.png" LogicalName="KingdomEnhancedMod.FarmPasturePitchforkTool.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroAssaultTrooperAtlas.png" LogicalName="KingdomEnhancedMod.MetroAssaultTrooperAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroBarbedWireAtlas.png" LogicalName="KingdomEnhancedMod.MetroBarbedWireAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroFieldEngineerAtlas.png" LogicalName="KingdomEnhancedMod.MetroFieldEngineerAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroMolotovProjAtlas.png" LogicalName="KingdomEnhancedMod.MetroMolotovProjAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroOutpostBreachDustAtlas.png" LogicalName="KingdomEnhancedMod.MetroOutpostBreachDustAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroOutpostBreachFg.png" LogicalName="KingdomEnhancedMod.MetroOutpostBreachFg.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroOutpostBuildingsAtlas.png" LogicalName="KingdomEnhancedMod.MetroOutpostBuildingsAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroResupplyIconAtlas.png" LogicalName="KingdomEnhancedMod.MetroResupplyIconAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/MetroWeldingArcAtlas.png" LogicalName="KingdomEnhancedMod.MetroWeldingArcAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeCottage.png" LogicalName="KingdomEnhancedMod.ZhugeCottage.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeStargazeAltar.png" LogicalName="KingdomEnhancedMod.ZhugeStargazeAltar.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeStargazePavilion.png" LogicalName="KingdomEnhancedMod.ZhugeStargazePavilion.png" />

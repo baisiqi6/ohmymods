@@ -274,6 +274,16 @@ internal static class ZhugeEastWindRuntime
         if (barrel != null) EndCapture(barrel.Pointer);
     }
 
+    internal static void BeginExternalFire(IntPtr source, GameObject prefab, Vector3 position)
+    {
+        if (source != IntPtr.Zero && prefab != null && CanExtend()) BeginCapture(source, prefab, position);
+    }
+
+    internal static void EndExternalFire(IntPtr source)
+    {
+        if (source != IntPtr.Zero) EndCapture(source);
+    }
+
     internal static void BeginSpilledOilIgnite(SpilledOilPool pool)
     {
         try

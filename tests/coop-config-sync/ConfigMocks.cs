@@ -100,6 +100,12 @@ namespace KingdomEnhancedMod
         internal static void ClearAll() { }
     }
 
+    internal static class PatchWorld_MetroOutpost
+    {
+        internal static void Tick() { }
+        internal static void ClearAll() { }
+    }
+
     internal static class PatchWorld_TradingPostCaravan
     {
         internal static void ClearAll() { }
@@ -205,6 +211,7 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<bool> CitizenSettlementEnabled = null;
         internal static ConfigEntry<bool> ForeignMercenariesEnabled = null;
         internal static ConfigEntry<bool> TradingPostCaravanEnabled = null;
+        internal static ConfigEntry<bool> MetroOutpostEnabled = null;
         internal static ConfigEntry<float> EnemyCountMultiplier = null;
         internal static ConfigEntry<float> EnemyTimelineSpeed = null;
         internal static ConfigEntry<bool> EnemyDoubleHealth = null;

@@ -96,6 +96,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> ForeignMercenariesEnabled;
     internal static MelonPreferences_Entry<bool> CitizenSettlementEnabled;
     internal static MelonPreferences_Entry<bool> TradingPostCaravanEnabled;
+    internal static MelonPreferences_Entry<bool> MetroOutpostEnabled;
     internal static MelonPreferences_Entry<bool> FastBuild;
     internal static MelonPreferences_Entry<bool> BoatCapacityEnabled;
     internal static MelonPreferences_Entry<float> MapSizeMultiplier;
@@ -257,6 +258,7 @@ internal static class ModConfig
         FarmPastureEnabled = category.CreateEntry<bool>("FarmPastureEnabled", true);
         ForeignMercenariesEnabled = category.CreateEntry<bool>("ForeignMercenariesEnabled", true);
         TradingPostCaravanEnabled = category.CreateEntry<bool>("TradingPostCaravanEnabled", true);
+        MetroOutpostEnabled = category.CreateEntry<bool>("MetroOutpostEnabled", false);
         CitizenSettlementEnabled = category.CreateEntry<bool>("CitizenSettlementEnabled", true);
         FastBuild = category.CreateEntry<bool>("FastBuild", false);
         BoatCapacityEnabled = category.CreateEntry<bool>("BoatCapacityEnabled", false);
@@ -813,6 +815,12 @@ internal static class ModConfig
     internal static void ToggleForeignMercenaries()
     {
         ForeignMercenariesEnabled.Value = !ForeignMercenariesEnabled.Value;
+        Save();
+    }
+
+    internal static void ToggleMetroOutpost()
+    {
+        MetroOutpostEnabled.Value = !MetroOutpostEnabled.Value;
         Save();
     }
 

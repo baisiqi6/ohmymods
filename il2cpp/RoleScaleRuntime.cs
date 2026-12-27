@@ -13,6 +13,8 @@ internal static class RoleScaleRuntime
 {
     internal const string HeroKey = "mod.hero_archer";
     internal const string MusketeerKey = "mod.musketeer";
+    internal const string MetroTrooperKey = "mod.metro_trooper";
+    internal const string MetroEngineerKey = "mod.metro_engineer";
     internal const string CourierKey = "mod.coin_courier";
     internal const string FarmPigeonKey = "mod.farm_pigeon";
     internal const string FarmAlbatrossKey = "mod.farm_albatross";
@@ -64,6 +66,8 @@ internal static class RoleScaleRuntime
         HeavyShieldRuntime.RoleScaleChanged = null;
         HeroArcherMotion.ScaleMultiplierProvider = null;
         MusketeerAtlas.ScaleMultiplierProvider = null;
+        MetroOutpostVisuals.TrooperScaleProvider = null;
+        MetroOutpostVisuals.EngineerScaleProvider = null;
         CoinCourierVisuals.ScaleMultiplierProvider = null;
         FarmMailboxRuntime.ScaleMultiplierProvider = null;
         HeavyShieldActorVisuals.ScaleMultiplierProvider = null;
@@ -113,6 +117,8 @@ internal static class RoleScaleRuntime
         HeavyShieldRuntime.RoleScaleChanged = TrackArcher;
         HeroArcherMotion.ScaleMultiplierProvider = static () => Multiplier(HeroKey);
         MusketeerAtlas.ScaleMultiplierProvider = static () => Multiplier(MusketeerKey);
+        MetroOutpostVisuals.TrooperScaleProvider = static () => Multiplier(MetroTrooperKey);
+        MetroOutpostVisuals.EngineerScaleProvider = static () => Multiplier(MetroEngineerKey);
         CoinCourierVisuals.ScaleMultiplierProvider = static () => Multiplier(CourierKey);
         FarmMailboxRuntime.ScaleMultiplierProvider = static style =>
             Multiplier(FarmMailboxPolicy.IsAlbatrossStyle(style) ? FarmAlbatrossKey : FarmPigeonKey);

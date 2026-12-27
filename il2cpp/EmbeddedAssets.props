@@ -90,6 +90,15 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapRainbowPony.png" LogicalName="KingdomEnhancedMod.KEM_MapRainbowPony.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSantaReindeer.png" LogicalName="KingdomEnhancedMod.KEM_MapSantaReindeer.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSpookyhorse.png" LogicalName="KingdomEnhancedMod.KEM_MapSpookyhorse.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroAssaultTrooperAtlas.png" LogicalName="KingdomEnhancedMod.MetroAssaultTrooperAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroBarbedWireAtlas.png" LogicalName="KingdomEnhancedMod.MetroBarbedWireAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroFieldEngineerAtlas.png" LogicalName="KingdomEnhancedMod.MetroFieldEngineerAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroMolotovProjAtlas.png" LogicalName="KingdomEnhancedMod.MetroMolotovProjAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroOutpostBreachDustAtlas.png" LogicalName="KingdomEnhancedMod.MetroOutpostBreachDustAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroOutpostBreachFg.png" LogicalName="KingdomEnhancedMod.MetroOutpostBreachFg.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroOutpostBuildingsAtlas.png" LogicalName="KingdomEnhancedMod.MetroOutpostBuildingsAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroResupplyIconAtlas.png" LogicalName="KingdomEnhancedMod.MetroResupplyIconAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MetroWeldingArcAtlas.png" LogicalName="KingdomEnhancedMod.MetroWeldingArcAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeCottage.png" LogicalName="KingdomEnhancedMod.ZhugeCottage.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeStargazeAltar.png" LogicalName="KingdomEnhancedMod.ZhugeStargazeAltar.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeStargazePavilion.png" LogicalName="KingdomEnhancedMod.ZhugeStargazePavilion.png" />

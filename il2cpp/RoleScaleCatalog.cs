@@ -189,6 +189,8 @@ internal static class RoleScaleCatalog
         Add("mod.coin_courier", "金币哥布林", art);
         Add("mod.farm_pigeon", "农场信鸽", art);
         Add("mod.farm_albatross", "农场信天翁", art);
+        Add("mod.metro_trooper", "现代突击步兵", art);
+        Add("mod.metro_engineer", "战地工程兵", art);
         return entries;
     }
 }

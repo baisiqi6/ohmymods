@@ -30,7 +30,7 @@ internal static class DivinePreferenceChecks
             old.Add(field, field.FieldType.GetField("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 .GetValue(field.GetValue(null)));
         }
-        Checks.Check(old.Count == 116, "divine toggle retains the other 116 real preferences");
+        Checks.Check(old.Count == 117, "divine toggle retains the other 117 real preferences");
         int saves = MelonPreferencesStub.SaveCalls;
         Config.ToggleDivineParameters();
         Checks.Check(Config.DivineParametersEnabled.Value == !seeded && MelonPreferencesStub.SaveCalls == saves + 1,

@@ -13,7 +13,7 @@ var cases = new Action[]
     CfgMigrationTests.SpeedMultiplierMigration,
     CfgMigrationTests.LegacyInfiniteMoneyMigration,
     CrossWorldArtefactsOverlay, FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
-    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, GreedHurlerProfiles, UnifiedBiomeEnemiesProfiles, TeleporterNetworkProfiles, CitizenSettlementProfiles, ForeignMercenaryProfiles, TradingPostCaravanProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
+    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, GreedHurlerProfiles, UnifiedBiomeEnemiesProfiles, TeleporterNetworkProfiles, CitizenSettlementProfiles, ForeignMercenaryProfiles, TradingPostCaravanProfiles, MetroOutpostProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -317,7 +317,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(101, fields);
+        Equal(102, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -655,6 +655,18 @@ static void UnifiedBiomeEnemiesProfiles() => WithPath(path =>
     Equal(true, reloaded.Update(5, greece));
     Equal(true, reloaded.Save());
     Equal(true, new WorldConfigProfileStore(path).GetOrCreate(5, out _).UnifiedBiomeEnemiesEnabled);
+});
+
+static void MetroOutpostProfiles() => WithPath(path =>
+{
+    ModConfig.Init(new BepInEx.Configuration.ConfigFile(new()));
+    Equal(false, ModConfig.MetroOutpostEnabled.Value);
+    Equal(false, WorldConfigPresets.CreateDefaultForBiome(5).MetroOutpostEnabled);
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """{"version":1,"profiles":{"greece":{"MetroOutpostEnabled":true},"egypt":{}}}""");
+    var store = new WorldConfigProfileStore(path);
+    Equal(true, store.GetOrCreate(5, out _).MetroOutpostEnabled);
+    Equal(false, store.GetOrCreate(6, out _).MetroOutpostEnabled);
 });
 
 static void TradingPostCaravanProfiles() => WithPath(path =>
@@ -1068,7 +1080,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(101, properties.Length);
+    Equal(102, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

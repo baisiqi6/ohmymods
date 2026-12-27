@@ -352,8 +352,8 @@ Check("wallet and non-actor axes are protected", () =>
 });
 Check("catalog contains each group and honors world visibility", () =>
 {
-    Equal(80, RoleScaleCatalog.Entries.Count);
-    Equal(80, RoleScaleCatalog.Entries.Select(row => row.Key).Distinct().Count());
+    Equal(82, RoleScaleCatalog.Entries.Count);
+    Equal(82, RoleScaleCatalog.Entries.Select(row => row.Key).Distinct().Count());
     Equal(6, RoleScaleCatalog.Entries.Select(row => row.Group).Distinct().Count());
     Equal(true, RoleScaleCatalog.Find("worker.norse").IsVisible(6));
     Equal(false, RoleScaleCatalog.Find("worker.egypt").IsVisible(5));
@@ -380,6 +380,8 @@ Check("mailbox birds and split ghost roles have independent catalog entries", ()
 {
     foreach (var (key, label, group) in new[]
     {
+        ("mod.metro_trooper", "现代突击步兵", RoleScaleGroup.ModArt),
+        ("mod.metro_engineer", "战地工程兵", RoleScaleGroup.ModArt),
         ("mod.farm_pigeon", "农场信鸽", RoleScaleGroup.ModArt),
         ("mod.farm_albatross", "农场信天翁", RoleScaleGroup.ModArt),
         ("summon.ghost_knight_greece", "亡灵骑士 · 希腊", RoleScaleGroup.SummonsNpcs),

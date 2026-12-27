@@ -54,6 +54,7 @@ internal struct WorldConfigSnapshot
     public bool ForeignMercenariesEnabled { get; set; }
     public bool CitizenSettlementEnabled { get; set; }
     public bool TradingPostCaravanEnabled { get; set; }
+    public bool MetroOutpostEnabled { get; set; }
     public float EnemyCountMultiplier { get; set; }
     public float EnemyTimelineSpeed { get; set; }
     public bool EnemyDoubleHealth { get; set; }
@@ -136,6 +137,7 @@ internal static class WorldConfigPresets
             ForeignMercenariesEnabled = true,
             CitizenSettlementEnabled = true,
             TradingPostCaravanEnabled = true,
+            MetroOutpostEnabled = false,
             CoinCourierRecruitPrice = 8,
             CoinCourierPurseCapacity = 12,
             CoinCourierMaxCoinsPerVisit = 4,
@@ -707,6 +709,7 @@ internal static partial class WorldConfigProfiles
 #if BIE || ANDROID
         PatchWorld_GreedHurler.ClearAll();
         PatchWorld_TradingPostCaravan.ClearAll();
+        PatchWorld_MetroOutpost.ClearAll();
         PatchWorld_CitizenSettlement.ClearAll();
         PatchRoles_ForeignMercenaries.ClearAll();
         PatchWorld_TeleporterNetwork.ClearAll();
@@ -737,6 +740,7 @@ internal static partial class WorldConfigProfiles
 #if BIE || ANDROID
         PatchWorld_GreedHurler.ClearAll();
         PatchWorld_TradingPostCaravan.ClearAll();
+        PatchWorld_MetroOutpost.ClearAll();
         PatchWorld_CitizenSettlement.ClearAll();
         PatchRoles_ForeignMercenaries.ClearAll();
         PatchWorld_TeleporterNetwork.ClearAll();
@@ -846,6 +850,7 @@ internal static partial class WorldConfigProfiles
         PatchRoles_ForeignMercenaries.Tick();
         PatchWorld_TeleporterNetwork.Tick();
         PatchWorld_TradingPostCaravan.Tick();
+        PatchWorld_MetroOutpost.Tick();
 #endif
         EgyptKnightSquiresTick?.Invoke();
         CoopRpcTransport.Tick();
@@ -1172,6 +1177,7 @@ internal static partial class WorldConfigProfiles
         ForeignMercenariesEnabled = ModConfig.ForeignMercenariesEnabled.Value,
         CitizenSettlementEnabled = ModConfig.CitizenSettlementEnabled.Value,
         TradingPostCaravanEnabled = ModConfig.TradingPostCaravanEnabled.Value,
+        MetroOutpostEnabled = ModConfig.MetroOutpostEnabled.Value,
         EnemyCountMultiplier = ModConfig.EnemyCountMultiplier.Value,
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
         EnemyDoubleHealth = ModConfig.EnemyDoubleHealth.Value,
@@ -1289,6 +1295,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.CitizenSettlementEnabled.Value = profile.CitizenSettlementEnabled;
             ModConfig.ForeignMercenariesEnabled.Value = profile.ForeignMercenariesEnabled;
             ModConfig.TradingPostCaravanEnabled.Value = profile.TradingPostCaravanEnabled;
+            ModConfig.MetroOutpostEnabled.Value = profile.MetroOutpostEnabled;
             ModConfig.EnemyCountMultiplier.Value = profile.EnemyCountMultiplier;
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
             ModConfig.EnemyDoubleHealth.Value = profile.EnemyDoubleHealth;
