@@ -64,7 +64,7 @@ internal static class PatchWorld_MetroOutpost
     private static GameObject _firePrefab;
     private static int _land = -1, _generation, _initialCoins;
     private static uint _revision, _remoteRevision, _purchaseId;
-    private static bool _host, _registered, _warned, _boarding, _fireSearched, _armApproved;
+    private static bool _host, _registered, _warned, _boarding, _fireSearched, _armApproved, _breachLockShook;
     private static float _breach, _nextDust, _nextScan, _nextSnapshot, _nextSite, _nextPrepare, _armDeadline, _remoteDeadline, _retryAt;
     private static Codec.Purchase? _arm, _pending, _remoteArm;
     private static Codec.Result? _armResult, _receipt;
@@ -146,7 +146,7 @@ internal static class PatchWorld_MetroOutpost
         if (_island.X.HasValue)
         {
             EnsureBuilding(_island.X.Value, _island.Variant);
-            if (_island.Breached) _breach = Policy.BreachDuration;
+            if (_island.Breached) { _breach = Policy.BreachDuration; _breachLockShook = true; }
             else if (_breach > 0 || k.castle != null && k.castle.level >= Castle.Level.Castle5 && NearPlayer(k, _island.X.Value))
             {
                 if (_breach == 0)
@@ -156,7 +156,15 @@ internal static class PatchWorld_MetroOutpost
                     var player = k.playerOne != null ? k.playerOne : k.playerTwo;
                     if (player != null) CameraMarshaller.Inst?.GetClosestCamera(player.transform)?.Shake(.08f, .65f, true);
                 }
+                float prevBreach = _breach;
                 _breach = Math.Min(Policy.BreachDuration, _breach + dt);
+                if (!_breachLockShook && prevBreach < 2.3f && _breach >= 2.3f)
+                {
+                    _breachLockShook = true;
+                    var player = k.playerOne != null ? k.playerOne : k.playerTwo;
+                    if (player != null && Math.Abs(player.transform.position.x - _island.X.Value) <= 12f)
+                        CameraMarshaller.Inst?.GetClosestCamera(player.transform)?.Shake(.055f, .28f, true);
+                }
                 if (Now >= _nextDust && _breach < 2.3f)
                 {
                     _nextDust = Now + .32f;
@@ -217,7 +225,7 @@ internal static class PatchWorld_MetroOutpost
         var wall = k.intactWall[left ? Side.Left : Side.Right];
         return wall != null && wall.activeInHierarchy ? wall.transform.position.x : k.campfirePosition + (left ? -1 : 1) * k.minKingdomExtents;
     }
-    private static bool NearPlayer(Kingdom k, float x) => new[] { k.playerOne, k.playerTwo }.Any(p => p != null && p.hasCrown && Math.Abs(p.transform.position.x - x) <= 12f);
+    private static bool NearPlayer(Kingdom k, float x) => new[] { k.playerOne, k.playerTwo }.Any(p => p != null && p.hasCrown && Math.Abs(p.transform.position.x - x) <= 7f);
     private static bool TrySite(Managers managers, Kingdom k, out float result)
     {
         result = 0; float center = k.campfirePosition;
@@ -753,12 +761,20 @@ internal static class PatchWorld_MetroOutpost
         if (state.HasSite)
         {
             EnsureBuilding(state.X, state.Variant);
+            if (_breach == 0 && state.Breach >= Policy.BreachDuration) _breachLockShook = true;
             if (_breach == 0 && state.Breach > 0 && state.Breach < Policy.BreachDuration)
             {
                 PlayBreachSound(state.X);
                 var player = KingdomNow?.playerTwo;
                 if (player != null && Math.Abs(player.transform.position.x - state.X) <= 12f)
                     CameraMarshaller.Inst?.GetClosestCamera(player.transform)?.Shake(.08f, .65f, true);
+            }
+            if (!_breachLockShook && _breach > 0 && _breach < 2.3f && state.Breach >= 2.3f)
+            {
+                _breachLockShook = true;
+                var player = KingdomNow?.playerTwo;
+                if (player != null && Math.Abs(player.transform.position.x - state.X) <= 12f)
+                    CameraMarshaller.Inst?.GetClosestCamera(player.transform)?.Shake(.055f, .28f, true);
             }
             _breach = state.Breach;
             Visuals.Breach(_building, _mound, state.Variant, state.Breach);
@@ -802,7 +818,7 @@ internal static class PatchWorld_MetroOutpost
         Visuals.Destroy(_building); Visuals.Destroy(_mound); _building = _mound = null;
         Visuals.ClearAll(); Enemies.Clear(); WireContacts.Clear(); Fires.Clear();
         ClearArm(); _remote = null; _remoteRevision = 0; RemoteFx.Clear();
-        _island = null; _layer = null; _land = -1; _boarding = false; _firePrefab = null; _fireSearched = false;
+        _island = null; _layer = null; _land = -1; _boarding = false; _firePrefab = null; _fireSearched = false; _breachLockShook = false;
         _breach = _nextDust = _nextScan = _nextSnapshot = _nextSite = _nextPrepare = 0;
     }
     internal static void Warn(Exception e)
