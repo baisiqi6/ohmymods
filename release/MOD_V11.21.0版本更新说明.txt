@@ -1,0 +1,63 @@
+Kingdom Enhanced Mod 11.21.0 — Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono（兼容 2.4.7）+ Android 2.5.3 / 2.5.4 全端正式版（《誓死坚守》联动：地铁前哨 · 现代突击步兵 · 战地工程兵 · 燃烧瓶借东风联动）
+
+本批基于 v11.20.1（27e5b0fb）至最新默认主干 origin/main @ acbc1df6 精确纳入的 2 笔已审合提交，发布全端 MINOR 正式版（4 份公开纯 Mod 正式包 + 升级版《MOD V11.21.0 玩法图鉴》HTML / PDF）。本批新增向后兼容的《誓死坚守》联动玩法，完全兼容旧存档与既有配置（桌面按世界独立配置由 101 扩至 102 项、ModConfig 共 114 项 Bind、角色缩放由 80 扩至 82 项、自动补货保持 15 类 20 通道；Android 配置由 120 扩至 121 项、Harmony Hook owners 由 595 扩至 610 + 5 条常规 ARM64 NativeDetour；内置资源因接入 9 张 32 PPU 定稿图集扩至桌面 367 / Android 121；共享联机总线由 Channel 1..19 扩至 Channel 1..20，新增 ChannelMetroOutpost = 20 且 Channel 1 同步 MetroOutpostEnabled）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.20.1 → v11.21.0。
+
+【发布矩阵与合规红线】
+- Windows 2.5.1–2.5.5 x64（IL2CPP，基于 2.5.5 Build 26092 底座）、Mac 2.5.3 Mono（Universal 2，兼容 2.4.7 Mono）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.5.4 纯 Mod（产物 A，versionCode=26034）同步发布，并随 Release 附带新版《MOD V11.21.0 玩法图鉴》（HTML / PDF）；
+- Android 2.5.3 与 2.5.4 两份纯 Mod 包通过编译期 [AssemblyMetadata("GameInteropVersion")] 与发版前 AdapterTests --strict --version <目标版本>（正向 3985/0、交叉 3984/1）双向校验严格分包（运行时无自动拒装拦截，请玩家务必按设备实际游戏版本手动选用对应压缩包，切勿混装）；
+- 私有签名 APK android-253-beta.17（基于 ca4d 2.5.3 底座与长期私钥 8d2067e5...）仅归档于本机与 Windows 私有归档目录，严禁上传 GitHub Release；严禁绕过 2.5.4 原厂 PairIP；
+- 全部 4 份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。
+
+一、本批核心更新内容（精确对应 v11.20.1..acbc1df6 共 2 笔提交）
+
+1. 《誓死坚守》联动——地铁前哨 + 现代突击步兵 + 专属战地工程兵 + 燃烧瓶借东风联动（#810 / PR #812，acbc1df6）：
+   - 独立开关（默认关闭，三端面板 + 分世界配置 + 联机同步）：
+     * 桌面 F5「世界」页（扩至 14 项）与 Android 悬浮面板「世界」页新增「地铁前哨（誓死坚守）」开关（MetroOutpostEnabled，默认关），开启后接入分世界独立配置与 Channel 1 CoopConfigSync 主客同步，前哨建造、招募与作战状态接入 Channel 20（ChannelMetroOutpost）。
+   - 石城解锁三款随机地铁前哨与一次性破土彩蛋：
+     * 主城升级至石城（Castle5）后，每座岛自动选址生成 1 座随机三款外观（Dir A / Dir B / Dir C）地铁前哨（接入原生 PayableBlocker 占位防与商店冲突）；
+     * 佩戴皇冠的君主首次靠近前哨 7u 范围内触发一次性 3.1s 破土而出彩蛋：开场与 2.3s 落位二段相机微震、裂地土堆与扬尘特效、熄灯建筑体两段机械顿挫顶出、应急黄灯点亮后土堆自动下沉露出完整沙袋地基与两侧招募木牌。
+   - 现代突击步兵（mod.metro_trooper，9 币，4 HP，上限 4 人/岛，随船 2 人）：
+     * 步枪火力：1 伤 × 5 连发点射 × 10 发弹匣（射程 10u，常规换弹 2.2s，受工程兵补给时缩至 1.76s）；
+     * 燃烧瓶与孔明「借东风」无缝联动：墙外 5u 内聚集 4 名及以上敌人或 2u 内出现重型怪时投掷燃烧瓶（常规冷却 20s，补给下 16s），落地复用原版 OilBarrel.damagingAreaPrefab 地面火带并通过 ZhugeEastWindRuntime.BeginExternalFire / EndExternalFire 无缝接入诸葛亮「借东风」风势扩散；
+   - 专属战地工程兵（mod.metro_engineer，8 币，4 HP，上限 2 人/岛，随船 2 人）：
+     * 战斗抢修不占原版工匠槽位：外墙受损时冲锋至墙内侧，以电焊（拉下护目镜 + 蓝白弧光）与镐击交替每 0.8s 为外墙恢复 +1 HP 直至满血；
+     * 白昼架设减速铁丝网：白昼无威胁时持工兵铲在最外墙外侧 1.6u 处挖坑拉网（100 HP，0 伤害但接触期间持续施加 0.625× 减速、单次持续 0.35s；每名敌人每 1s 结算一次磨损：普通怪 5 HP、重型怪 25 HP，当日被拆毁后次日白昼自动重拉）；
+     * 弹药补给增益：每 10s 为同侧 4u 内突击步兵抛送弹药补给箱，提供 12s 换弹速度与燃烧瓶冷却 -20% 增益；
+     * 跨岛随船编组：换岛乘船时最多携带 2 名突击步兵 + 2 名战地工程兵，且抵达尚未升级石城的新岛后即可直接投入防守与修墙。
+   - 白昼休闲动作、体型缩放与 9 张 32 PPU 定稿图集：
+     * 双兵种在白昼无威胁时均具备随机 LeisureA / LeisureB 休闲动作；
+     * 接入 F5「缩放」与 Android「体型」页（全目录由 80 项扩至 82 项：mod.metro_trooper「现代突击步兵」、mod.metro_engineer「战地工程兵」）；
+     * 内置 9 张 32 PPU 定稿像素图集（建筑三款亮/暗态、裂地土堆、扬尘、铁丝网三态、燃烧瓶抛射、电焊弧光、补给图标、突击步兵 8×6 动作帧、工程兵 8×6 动作帧，无自绘火带）。
+
+2. 三界三线并发与地下地铁世界初步设计草案（#810 / PR #811，5709efa3）：
+   - 仓库新增 docs/development/three-realms-metro-design.md，记录后续地下地铁世界架构构想（纯设计文档，不影响现有玩法）。
+
+二、四份公开纯 Mod 包与图鉴安装升级指引（操作前务必先备份存档与配置）
+
+【A. Windows 2.5.1–2.5.5 x64（KingdomEnhancedMod_v11.21.0_Windows251-255_x64.zip）】
+1. 完全退出游戏，备份存档及 BepInEx\config\。
+2. 若游戏刚通过 Steam 更新至 2.5.3 / 2.5.5：先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 目录，再将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）；游戏本体未变且已装旧版者直接解压覆盖即可。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.21.0 build=11.21.0。
+
+【B. Mac 2.5.3 Mono（兼容 2.4.7，KingdomEnhancedMod_v11.21.0_Mac253_Mono.zip）】
+1. 仅适用于 Mac 2.5.3 或 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录再迁回个人配置（绝不修改 .app）。
+2. 浏览器下载后仅对 3 个入口文件非递归解除 Gatekeeper 隔离：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.21.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.21.0 build=11.21.0 loading...。
+
+【C. Android 2.5.3 纯 Mod（产物 A：KingdomEnhancedMod_v11.21.0_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）！切勿装入 2.5.4 设备。
+- 完全退出游戏后将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+
+【D. Android 2.5.4 纯 Mod（产物 A：KingdomEnhancedMod_v11.21.0_Android254_PureMod.zip）】
+- 仅适用于已自行配置兼容 LemonLoader 的 Android 2.5.4（versionCode=26034）设备！切勿装入 2.5.3 设备。
+- 本公开包严格仅含 2.5.4 纯 Mod DLL 与校验说明（不含游戏 APK、LemonLoader 或任何 PairIP 绕过组件）；部署路径同上。
+
+【E. 视觉玩法图鉴】
+- 随 GitHub Release v11.21.0 同步提供离线《MOD_V11.21.0玩法图鉴.html》（新增第 01 章《誓死坚守》联动地铁前哨、三款建筑与双兵种 32 PPU 实机动图及全分区更新表）与《MOD_V11.21.0玩法图鉴.pdf》（高清静态版）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口：四路 Release 构建（mac253-mono / win255 / android253 / android254 全 0W/0E）、83 套现役核心回归全过（含 metro-outpost 1231 断言、role-scale-tab 27/27、world-config-profiles 38/38、coop-config-sync 13/0、zhuge-kongming-eastwind 24/24、mod-panel-layout 10/10、MonoCompatTests 17/17、AdapterTests --strict --version <目标版本> 2.5.3 & 2.5.4 双版正向 3985/0 与双向交叉版本校验拦截 3984/1 等）、零游戏文件泄漏扫描及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式合入 main 后，须基于最终合入 SHA 干净重建全部 5 份产物（4 份公开纯 Mod ZIP + 私有 android-253-beta.17 APK）与终版图鉴，逐包核验 DLL 元数据精确匹配 11.21.0+<最终合入SHA>、内置资源保持桌面 367 / Android 121、Mac 严格 4 DLL / 0 冲突 shim 及隔离洁净解包冷启冒烟后再打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.21.0 与 RELEASE_MANIFEST_v11.21.0_*.json 为准。
+- 持续观察与既定边界：地铁前哨跨端联机长局实玩、Android 90/120 FPS 不同厂商高刷屏表现、Android 2.5.4 纯 Mod 真机实测、Intel x86_64 实体 Mac 及既定仅单机边界（十金币天朝宫廷、自动上门收税、普通弩手/英雄弓手举旗后排在线扩编）均持续观察。
