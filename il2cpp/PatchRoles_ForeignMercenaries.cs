@@ -27,6 +27,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
     private static readonly List<Unit> Units = new();
     private static readonly List<Threat> Enemies = new();
     private static readonly List<Threat> Targets = new();
+    private static readonly MercKnockbackTracker KnockbackCooldowns = new();
     private static readonly HashSet<int> _boardedIds = new();
     private static readonly Dictionary<int, Codec.Entity> Remote = new();
     private static readonly Dictionary<int, Unit> Mirrors = new();
@@ -250,9 +251,10 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
             if (arrived) managers.game.TriggerSave();
         }
         _available = _boardedIds.Count == 0;
-        if (Units.Count > 0 && now >= _nextScan)
+        if ((Units.Count > 0 || KnockbackCooldowns.Count > 0) && now >= _nextScan)
         {
-            Scan(managers);
+            if (Units.Count > 0) Scan(managers);
+            KnockbackCooldowns.PruneExpired(now);
             _nextScan = now + 0.12f;
         }
         _activeWarcryCount = 0;
@@ -373,7 +375,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
                     {
                         u.Left = live.x < u.X;
                         State(u, MercAnimState.Attack);
-                        Strike(u, counter with { X = live.x, Y = live.y }, spec.Damage, DamageSource.Bolt, 3f);
+                        Strike(u, counter with { X = live.x, Y = live.y }, spec.Damage, DamageSource.Bolt, spec.Push, now);
                     }
                     else State(u, MercAnimState.Alert);
                 }
@@ -449,7 +451,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
                 u.Left = threat.X < u.X;
                 State(u,MercAnimState.Special);
                 Emit(MercFx.Parry,u,threat.X,threat.Y,now);
-                Push(u,threat,6f);
+                Push(u,threat,Policy.ParryKnockback,now);
                 u.CounterTarget = threat;
                 continue;
             }
@@ -467,36 +469,46 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         }
     }
 
-    private static void Strike(Unit u, Threat target, int damage, DamageSource source, float push)
+    private static void Strike(Unit u, Threat target, int damage, DamageSource source, float push, float now)
     {
         if (!Alive(target.Damageable) || !target.Damageable.IsDamagedBy(source)) return;
         if (CombatDamage.Submit(target.Damageable,damage,u.View.gameObject,source) != CombatDamageResult.Submitted
-            || !Alive(target.Damageable) || push <= 0) return;
-        Push(u,target,push);
+            || !Alive(target.Damageable) || !(push > 0f)) return;
+        Push(u,target,push,now);
     }
-    private static void Push(Unit u, Threat target, float push)
+    private static bool IsHeavyEnemy(Enemy enemy)
     {
-        if (!Alive(target.Damageable)) return;
-        var velocity = new Vector2(target.X >= u.X ? push : -push,0.5f);
+        if (enemy == null) return true;
+#if IL2CPP
+        var type = enemy._type;
+#else
+        var type = enemy.Type;
+#endif
+        return Policy.IsKnockbackImmune(enemy.GetComponent<Boss>() != null, enemy.GetComponent<Crusher>() != null, (int)type);
+    }
+    private static void Push(Unit u, Threat target, float push, float now)
+    {
+        if (target.Enemy == null || !Alive(target.Damageable) || !(push > 0f) || !float.IsFinite(push) || !float.IsFinite(now)) return;
+        bool heavy = IsHeavyEnemy(target.Enemy);
+        if (heavy) return;
         var troll = target.Enemy.GetComponent<Troll>();
-        if (troll != null) { troll.OnPush(velocity); return; }
-        var crusher = target.Enemy.GetComponent<Crusher>();
-        if (crusher != null) { crusher.OnPush(velocity); return; }
-        var boss = target.Enemy.GetComponent<Boss>();
-        if (boss != null) { boss.OnPush(velocity); return; }
-        var rb = target.Enemy.GetComponent<Rigidbody2D>();
-        if (rb != null) rb.AddForce(velocity,ForceMode2D.Impulse);
+        var rb = troll == null ? target.Enemy.GetComponent<Rigidbody2D>() : null;
+        if (troll == null && rb == null) return;
+        if (!KnockbackCooldowns.TryConsume(target.Enemy.Pointer, heavy, push, now)) return;
+        var velocity = new Vector2(target.X >= u.X ? push : -push, 0.5f);
+        if (troll != null) troll.OnPush(velocity);
+        else rb.AddForce(velocity, ForceMode2D.Impulse);
     }
     private static void Attack(Unit u, Threat target, MercCombatSpec spec, float now)
     {
         switch (u.Record.Kind)
         {
             case ForeignMercenaryKind.SultanCannoneer:
-                Strike(u,target,spec.Damage,DamageSource.BoulderFriendly,5f);
+                Strike(u,target,spec.Damage,DamageSource.BoulderFriendly,spec.Push,now);
                 foreach (var e in Enemies)
                     if (e.Damageable != target.Damageable && Alive(e.Damageable)
                         && Policy.InRadius(e.X-target.X,e.Y-target.Y,spec.SplashRadius))
-                        Strike(u,e,spec.SplashDamage,DamageSource.BoulderFriendly,4f);
+                        Strike(u,e,spec.SplashDamage,DamageSource.BoulderFriendly,spec.SplashPush,now);
                 Emit(MercFx.Cannon,u,target.X,target.Y,now);
                 break;
             case ForeignMercenaryKind.HeavyCrossbow:
@@ -505,20 +517,20 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
                     if (Alive(e.Damageable) && Mathf.Abs(e.Y-target.Y) < 0.8f && Mathf.Abs(e.X-u.X) <= spec.Range
                         && (e.X < u.X) == u.Left) Targets.Add(e);
                 Targets.Sort((a,b) => Mathf.Abs(a.X-u.X).CompareTo(Mathf.Abs(b.X-u.X)));
-                for (int i = 0; i < Math.Min(spec.Pierce,Targets.Count); i++) Strike(u,Targets[i],spec.Damage,DamageSource.Bolt,1.5f);
+                for (int i = 0; i < Math.Min(spec.Pierce,Targets.Count); i++) Strike(u,Targets[i],spec.Damage,DamageSource.Bolt,spec.Push,now);
                 Emit(MercFx.Bolt,u,u.X+(u.Left?-spec.Range:spec.Range),target.Y,now);
                 break;
             case ForeignMercenaryKind.EasternGeneral:
                 foreach (var e in Enemies)
                     if (Alive(e.Damageable) && (e.X < u.X) == u.Left && Policy.InRadius(e.X-u.X,e.Y-u.Y,spec.SplashRadius))
-                        Strike(u,e,spec.Damage,DamageSource.Knight,5f);
+                        Strike(u,e,spec.Damage,DamageSource.Knight,spec.Push,now);
                 break;
             case ForeignMercenaryKind.LineMusketeer:
-                Strike(u,target,spec.Damage,DamageSource.Bolt,5f);
+                Strike(u,target,spec.Damage,DamageSource.Bolt,spec.Push,now);
                 Emit(MercFx.Musket,u,target.X,target.Y,now);
                 break;
             default:
-                Strike(u,target,spec.Damage,DamageSource.Bolt,3f);
+                Strike(u,target,spec.Damage,DamageSource.Bolt,spec.Push,now);
                 break;
         }
     }
@@ -605,6 +617,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         foreach (var unit in Units) ForeignMercenaryVisuals.Destroy(unit.View);
         foreach (var unit in Mirrors.Values) ForeignMercenaryVisuals.Destroy(unit.View);
         Units.Clear(); Mirrors.Clear(); Enemies.Clear(); Targets.Clear(); _boardedIds.Clear();
+        KnockbackCooldowns.Clear();
         ForeignMercenaryVisuals.ClearAll(); ResetRemote();
         _activeWarcryCount = 0; _land = -1; _layer = null; _campaign = null;
         _nextScan = _nextSnapshot = _nextReference = 0f;
