@@ -23,6 +23,7 @@ internal static class MobileWorldMenu
     private static readonly Action ToggleFastBuild = ModConfig.ToggleFastBuild;
     private static readonly Action ToggleForeignMercenaries = ModConfig.ToggleForeignMercenaries;
     private static readonly Action ToggleTradingPostCaravan = ModConfig.ToggleTradingPostCaravan;
+    private static readonly Action ToggleMetroOutpost = ModConfig.ToggleMetroOutpost;
     private static readonly Action ToggleCitizenSettlement = ModConfig.ToggleCitizenSettlement;
     private static readonly Action ToggleFarmPasture = ModConfig.ToggleFarmPasture;
     private static readonly Action ToggleBoatCapacity = ModConfig.ToggleBoatCapacity;
@@ -63,6 +64,8 @@ internal static class MobileWorldMenu
         panel.Toggle("外国雇佣兵", ModConfig.ForeignMercenariesEnabled.Value, "五种独立佣兵，每种最多两名随船。", ToggleForeignMercenaries);
         panel.Toggle("商站与商队", ModConfig.TradingPostCaravanEnabled.Value,
             "重建商站、派遣商队赚取金币，并在原址传送门开设集市。", ToggleTradingPostCaravan);
+        panel.Toggle("地铁前哨（誓死坚守）", ModConfig.MetroOutpostEnabled.Value,
+            "石城解锁地铁前哨与现代战术小队。", ToggleMetroOutpost);
         panel.Toggle("国民厅三阶段聚落进化", ModConfig.CitizenSettlementEnabled.Value,
             "国民厅可升级为村庄与城镇，增加招募容量并开放水井。", ToggleCitizenSettlement);
         panel.Toggle("农牧渔饲养场", ModConfig.FarmPastureEnabled.Value,

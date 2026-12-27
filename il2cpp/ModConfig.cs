@@ -79,6 +79,7 @@ public static class ModConfig
     public static ConfigEntry<bool> ForeignMercenariesEnabled;
     public static ConfigEntry<bool> CitizenSettlementEnabled;
     public static ConfigEntry<bool> TradingPostCaravanEnabled;
+    public static ConfigEntry<bool> MetroOutpostEnabled;
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<bool> EnemyDoubleHealth;
@@ -277,6 +278,7 @@ public static class ModConfig
         ForeignMercenariesEnabled = config.Bind("Roles", "ForeignMercenariesEnabled", true, "外国雇佣兵");
         TradingPostCaravanEnabled = config.Bind("World", "TradingPostCaravanEnabled", true,
             "商站、陆运商队和原址传送门集市。");
+        MetroOutpostEnabled = config.Bind("World", "MetroOutpostEnabled", false, "地铁前哨（誓死坚守）");
         CitizenSettlementEnabled = config.Bind("World", "CitizenSettlementEnabled", true,
             "国民厅三阶段聚落进化：石器村庄、铁器城镇与水井。");
         FarmPastureEnabled = config.Bind("World", "FarmPastureEnabled", true,

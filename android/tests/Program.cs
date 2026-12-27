@@ -1014,7 +1014,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 116, "all other 116 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 117, "all other 117 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -1106,7 +1106,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 12, 12 }
             : new[] { 15, 15, 15, 15, 15, 15, 12, 12 }, 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 118, "Initialize creates 118 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 119, "Initialize creates 119 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1478,6 +1478,11 @@ internal static class Program
         Config.ToggleCitizenSettlement();
         Checks.Check(Config.CitizenSettlementEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
             "Citizen settlement toggles ON and saves");
+        Checks.Check(!Config.MetroOutpostEnabled.Value && MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/MetroOutpostEnabled default=False"), "Metro outpost defaults OFF");
+        Config.ToggleMetroOutpost();
+        Checks.Check(Config.MetroOutpostEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "Metro outpost toggles ON and saves");
+        Config.ToggleMetroOutpost();
+        Checks.Check(!Config.MetroOutpostEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "Metro outpost toggles OFF and saves");
         Checks.Check(Config.TradingPostCaravanEnabled.Value && MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/TradingPostCaravanEnabled default=True"), "Trading post defaults ON");
         Config.ToggleTradingPostCaravan();
         Checks.Check(!Config.TradingPostCaravanEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "Trading post toggles OFF and saves");
@@ -1497,7 +1502,7 @@ internal static class Program
                 $"Greed Hurler day {current} advances to {next} and saves once");
         }
 
-        Checks.Check(saves - initialSaves == 107, "107 setting actions produced 107 saves");
+        Checks.Check(saves - initialSaves == 109, "109 setting actions produced 109 saves");
         WorkerSpeedToggleChecks();
     }
 
@@ -1933,6 +1938,8 @@ internal static class MenuChecks
             && menus["MobileWorldMenu.cs"].Contains("ToggleForeignMercenaries"), "world menu exposes foreign mercenaries toggle");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"国民厅三阶段聚落进化\", ModConfig.CitizenSettlementEnabled.Value")
             && menus["MobileWorldMenu.cs"].Contains("ToggleCitizenSettlement"), "world menu exposes the citizen settlement toggle");
+        Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"地铁前哨（誓死坚守）\", ModConfig.MetroOutpostEnabled.Value")
+            && menus["MobileWorldMenu.cs"].Contains("ToggleMetroOutpost"), "world menu exposes metro outpost");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"商站与商队\", ModConfig.TradingPostCaravanEnabled.Value")
             && menus["MobileWorldMenu.cs"].Contains("ToggleTradingPostCaravan"), "world menu exposes trading post caravans");
         var egyptMenu = menus["MobileWorldMenu.cs"];
@@ -3694,7 +3701,7 @@ internal static class ArtifactChecks
             { "android/MobileModPanel.cs", "f73b66faab955a4278835171e5bcf34bd3bed6c1646984996de837b14182e95e" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "506e37a73d36ef56375df7551fcd30a8a38c1aa790f8188bfa719ce22b4c4b37" },
+            { "android/MobileWorldMenu.cs", "9e8281f1b41d8ae91ca7e79ef15d691d06281cb7d709d723e7a964fd10781d5e" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -4238,7 +4245,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 556 : isAndroid245 ? 596 : 595;
+        int expectedOwnerCount = !hasLurkerHooks ? 571 : isAndroid245 ? 611 : 610;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -4278,6 +4285,21 @@ internal static class ArtifactChecks
             ("ForeignMercenaryPersistence+ChallengeDeleteRoutinePatch", 1, false),
             ("ForeignMercenaryPersistence+VoyageDepartPatch", 1, false),
             ("ForeignMercenaryPersistence+VoyageArrivePatch", 1, false),
+            ("MetroOutpostPersistence+IslandSavePatch", 1, false),
+            ("MetroOutpostPersistence+IslandDeletePatch", 1, false),
+            ("MetroOutpostPersistence+WorldUnloadPatch", 1, false),
+            ("MetroOutpostPersistence+PrefsPreparePatch", 1, false),
+            ("MetroOutpostPersistence+CampaignCreatePatch", 1, false),
+            ("MetroOutpostPersistence+CampaignSlotPatch", 1, false),
+            ("MetroOutpostPersistence+CampaignDeleteAsyncPatch", 1, false),
+            ("MetroOutpostPersistence+CampaignDeleteRoutinePatch", 1, false),
+            ("MetroOutpostPersistence+ChallengeDeletePatch", 1, false),
+            ("MetroOutpostPersistence+ChallengeDeleteRoutinePatch", 1, false),
+            ("MetroOutpostPersistence+VoyageDepartPatch", 1, false),
+            ("MetroOutpostPersistence+VoyageArrivePatch", 1, false),
+            ("PatchWorld_MetroOutpost+WalletSendSuckPatch", 1, false),
+            ("PatchWorld_MetroOutpost+PaymentHooks", 4, false),
+            ("PatchWorld_MetroOutpost+EnemyAttackPatch", 1, false),
             ("PatchRoles_ForeignMercenaries+WarcryDamagePatch", 1, false),
             ("PatchRoles_ForeignMercenaries+BossBashPatch", 1, false),
             ("CitizenSettlementPersistence+IslandSavePatch", 1, false),

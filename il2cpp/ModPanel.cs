@@ -595,7 +595,7 @@ public class ModPanel : MonoBehaviour
 #else
         CategoryPopulation => 3,
 #endif
-        CategoryWorld => 7,
+        CategoryWorld => 8,
         CategoryCombat => 3,
         CategoryArtefacts => 12,
         CategoryAutoRestock => 15,
@@ -670,6 +670,8 @@ public class ModPanel : MonoBehaviour
                 break;
             case CategoryWorld:
                 Section(ref y, width, "岛屿经营");
+                Toggle(ref y, width, "地铁前哨（誓死坚守）", ModConfig.MetroOutpostEnabled,
+                    "石城解锁地铁前哨，招募现代突击步兵和战地工程兵。");
                 Toggle(ref y, width, "商站与商队", ModConfig.TradingPostCaravanEnabled,
                     "重建商站、派遣商队赚取金币，并在原址传送门开设集市。");
                 Toggle(ref y, width, "国民厅三阶段聚落进化", ModConfig.CitizenSettlementEnabled,

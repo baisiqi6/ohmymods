@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../il2cpp/MetroOutpostPolicy.cs" Link="Production/MetroOutpostPolicy.cs" />
+    <Compile Include="../../il2cpp/MetroOutpostSync.cs" Link="Production/MetroOutpostSync.cs" />
+    <None Include="../../il2cpp/Assets/Metro*.png" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
