@@ -4,6 +4,7 @@ using Policy = KingdomEnhancedMod.ForeignMercenaryPolicy;
 using Codec = KingdomEnhancedMod.ForeignMercenarySync;
 
 Action[] tests = { Catalog, Geometry, Animation, Formation, SpawnBounds, ShoveBounds, Cannon, Crossbow, General, Musketeer, Samurai, HitAndRecovery,
+    KnockbackSpecs, HeavyEnemyImmunity, KnockbackTiming, KnockbackInvalidInputs, KnockbackCleanup,
     Voyage, VoyageFullDestination, ReloadSpecial, SaveRows, BadSaveRows, Snapshot, InvalidSnapshots, Effects };
 int failed = 0;
 foreach (var test in tests)
@@ -144,6 +145,99 @@ static void Samurai()
     var s=Policy.Combat(ForeignMercenaryKind.SengokuSamurai);
     Check(s.HP==7 && s.Damage==6 && s.Range==2.4f && Policy.ParryCooldown==3.5f,"parry and counter");
     Check(Policy.Frames(MercAnimState.Special)==(24,6) && Policy.Frames(MercAnimState.Attack)==(16,8),"counter states");
+}
+static void KnockbackSpecs()
+{
+    foreach (var (kind, push, splashPush) in new[] {
+        (ForeignMercenaryKind.SultanCannoneer, 1.8f, 1.0f),
+        (ForeignMercenaryKind.HeavyCrossbow, 0f, 0f),
+        (ForeignMercenaryKind.EasternGeneral, 1.5f, 0f),
+        (ForeignMercenaryKind.LineMusketeer, 0f, 0f),
+        (ForeignMercenaryKind.SengokuSamurai, 0f, 0f) })
+    {
+        var spec = Policy.Combat(kind);
+        Check(spec.Push == push && spec.SplashPush == splashPush, $"{kind} knockback");
+    }
+    Check(Policy.ParryKnockback == 3.5f && Policy.KnockbackCooldown == 2.5f, "knockback constants");
+}
+static void HeavyEnemyImmunity()
+{
+    foreach (int type in new[] { 5, 6, 8, 9, 10 })
+    {
+        Check(Policy.IsHeavyEnemyType(type), $"heavy type {type}");
+        Check(Policy.IsKnockbackImmune(false, false, type), $"type-only immunity {type}");
+    }
+    foreach (int type in new[] { 0, 1, 2, 4, 7, 11, 12, 14, -1, int.MaxValue })
+    {
+        Check(!Policy.IsHeavyEnemyType(type), $"non-heavy type {type}");
+        Check(!Policy.IsKnockbackImmune(false, false, type), $"non-heavy enemy {type}");
+        Check(Policy.IsKnockbackImmune(true, false, type), $"Boss component immunity {type}");
+        Check(Policy.IsKnockbackImmune(false, true, type), $"Crusher component immunity {type}");
+    }
+}
+static void KnockbackTiming()
+{
+    var tracker = new MercKnockbackTracker();
+    var first = new IntPtr(1);
+    var second = new IntPtr(2);
+    Check(tracker.TryConsume(first, false, 1.8f, 10f), "first push succeeds");
+    Check(!tracker.TryConsume(first, false, 1.0f, 10f), "same-frame push blocked");
+    Check(!tracker.TryConsume(first, false, 1.5f, 11f), "one-second push blocked");
+    Check(tracker.TryConsume(second, false, 1.8f, 11f), "second enemy independent");
+    Check(!tracker.TryConsume(first, false, 3.5f, 12.49f), "push before expiry blocked");
+    Check(tracker.TryConsume(first, false, 1.8f, 12.5f), "expiry boundary succeeds without extension");
+    Check(!tracker.TryConsume(second, false, 1.0f, 12.5f), "second enemy still immune");
+    Check(!tracker.TryConsume(first, false, 1.5f, 13.5f), "new cooldown active");
+    Check(tracker.TryConsume(second, false, 1.0f, 13.5f), "second enemy expiry boundary");
+    Check(tracker.Count == 2, "one entry per enemy");
+}
+static void KnockbackInvalidInputs()
+{
+    var tracker = new MercKnockbackTracker();
+    var target = new IntPtr(1);
+    var invalid = new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity };
+    void RejectInvalid(float now, int count)
+    {
+        Check(!tracker.TryConsume(IntPtr.Zero, false, 1f, now), "zero key rejected");
+        Check(!tracker.TryConsume(target, true, 1f, now), "heavy enemy rejected");
+        foreach (float push in invalid.Concat(new[] { 0f, -1f }))
+            Check(!tracker.TryConsume(target, false, push, now), $"invalid push {push}");
+        foreach (float time in invalid)
+            Check(!tracker.TryConsume(target, false, 1f, time), $"invalid time {time}");
+        Check(tracker.Count == count, "invalid input leaves tracker count unchanged");
+    }
+    RejectInvalid(10f, 0);
+    Check(tracker.TryConsume(target, false, 1f, 10f), "invalid inputs do not consume first push");
+    RejectInvalid(11f, 1);
+    Check(!tracker.TryConsume(target, false, 1f, 11f), "invalid inputs do not erase active cooldown");
+    RejectInvalid(12.5f, 1);
+    Check(tracker.TryConsume(target, false, 1f, 12.5f), "invalid inputs do not extend or consume expired cooldown");
+}
+static void KnockbackCleanup()
+{
+    var tracker = new MercKnockbackTracker();
+    var first = new IntPtr(1);
+    var second = new IntPtr(2);
+    var third = new IntPtr(3);
+    tracker.PruneExpired(10f);
+    Check(tracker.Count == 0, "empty prune");
+    Check(tracker.TryConsume(first, false, 1f, 10f), "first cleanup entry");
+    Check(tracker.TryConsume(second, false, 1f, 9f), "second cleanup entry");
+    Check(tracker.TryConsume(third, false, 1f, 11f), "third cleanup entry");
+    foreach (float now in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        tracker.PruneExpired(now);
+        Check(tracker.Count == 3, "non-finite prune ignored");
+    }
+    tracker.PruneExpired(11f);
+    Check(tracker.Count == 3, "active entries retained");
+    tracker.PruneExpired(12.5f);
+    Check(tracker.Count == 1 && !tracker.TryConsume(third, false, 1f, 12.5f), "expired entries removed, active entry retained");
+    Check(tracker.TryConsume(first, false, 1f, 12.5f), "pruned key reusable");
+    tracker.Clear();
+    Check(tracker.Count == 0 && tracker.TryConsume(third, false, 1f, 12.5f), "clear resets cooldowns");
+    tracker.PruneExpired(15f);
+    Check(tracker.Count == 0, "last entry pruned at expiry");
 }
 static void HitAndRecovery()
 {

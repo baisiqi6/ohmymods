@@ -9,7 +9,7 @@ internal enum MercAnimState : byte { Idle, Walk, Attack, Special, Hit, Run, Leis
 internal enum MercSide : byte { Left, Right }
 
 internal readonly record struct MercCombatSpec(int HP, int Shield, float Range, int Damage, float Cooldown,
-    float SplashRadius = 0, int SplashDamage = 0, int Pierce = 1);
+    float SplashRadius = 0, int SplashDamage = 0, int Pierce = 1, float Push = 0, float SplashPush = 0);
 internal readonly record struct MercRecord(string Campaign, int Land, int Id, ForeignMercenaryKind Kind,
     MercSide Side, int HP, int Shield);
 internal readonly record struct MercHit(MercRecord Record, bool Parried);
@@ -22,16 +22,21 @@ internal static class ForeignMercenaryPolicy
         RunCycleDistance = 1.55f, ShieldDelay = 8f, ShieldInterval = 4f, WarcryCooldown = 12f,
         WarcryDuration = 6f, WarcryRadius = 6f, WarcryAttackMultiplier = 1.35f, WarcryDamageMultiplier = 0.65f,
         ParryCooldown = 3.5f;
+    internal const float ParryKnockback = 3.5f;
+    internal const float KnockbackCooldown = 2.5f;
     private static readonly MercCombatSpec[] CombatTable = {
-        new(5, 0, 8.5f, 5, 3.2f, 2.6f, 3),
-        new(4, 2, 11.5f, 3, 2.5f, Pierce: 3),
-        new(10, 1, 2.6f, 5, 1.7f, 3f, 5),
-        new(4, 0, 11f, 4, 2.1f),
-        new(7, 0, 2.4f, 6, 1.5f)
+        new(5, 0, 8.5f, 5, 3.2f, 2.6f, 3, Push: 1.8f, SplashPush: 1.0f),
+        new(4, 2, 11.5f, 3, 2.5f, Pierce: 3, Push: 0f),
+        new(10, 1, 2.6f, 5, 1.7f, 3f, 5, Push: 1.5f),
+        new(4, 0, 11f, 4, 2.1f, Push: 0f),
+        new(7, 0, 2.4f, 6, 1.5f, Push: 0f)
     };
 
     internal static bool ValidKind(ForeignMercenaryKind kind) => (byte)kind < ForeignMercenaryCatalog.Count;
     internal static MercCombatSpec Combat(ForeignMercenaryKind kind) => CombatTable[(int)kind];
+    internal static bool IsHeavyEnemyType(int enemyType) => enemyType is 5 or 6 or 8 or 9 or 10;
+    internal static bool IsKnockbackImmune(bool hasBossComponent, bool hasCrusherComponent, int enemyType)
+        => hasBossComponent || hasCrusherComponent || IsHeavyEnemyType(enemyType);
     internal static bool ValidHealth(ForeignMercenaryKind kind, int hp, int shield)
         => ValidKind(kind) && hp > 0 && hp <= Combat(kind).HP && shield >= 0 && shield <= Combat(kind).Shield;
     internal static (int X, int Y) FrameOrigin(int frame)
@@ -121,6 +126,33 @@ internal static class ForeignMercenaryPolicy
         }
         return (carried.ToArray(), remaining.ToArray());
     }
+}
+
+internal sealed class MercKnockbackTracker
+{
+    private readonly Dictionary<IntPtr, float> _immuneUntil = new();
+    internal int Count => _immuneUntil.Count;
+
+    internal bool TryConsume(IntPtr targetKey, bool heavyImmune, float push, float now)
+    {
+        if (targetKey == IntPtr.Zero || heavyImmune || !(push > 0f) || !float.IsFinite(push) || !float.IsFinite(now))
+            return false;
+        if (_immuneUntil.TryGetValue(targetKey, out float until) && now < until) return false;
+        _immuneUntil[targetKey] = now + ForeignMercenaryPolicy.KnockbackCooldown;
+        return true;
+    }
+
+    internal void PruneExpired(float now)
+    {
+        if (_immuneUntil.Count == 0 || !float.IsFinite(now)) return;
+        List<IntPtr> expired = null;
+        foreach (var pair in _immuneUntil)
+            if (now >= pair.Value) (expired ??= new()).Add(pair.Key);
+        if (expired == null) return;
+        foreach (var key in expired) _immuneUntil.Remove(key);
+    }
+
+    internal void Clear() => _immuneUntil.Clear();
 }
 
 internal sealed class ForeignMercenarySaveDocument
