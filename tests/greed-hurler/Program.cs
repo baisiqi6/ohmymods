@@ -342,7 +342,7 @@ static void PngHeaders()
         Equal((byte)8, png[24]);
         Equal((byte)6, png[25]);
         if (name == "GreedHurlerAtlas.png")
-            Equal("344fc1992118f2b3f6aa526409891896ad9a0160ba1ef5126aec88fe8411f225",
+            Equal("7d0477b5cdb8bcc6f9c5f59bb00ee377a587e873620af70920970ee8a5bcc094",
                 Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant());
     }
 }
