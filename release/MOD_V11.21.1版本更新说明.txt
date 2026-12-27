@@ -1,0 +1,54 @@
+Kingdom Enhanced Mod 11.21.1 — Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono（兼容 2.4.7）+ Android 2.5.3 / 2.5.4 全端修订版（外域雇佣兵击退平衡修复 + 巨臂抛掷怪纯原稿 32 PPU 重修与独立水平握拳砸墙）
+
+本批基于 v11.21.0（8c902261）至最新默认主干 origin/main @ 20e9585d 精确纳入的 2 笔已审合提交，发布全端 PATCH 修订版（4 份公开纯 Mod 正式包 + 更新版《MOD V11.21.1 玩法图鉴》HTML / PDF）。本批全部为战斗平衡修复与像素美术重修，无新增玩法开关、完全兼容旧存档与既有配置（桌面按世界独立配置保持 102 项、ModConfig 保持 114 项 Bind、角色缩放保持 82 项、自动补货保持 15 类 20 通道；Android 配置保持 121 项、Harmony Hook owners 保持 610 + 5 条常规 ARM64 NativeDetour；内置资源保持桌面 367 / Android 121；共享联机总线保持 Channel 1..20，Channel 1 同步 99 项分世界玩法配置与同步全局项、保留 3 项客机本地 HUD）。按 VERSIONING.md 整批最高变更类型递增一次 PATCH：v11.21.0 → v11.21.1。
+
+【发布矩阵与合规红线】
+- Windows 2.5.1–2.5.5 x64（IL2CPP，基于 2.5.5 Build 26092 底座）、Mac 2.5.3 Mono（Universal 2，兼容 2.4.7 Mono）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.5.4 纯 Mod（产物 A，versionCode=26034）同步发布，并随 Release 附带同步刷新新版巨臂怪动图与佣兵击退表的《MOD V11.21.1 玩法图鉴》（HTML / PDF）；
+- Android 2.5.3 与 2.5.4 两份纯 Mod 包通过编译期 [AssemblyMetadata("GameInteropVersion")] 与发版前 AdapterTests --strict --version <目标版本>（正向 3985/0、交叉 3984/1）双向校验严格分包（运行时无自动拒装拦截，请玩家务必按设备实际游戏版本手动选用对应压缩包，切勿混装）；
+- 私有签名 APK android-253-beta.18（基于 ca4d 2.5.3 底座与长期私钥 8d2067e5...）仅归档于本机与 Windows 私有归档目录，严禁上传 GitHub Release；严禁绕过 2.5.4 原厂 PairIP；
+- 全部 4 份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。
+
+一、本批核心更新内容（精确对应 v11.21.0..20e9585d 共 2 笔提交）
+
+1. 外域雇佣兵击退平衡修复（#814 / PR #816，ae7f180e）：
+   - 重型怪完全免疫外域雇佣兵击退：Boss、Crusher 及重型敌方类型（enemyType 为 5 / 6 / 8 / 9 / 10）提前返回并彻底免疫所有外域雇佣兵击退，严格禁止重型怪回退至 Rigidbody2D.AddForce（普通非 Troll 敌人仍正常走 Rigidbody2D.AddForce）；
+   - 新增每怪独立 2.5s 击退冷却（MercKnockbackTracker）：按敌方目标独立计时防连续击退锁死，并按 0.12s 扫描周期惰性清理过期条目（无过期时不分配、仅发现过期时按需分配临时列表，场景切换/重置自动清空）；
+   - 精准下调击退力度，消除五兵种群控过强问题：
+     * M3 重装弩手（原 1.5f）、M5 欧陆火枪兵（原 5f）与 M10 战国武士普攻/反斩（原 3f）击退全部归 0f；
+     * M1 苏丹炮兵由 5f / 4f 降至 1.8f（直击）/ 1.0f（溅射）；
+     * M4 东方将军由 5f 降至 1.5f；
+     * M10 战国武士看破弹反由 6f 调整为保留 3.5f（ParryKnockback）。
+
+2. 巨臂抛掷怪纯原稿 32 PPU 重修与独立水平握拳砸墙动作（#815 / PR #817，20e9585d）：
+   - 彻底回归玩家原始无损底图（scale3x_base）：完整恢复玩家原版敦实猩猩厚拳、原版竖齿大口、干净 2–3 级大色块平涂与 16 帧全身联动行走，彻底清除旧版钉耙手与杂乱树皮纹路（il2cpp/Assets/GreedHurlerAtlas.png：768×504 / 96×72 @ 32 PPU / 37,281 B，SHA-256 7d0477b5cdb8bcc6f9c5f59bb00ee377a587e873620af70920970ee8a5bcc094）；
+   - 独立水平握拳砸墙动作：重做 Melee #16..#25 10 帧近战为「低位后拉蓄力 → 水平握拳重击砸墙」（#21 命中震屏），与高举过顶的 Grab #27..#34 抛投（6 帧 0.00px 掌心贴合）100% 区分，完整保留 12 帧 Boss 融化死亡动画与既有数值。
+
+二、四份公开纯 Mod 包与图鉴安装升级指引（操作前务必先备份存档与配置）
+
+【A. Windows 2.5.1–2.5.5 x64（KingdomEnhancedMod_v11.21.1_Windows251-255_x64.zip）】
+1. 完全退出游戏，备份存档及 BepInEx\config\。
+2. 若游戏刚通过 Steam 更新至 2.5.3 / 2.5.5：先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 目录，再将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）；游戏本体未变且已装旧版者直接解压覆盖即可。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.21.1 build=11.21.1。
+
+【B. Mac 2.5.3 Mono（兼容 2.4.7，KingdomEnhancedMod_v11.21.1_Mac253_Mono.zip）】
+1. 仅适用于 Mac 2.5.3 或 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录再迁回个人配置（绝不修改 .app）。
+2. 浏览器下载后仅对 3 个入口文件非递归解除 Gatekeeper 隔离：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.21.1.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.21.1 build=11.21.1 loading...。
+
+【C. Android 2.5.3 纯 Mod（产物 A：KingdomEnhancedMod_v11.21.1_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）！切勿装入 2.5.4 设备。
+- 完全退出游戏后将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+
+【D. Android 2.5.4 纯 Mod（产物 A：KingdomEnhancedMod_v11.21.1_Android254_PureMod.zip）】
+- 仅适用于已自行配置兼容 LemonLoader 的 Android 2.5.4（versionCode=26034）设备！切勿装入 2.5.3 设备。
+- 本公开包严格仅含 2.5.4 纯 Mod DLL 与校验说明（不含游戏 APK、LemonLoader 或任何 PairIP 绕过组件）；部署路径同上。
+
+【E. 视觉玩法图鉴】
+- 随 GitHub Release v11.21.1 同步提供离线《MOD_V11.21.1玩法图鉴.html》（同步重绘巨臂抛掷怪纯原稿 32 PPU 水平砸墙实机动图并更新外域雇佣兵击退表）与《MOD_V11.21.1玩法图鉴.pdf》（高清静态版）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口：四路 Release 构建（mac253-mono / win255 / android253 / android254 全 0W/0E）、83 套现役核心回归全过（含 foreign-mercenaries 25/0、greed-hurler 16/16、metro-outpost 1231 断言、role-scale-tab 27/27、world-config-profiles 38/38、coop-config-sync 13/0、MonoCompatTests 17/17、AdapterTests --strict --version <目标版本> 2.5.3 & 2.5.4 双版正向 3985/0 与双向交叉版本校验拦截 3984/1 等）、零游戏文件泄漏扫描及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式合入 main 后，须基于最终合入 SHA 干净重建全部 5 份产物（4 份公开纯 Mod ZIP + 私有 android-253-beta.18 APK）与终版图鉴，逐包核验 DLL 元数据精确匹配 11.21.1+<最终合入SHA>、内置资源保持桌面 367 / Android 121、Mac 严格 4 DLL / 0 冲突 shim 及隔离洁净解包冷启冒烟后再打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.21.1 与 RELEASE_MANIFEST_v11.21.1_*.json 为准。
+- 持续观察与既定边界：外域雇佣兵新击退平衡与巨臂怪水平砸墙实机长局、地铁前哨跨端联机长局、Android 90/120 FPS 不同厂商高刷屏表现、Android 2.5.4 纯 Mod 真机实测、Intel x86_64 实体 Mac 及既定仅单机边界（十金币天朝宫廷、自动上门收税、普通弩手/英雄弓手举旗后排在线扩编）均持续观察。
