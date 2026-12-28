@@ -119,6 +119,7 @@ namespace KingdomEnhancedMod
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockNinjasEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockBerserkersEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockPeasantsEnabled;
+        public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockCitizenHallsEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockFarmersEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockForgeSwordsEnabled;

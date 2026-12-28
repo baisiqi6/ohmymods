@@ -15,12 +15,12 @@ namespace OhMyMods.AndroidProbe.Tests
     {
         private const string Category = "OhMyMods.Android";
         private const string SeedFlag = "--seed-economy-targets";
-        private const int ExpectedRowCount = 35;
+        private const int ExpectedRowCount = 37;
         private static bool seeded;
         internal static bool TargetsSeeded => seeded;
         internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
         internal static bool ExpectedAutoTax => !seeded;
-        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, -2, 201, 10, 10, 42, int.MaxValue };
+        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, 50, -2, 201, 10, 10, 42, int.MaxValue };
         private static readonly (int Role, string Title, string Key,
             Func<MelonPreferences_Entry<bool>> Enabled, Func<MelonPreferences_Entry<int>> Target)[] Rows =
         {
@@ -30,6 +30,7 @@ namespace OhMyMods.AndroidProbe.Tests
             (2, "忍者", "Ninjas", () => Config.AutoRestockNinjasEnabled, () => Config.AutoRestockNinjasTarget),
             (3, "狂战士", "Berserkers", () => Config.AutoRestockBerserkersEnabled, () => Config.AutoRestockBerserkersTarget),
             (4, "无业村民 · 面包", "Peasants", () => Config.AutoRestockPeasantsEnabled, () => Config.AutoRestockPeasantsTarget),
+            (15, "国民厅", "CitizenHalls", () => Config.AutoRestockCitizenHallsEnabled, () => Config.AutoRestockCitizenHallsTarget),
             (5, "农民 · 镰刀", "Farmers", () => Config.AutoRestockFarmersEnabled, () => Config.AutoRestockFarmersTarget),
             (13, "长枪兵 · 长矛", "Pikemen", () => Config.AutoRestockPikemenEnabled, () => Config.AutoRestockPikemenLeftTarget),
             (14, "标枪兵 · 标枪", "JavelinThrowers", () => Config.AutoRestockJavelinThrowersEnabled, () => Config.AutoRestockJavelinThrowersTarget),
@@ -90,8 +91,8 @@ namespace OhMyMods.AndroidProbe.Tests
                         && Config.AutoRestockPikemenRightTarget.Value == (seeded ? 200 : 15), "pike wing preferences");
                     continue;
                 }
-                int defaultTarget = row.Role is 9 or 10 ? 4 : row.Role == 7 ? 12 : 15;
-                int maxTarget = row.Role is 9 or 10 ? 4 : row.Role == 7 ? 12 : 200;
+                int defaultTarget = row.Role is 9 or 10 or 15 ? 4 : row.Role == 7 ? 12 : 15;
+                int maxTarget = row.Role is 9 or 10 ? 4 : row.Role == 15 ? 6 : row.Role == 7 ? 12 : 200;
                 Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Target default=" + defaultTarget),
                     "real economy integer PC key/default: " + row.Key);
                 bool sided = SidedTargets(row.Role).Length != 0;
@@ -128,7 +129,7 @@ namespace OhMyMods.AndroidProbe.Tests
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
             MobileEconomyMenu.Draw(panel, 560f, 1f);
-            Checks.Check(panel.Rows.Count == ExpectedRowCount, "gem chest bonus and auto tax precede fifteen restock toggles and eighteen targets");
+            Checks.Check(panel.Rows.Count == ExpectedRowCount, "gem chest bonus and auto tax precede sixteen restock toggles and nineteen targets");
             if (panel.Rows.Count != ExpectedRowCount) return;
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
@@ -264,8 +265,8 @@ namespace OhMyMods.AndroidProbe.Tests
             int min = side < 0 ? 1 : 0;
             string sideLabel = side < 0 ? "" : side == 0 ? " side=left" : " side=right";
             string receipt = "ANDROID_ECONOMY_AUTORESTOCK role=" + role + sideLabel + " target=";
-            int initial = role is 9 or 10 ? 3 : role == 7 ? 11 : 37;
-            int max = role is 9 or 10 ? 4 : role == 7 ? 12 : 200;
+            int initial = role is 9 or 10 or 15 ? 3 : role == 7 ? 11 : 37;
+            int max = role is 9 or 10 ? 4 : role == 15 ? 6 : role == 7 ? 12 : 200;
             entry().Value = initial;
             CheckAction(row.Increment, entry, initial + 1, 1, title + " plus");
             Checks.Check(MelonLogger.LastMessage == receipt + (initial + 1), "quantity plus logs role and target: " + title);

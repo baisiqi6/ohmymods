@@ -38,12 +38,13 @@ namespace KingdomEnhancedMod
         internal const int RoleKnightTower = 12;
         internal const int RolePikeman = 13;
         internal const int RoleJavelinThrower = 14;
-        private const int RoleCount = 15;
+        internal const int RoleCitizenHall = 15;
+        private const int RoleCount = 16;
         private const int SideAny = -1, SideLeft = 0, SideRight = 1;
-        private const int NinjaRightLane = 15, BerserkerRightLane = 16, BarrelRightLane = 17, TowerRightLane = 18, PikemanRightLane = 19;
+        private const int NinjaRightLane = 16, BerserkerRightLane = 17, BarrelRightLane = 18, TowerRightLane = 19, PikemanRightLane = 20;
 
         // The first RoleCount slots retain the role index (left for sided roles).
-        private const int LaneCount = 20;
+        private const int LaneCount = 21;
         private static bool SafeSideRedirectRole(int role) => role == RoleNinja || role == RoleBerserker || role == RolePikeman;
         private static bool SidedRole(int role) => SafeSideRedirectRole(role) || AmmoRole(role);
         private static int LaneIndex(int role, int side) => side != SideRight ? role : role switch
@@ -58,7 +59,7 @@ namespace KingdomEnhancedMod
         };
         private static int LaneSide(int lane) => lane >= RoleCount ? SideRight : SidedRole(lane) ? SideLeft : SideAny;
 
-        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 13;
+        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 14;
         private static int TierLane(int tier, int offset) => (tier, offset) switch
         {
             (1, 0) => RoleCatapultBarrel, (1, 1) => BarrelRightLane,
@@ -68,7 +69,7 @@ namespace KingdomEnhancedMod
             (3, 3) => RoleNinja, (3, 4) => NinjaRightLane,
             (3, 5) => RoleBerserker, (3, 6) => BerserkerRightLane,
             (3, 8) => RoleBerserkerTower, (3, 9) => RoleKnightTower,
-            (3, 10) => RolePikeman, (3, 11) => PikemanRightLane, (3, 12) => RoleJavelinThrower,
+            (3, 10) => RolePikeman, (3, 11) => PikemanRightLane, (3, 12) => RoleJavelinThrower, (3, 13) => RoleCitizenHall,
             _ => RolePeasant
         };
         private const int MaxOrders = 2;
@@ -89,7 +90,7 @@ namespace KingdomEnhancedMod
         private const int AutoRestockCostMultiplier = 2;
 
         private static readonly string[] RoleNames =
-            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书", "大铁剑", "狂战士隐士塔", "骑士隐士塔", "长枪兵", "标枪兵" };
+            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书", "大铁剑", "狂战士隐士塔", "骑士隐士塔", "长枪兵", "标枪兵", "国民厅" };
 
         // Approach through FinalWait owns budget/incoming stock. Departing owns only
         // the assistant and shop slot: the debit already happened and is never retried.
@@ -140,6 +141,8 @@ namespace KingdomEnhancedMod
         private static long _lastVersion = -1;
         private static long _lastAmmoVersion = -1;
         private static long _lastTowerVersion = -1;
+        private static long _lastCitizenHallVersion = -1;
+        private static int _lastPeasantCap = -1;
         private static long _lastSettings = -1;
         private static readonly int[] _laneSettingValues = new int[LaneCount];
         private static int _lastBalance = -1;
@@ -254,6 +257,8 @@ namespace KingdomEnhancedMod
                     bool ammoReady = AmmoRolesEnabled() && RefreshedAmmo(managers, false);
                     bool musketeerReady = RoleEnabled(RoleMusketeer) && RefreshMusketeers();
                     bool towerReady = TowerRolesEnabled() && HermitTowerRestock.Refresh(managers, false);
+                    if (RoleEnabled(RoleCitizenHall)) CitizenHallRestock.Refresh(managers, false);
+                    else CitizenHallRestock.Reset();
                     // 就绪翻转即重规划，摘要随该族真实状态刷新（不残留旧世界的达标文案）。
                     if (shopReady != _countsReady || ammoReady != _ammoReady || musketeerReady != _musketeerReady
                         || towerReady != _towerReady) _needsPlan = true;
@@ -290,6 +295,7 @@ namespace KingdomEnhancedMod
                 bool changed = _needsPlan || _lastVersion != countsVersion
                     || _lastAmmoVersion != SiegeAmmoCounts.Version
                     || _lastTowerVersion != HermitTowerRestock.Version
+                    || _lastCitizenHallVersion != CitizenHallRestock.Version
                     || _lastSettings != settings || _lastBalance != banker._stashedCoins
                     || _lastSafeSideMask != safeSideMask;
                 // A blocked shop may finish construction or player payment without a roster event.
@@ -302,6 +308,7 @@ namespace KingdomEnhancedMod
                     _lastVersion = countsVersion;
                     _lastAmmoVersion = SiegeAmmoCounts.Version;
                     _lastTowerVersion = HermitTowerRestock.Version;
+                    _lastCitizenHallVersion = CitizenHallRestock.Version;
                     _lastSettings = settings;
                     _lastBalance = banker._stashedCoins;
                     _lastSafeSideMask = safeSideMask;
@@ -339,6 +346,7 @@ namespace KingdomEnhancedMod
         {
             ResetOrders(returnAssistants);
             HermitTowerRestock.Reset();
+            CitizenHallRestock.Reset();
             _towerReady = false;
         }
 
@@ -477,13 +485,14 @@ namespace KingdomEnhancedMod
             for (int r = 0; r <= RoleFarmer; r++)
                 if (RoleEnabled(r)) return true;
             return RoleEnabled(RolePapyrusScroll) || RoleEnabled(RoleForgeSword)
-                || RoleEnabled(RolePikeman) || RoleEnabled(RoleJavelinThrower);
+                || RoleEnabled(RolePikeman) || RoleEnabled(RoleJavelinThrower) || RoleEnabled(RoleCitizenHall);
         }
 
         private static bool AmmoRolesEnabled()
             => RoleEnabled(RoleCatapultBarrel) || RoleEnabled(RoleFireTowerAmmo);
 
         private static bool RoleReady(int role) => role == RoleMusketeer ? _musketeerReady
+            : role == RoleCitizenHall ? _countsReady && CitizenHallRestock.IsReady
             : TowerRole(role) ? _towerReady && HermitTowerRestock.IsReady
             : ShopRole(role) ? _countsReady : _ammoReady;
 
@@ -524,6 +533,7 @@ namespace KingdomEnhancedMod
         /// <summary>按角色族刷新计数快照；force 用于弹药和隐士塔的最终 commit。</summary>
         private static bool RefreshRoleCounts(int role, bool force)
             => role == RoleMusketeer ? RefreshMusketeers()
+                : role == RoleCitizenHall ? AutoRestockCounts.Refresh(Managers.Inst) && CitizenHallRestock.Refresh(Managers.Inst, force)
                 : TowerRole(role) ? (force ? HermitTowerRestock.Refresh(Managers.Inst, true) : RoleReady(role))
                 : ShopRole(role) ? AutoRestockCounts.Refresh(Managers.Inst)
                 : RefreshedAmmo(Managers.Inst, force);
@@ -537,6 +547,7 @@ namespace KingdomEnhancedMod
                 case RoleNinja: return ModConfig.AutoRestockNinjasEnabled.Value;
                 case RoleBerserker: return ModConfig.AutoRestockBerserkersEnabled.Value;
                 case RolePeasant: return ModConfig.AutoRestockPeasantsEnabled.Value;
+                case RoleCitizenHall: return ModConfig.AutoRestockCitizenHallsEnabled?.Value == true;
                 case RoleFarmer: return ModConfig.AutoRestockFarmersEnabled.Value;
                 case RoleCatapultBarrel: return ModConfig.AutoRestockCatapultBarrelsEnabled.Value;
                 case RoleFireTowerAmmo: return ModConfig.AutoRestockFireTowerAmmoEnabled.Value;
@@ -562,6 +573,7 @@ namespace KingdomEnhancedMod
                 case RoleBerserker:
                     return (side == SideLeft ? ModConfig.AutoRestockBerserkersLeftTarget : ModConfig.AutoRestockBerserkersRightTarget).Value;
                 case RolePeasant: return ModConfig.AutoRestockPeasantsTarget.Value;
+                case RoleCitizenHall: return ModConfig.AutoRestockCitizenHallsTarget.Value;
                 case RoleFarmer: return ModConfig.AutoRestockFarmersTarget.Value;
                 case RoleCatapultBarrel:
                     return (side == SideLeft ? ModConfig.AutoRestockCatapultBarrelsLeftTarget : ModConfig.AutoRestockCatapultBarrelsRightTarget).Value;
@@ -580,11 +592,14 @@ namespace KingdomEnhancedMod
         }
 
         private static int EffectiveTarget(int role, int side) => TowerRole(role)
-            ? HermitTowerRestock.TotalCount(role) : RoleTarget(role, side);
+            ? HermitTowerRestock.TotalCount(role) : role == RoleCitizenHall ? ModConfig.AutoRestockPeasantsTarget.Value : RoleTarget(role, side);
 
         private static long ReadLaneSettings()
         {
-            bool changed = false;
+            int peasantCap = RoleEnabled(RoleCitizenHall) ? ModConfig.AutoRestockPeasantsTarget.Value : -1;
+            bool changed = peasantCap != _lastPeasantCap;
+            if (changed) _laneRetryAfter[RoleCitizenHall] = 0f;
+            _lastPeasantCap = peasantCap;
             for (int lane = 0; lane < LaneCount; lane++)
             {
                 int role = LaneRole(lane);
@@ -723,7 +738,9 @@ namespace KingdomEnhancedMod
         private static void CollectPayableTargets(Managers managers, int role, List<ShopSnapshot> output)
         {
             bool tower = TowerRole(role);
+            bool citizenHall = role == RoleCitizenHall;
             if (tower) HermitTowerRestock.GetPayables(role, _payableScratch);
+            else if (citizenHall) CitizenHallRestock.GetPayables(_payableScratch);
             else SiegeAmmoCounts.GetPayables(role, _payableScratch);
             for (int i = 0; i < _payableScratch.Count; i++)
             {
@@ -732,7 +749,7 @@ namespace KingdomEnhancedMod
                 GameObject go = payable.gameObject;
                 if (go == null || !go.activeInHierarchy
                     || !go.transform.IsChildOf(managers.world.gameLayer)) continue;
-                if (!tower && SiegeAmmoCounts.Classify(payable) != role) continue;
+                if (!tower && !citizenHall && SiegeAmmoCounts.Classify(payable) != role) continue;
                 int side = SidedRole(role) ? SiegeAmmoCounts.SideOf(payable) : SideAny;
                 if ((SidedRole(role) && (uint)side > SideRight) || !NeedsOrder(LaneIndex(role, side))) continue;
                 output.Add(new ShopSnapshot
@@ -744,18 +761,21 @@ namespace KingdomEnhancedMod
                     Role = role,
                     Side = side,
                     Price = payable.Price,
-                    CountAt = tower ? 0 : SiegeAmmoCounts.CountAt(payable)
+                    CountAt = tower ? 0 : citizenHall ? CitizenHallRestock.Available(payable) : SiegeAmmoCounts.CountAt(payable)
                 });
             }
         }
 
         private static int Live(int role, int side) => role == RoleMusketeer ? _musketeerLive
+            : role == RoleCitizenHall ? Live(RolePeasant, SideAny)
             : TowerRole(role) ? HermitTowerRestock.TakenCount(role)
             : side == SideAny ? AutoRestockCounts.LiveCount(CountsRole(role)) : AutoRestockCounts.LiveCount(CountsRole(role), side);
         private static int Stock(int role, int side) => role == RoleMusketeer ? _musketeerGuns
+            : role == RoleCitizenHall ? 0
             : TowerRole(role) ? HermitTowerRestock.AvailableCount(role)
             : side == SideAny ? AutoRestockCounts.StockCount(CountsRole(role)) : AutoRestockCounts.StockCount(CountsRole(role), side);
         private static int Incoming(int role, int side) => role == RoleMusketeer || TowerRole(role) ? 0
+            : role == RoleCitizenHall ? Incoming(RolePeasant, SideAny)
             : side == SideAny ? AutoRestockCounts.IncomingCount(CountsRole(role)) : AutoRestockCounts.IncomingCount(CountsRole(role), side);
 
         private static int ExistingCoverage(int role, int side) => AmmoRole(role)
@@ -765,6 +785,7 @@ namespace KingdomEnhancedMod
         private static bool LaneBuilt(int role, int side)
         {
             if (TowerRole(role)) return HermitTowerRestock.TotalCount(role) > 0;
+            if (role == RoleCitizenHall) return CitizenHallRestock.TotalCount > 0;
             if (role == RoleForgeSword)
                 return AutoRestockCounts.HasShop(CountsRole(role), SideLeft) || AutoRestockCounts.HasShop(CountsRole(role), SideRight);
             return side == SideAny
@@ -774,12 +795,23 @@ namespace KingdomEnhancedMod
         private static int SnapshotCoverage(int lane)
             => _roster[lane] + _stock[lane] + _incoming[lane] + _ammo[lane];
 
+        private static int PeasantReservations(Order except = null)
+        {
+            int count = 0;
+            foreach (var order in _orders)
+                if (order != except && order.Phase != Phase.Departing
+                    && (order.Role == RolePeasant || order.Role == RoleCitizenHall)) count++;
+            return count;
+        }
+
         private static bool NeedsOrder(int lane)
         {
             int role = LaneRole(lane);
             return RoleReady(role) && _laneBuilt[lane] && _reserved[lane] == 0 && _laneSettingValues[lane] > 0
                 && !_laneSafeRedirected[lane]
-                && (TowerRole(role) ? _towerOpen[lane] > 0 : _laneSettingValues[lane] > SnapshotCoverage(lane));
+                && (role == RoleCitizenHall ? CitizenHallRestock.EligibleCount > 0
+                    && SnapshotCoverage(lane) + PeasantReservations() < EffectiveTarget(role, SideAny)
+                    : TowerRole(role) ? _towerOpen[lane] > 0 : _laneSettingValues[lane] > SnapshotCoverage(lane));
         }
 
         // 同一门控评估，可选输出真实阻塞原因；门控顺序与含义保持不变。
@@ -798,7 +830,7 @@ namespace KingdomEnhancedMod
             var world = Managers.Inst?.world;
             if (world?.gameLayer == null || !s.GO.transform.IsChildOf(world.gameLayer)) return false;
             bool hermitTower = TowerRole(s.Role);
-            if (!hermitTower && s.Role != RoleMusketeer && (shop != null ? AutoRestockCounts.ClassifyShop(shop) != CountsRole(s.Role)
+            if (!hermitTower && s.Role != RoleMusketeer && s.Role != RoleCitizenHall && (shop != null ? AutoRestockCounts.ClassifyShop(shop) != CountsRole(s.Role)
                              : SiegeAmmoCounts.Classify(payable) != s.Role)) return false;
             reason = "店铺故障";
             if (_faultedTargets.TryGetValue(s.Ptr, out int faultId) && faultId == s.InstanceId) return false;
@@ -854,6 +886,7 @@ namespace KingdomEnhancedMod
                 return false;
             if (s.Role == RoleMusketeer) return MusketeerShop.CanAutoRestock(payable, out reason);
             if (hermitTower && !HermitTowerRestock.CanPurchase(payable, s.Role, out reason)) return false;
+            if (s.Role == RoleCitizenHall && !CitizenHallRestock.CanPurchase(payable, out reason)) return false;
             reason = "原生付款暂不可用";
             return payable.CanPay(null);
         }
@@ -1105,6 +1138,8 @@ namespace KingdomEnhancedMod
                     : AutoRestockCounts.SideOfCached(o.TargetPtr, !ReferenceEquals(o.Shop, null) ? o.Shop.Pointer : IntPtr.Zero);
                 if (actualSide != o.Side) return false;
             }
+            if (o.Role == RoleCitizenHall && (!CitizenHallRestock.CanPurchase(target, out _)
+                || ExistingCoverage(o.Role, o.Side) + PeasantReservations(o) >= EffectiveTarget(o.Role, o.Side))) return false;
             if (EffectiveTarget(o.Role, o.Side) <= ExistingCoverage(o.Role, o.Side)) return false;
             return !actionDue || ShopBuyableSnapshot(o);
         }
@@ -1156,6 +1191,7 @@ namespace KingdomEnhancedMod
             for (int i = 0; i < _orders.Count; i++)
                 if (i != orderIndex && _orders[i].Lane == o.Lane
                     && _orders[i].Phase != Phase.Departing) others++;
+            if (o.Role == RoleCitizenHall) others = PeasantReservations(o);
             if (EffectiveTarget(o.Role, o.Side) <= existing + others)
             {
                 CancelOrder(orderIndex, "met");
@@ -1216,6 +1252,7 @@ namespace KingdomEnhancedMod
                 CancelOrder(orderIndex, "no-player");
                 return;
             }
+            int availableBefore = o.Role == RoleCitizenHall ? CitizenHallRestock.Available(o.Target) : -1;
             int itemsBefore = -1;
             if (ShopRole(o.Role))
             {
@@ -1256,6 +1293,17 @@ namespace KingdomEnhancedMod
                         return;
                     }
                     AutoRestockCounts.HookShopAddItem(o.Shop);
+                }
+                else if (o.Role == RoleCitizenHall)
+                {
+                    int availableAfter = CitizenHallRestock.Available(o.Target);
+                    if (availableAfter < 0 || availableAfter >= availableBefore)
+                    {
+                        MarkFault(o, new InvalidOperationException("paid but no citizen purchased: " + availableBefore + "->" + availableAfter));
+                        return;
+                    }
+                    CitizenHallRestock.Refresh(managers, true);
+                    _countsReady = AutoRestockCounts.Refresh(managers);
                 }
                 else if (TowerRole(o.Role))
                 {
@@ -1436,7 +1484,8 @@ namespace KingdomEnhancedMod
                         if (candidate.Lane != lane || ShopHasOrder(candidate.Ptr)) continue;
                         if (ShopBuyable(candidate, true, out string why))
                         {
-                            if (!found || (ammo ? candidate.CountAt < best.CountAt
+                            if (!found || (role == RoleCitizenHall ? candidate.CountAt > best.CountAt
+                                : ammo ? candidate.CountAt < best.CountAt
                                 : candidate.Price < best.Price || (candidate.Price == best.Price && candidate.Items < best.Items)))
                             {
                                 best = candidate;
@@ -1511,8 +1560,20 @@ namespace KingdomEnhancedMod
                 // Teleport nearby, then run to the same-side counter. Actor owns ground Y/Z.
                 float targetX = targetT.position.x;
                 float side = actorT.position.x < targetX ? -1f : 1f;
+                float entry = EntryDistance, arrival = StandoffDistance, departure = DepartureDistance;
+                if (s.Role == RoleCitizenHall)
+                {
+                    if (!CitizenHallRestock.TryWallBounds(Managers.Inst?.kingdom, out float left, out float right))
+                        throw new InvalidOperationException("citizen hall outside intact walls");
+                    // Keep the approach, counter and departure positions inside the intact walls.
+                    side = targetX - left < right - targetX ? 1f : -1f;
+                    float room = Math.Max(0f, (side > 0f ? right - targetX : targetX - left) - 0.1f);
+                    entry = Math.Min(entry, room);
+                    arrival = Math.Min(arrival, room);
+                    departure = Math.Min(departure, room);
+                }
                 Vector3 pos = actorT.position;
-                pos.x = targetX + side * EntryDistance;
+                pos.x = targetX + side * entry;
                 if (!BankAssistantCoordinator.PlaceRestockAssistant(index, actor, pos,
                         targetT.position.x))
                 {
@@ -1537,8 +1598,8 @@ namespace KingdomEnhancedMod
                     Assistant = actor,
                     Phase = Phase.Approach,
                     NextActionTime = Time.time,
-                    ArrivalX = targetX + side * StandoffDistance,
-                    DepartureX = targetX + side * DepartureDistance,
+                    ArrivalX = targetX + side * arrival,
+                    DepartureX = targetX + side * departure,
                     MovementElapsed = 0f,
                     TargetX = targetX
                 };
@@ -1586,6 +1647,7 @@ namespace KingdomEnhancedMod
                     if (j != i && _orders[j].Lane == o.Lane
                         && _orders[j].Phase != Phase.Departing) others++;
                 // 目标降低/手动购买/转职已满足：扣除本单自身预留后判定。
+                if (o.Role == RoleCitizenHall) others = PeasantReservations(o);
                 if (EffectiveTarget(o.Role, o.Side) <= SnapshotCoverage(o.Lane) + others)
                     CancelOrder(i, "surplus");
             }
@@ -1603,6 +1665,22 @@ namespace KingdomEnhancedMod
                 if (target == 0) { text = status = "已关闭"; }
                 else if (role == RoleMusketeer && !ModConfig.MusketeerEnabled.Value) { text = status = "请先开启火铳铺"; }
                 else if (!RoleReady(role)) { text = status = role == RoleMusketeer ? "火枪人数或身份尚未确认" : TowerRole(role) ? "当前世界未就绪" : "计数初始化中"; }
+                else if (role == RoleCitizenHall)
+                {
+                    if (CitizenHallRestock.TotalCount == 0) text = status = "未建";
+                    else if (CitizenHallRestock.SafeCount == 0) text = status = "墙外跳过";
+                    else if (CitizenHallRestock.UnshelteredSafeCount == 0) text = status = "夜间避难中";
+                    else
+                    {
+                        int peasants = SnapshotCoverage(lane), cap = EffectiveTarget(role, side);
+                        status = reserved[lane] > 0 ? "采购中" : peasants >= cap ? "已达上限"
+                            : CitizenHallRestock.EligibleCount == 0
+                                ? (CitizenHallRestock.MaxAvailable >= target ? "出货位在墙外" : "待攒满")
+                                : _laneBlockReason[lane] ?? "等待采购";
+                        text = "国民厅 " + CitizenHallRestock.TotalCount + " 座(最高 " + CitizenHallRestock.MaxAvailable
+                            + "/" + target + " 人) · 闲民 " + peasants + "/" + cap + " · " + status;
+                    }
+                }
                 else if (!_laneBuilt[lane])
                 {
                     text = status = TowerRole(role) ? "未建造" : _retiredSite[lane]

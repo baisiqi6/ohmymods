@@ -89,6 +89,14 @@ internal static class PatchWorld_MetroOutpost
                 || game.state == Game.State.Menu && Online && (Host ? NetworkBigBoss.IsClientPresent : NetworkBigBoss.HasClientCaughtUp));
         }
     }
+    internal static int CountLive(MetroRole role)
+    {
+        if (!Enabled || _layer == null || _layer != ManagersNow?.world?.gameLayer
+            || _land != ManagersNow?.game?.currentLand || _host != Host) return 0;
+        return Host ? _island?.Units.Count(u => u.Role == role && u.HP > 0) ?? 0
+            : _remote?.Actors.Count(a => a.Unit.Role == role && a.Unit.HP > 0) ?? 0;
+    }
+
     internal static void Tick()
     {
         try { TickCore(); }

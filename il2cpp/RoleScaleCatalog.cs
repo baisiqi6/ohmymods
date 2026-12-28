@@ -191,6 +191,11 @@ internal static class RoleScaleCatalog
         Add("mod.farm_albatross", "农场信天翁", art);
         Add("mod.metro_trooper", "现代突击步兵", art);
         Add("mod.metro_engineer", "战地工程兵", art);
+        Add("mod.merc_sultan", "雇佣兵 · 苏丹炮兵", art);
+        Add("mod.merc_crossbow", "雇佣兵 · 重装弩手", art);
+        Add("mod.merc_general", "雇佣兵 · 东方将军", art);
+        Add("mod.merc_musketeer", "雇佣兵 · 欧陆火枪兵", art);
+        Add("mod.merc_samurai", "雇佣兵 · 战国武士", art);
         return entries;
     }
 }

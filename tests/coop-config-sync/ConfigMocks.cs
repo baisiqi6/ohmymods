@@ -243,6 +243,7 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<bool> AutoRestockNinjasEnabled = null;
         internal static ConfigEntry<bool> AutoRestockBerserkersEnabled = null;
         internal static ConfigEntry<bool> AutoRestockPeasantsEnabled = null;
+        internal static ConfigEntry<bool> AutoRestockCitizenHallsEnabled = null;
         internal static ConfigEntry<bool> AutoRestockFarmersEnabled = null;
         internal static ConfigEntry<bool> AutoRestockCatapultBarrelsEnabled = null;
         internal static ConfigEntry<bool> AutoRestockFireTowerAmmoEnabled = null;
@@ -258,6 +259,7 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<int> AutoRestockNinjasTarget = null;
         internal static ConfigEntry<int> AutoRestockBerserkersTarget = null;
         internal static ConfigEntry<int> AutoRestockPeasantsTarget = null;
+        internal static ConfigEntry<int> AutoRestockCitizenHallsTarget = null;
         internal static ConfigEntry<int> AutoRestockFarmersTarget = null;
         internal static ConfigEntry<int> AutoRestockCatapultBarrelsTarget = null;
         internal static ConfigEntry<int> AutoRestockFireTowerAmmoTarget = null;

@@ -252,6 +252,13 @@ public class Payable : Component
     }
 }
 
+public class CitizenHousePayable : Payable
+{
+    public int _numberOfAvailableCitizens;
+    public readonly List<GameObject> citizens = new();
+}
+public class Wall : Component { public bool isIntact = true; }
+
 public class TowerKnight : Component { public bool enabled = true; }
 public class PayableShield : Payable
 {
@@ -335,6 +342,9 @@ public class Kingdom : UnityEngine.Object
         KingdomEnhancedMod.HermitTowerRestock.HookAddShield(this, shield);
     }
     public bool isDaytime = true;
+    public bool HasBorderLoaded = true;
+    public readonly Dictionary<Side, GameObject> intactWall = new() { [Side.Left] = null, [Side.Right] = null };
+    public float GetBorderSideIntact(Side side) => intactWall[side]?.transform.position.x ?? 0f;
     public float campfirePosition;
     public Player playerOne, playerTwo;
     public Func<float, Player> CrownFinder = _ => new Player();
@@ -497,10 +507,12 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> AutoRestockNinjasEnabled = new();
         public static ConfigEntry<bool> AutoRestockBerserkersEnabled = new();
         public static ConfigEntry<bool> AutoRestockPeasantsEnabled = new();
+        public static ConfigEntry<bool> AutoRestockCitizenHallsEnabled = new();
         public static ConfigEntry<bool> AutoRestockFarmersEnabled = new();
         public static ConfigEntry<bool> AutoRestockCatapultBarrelsEnabled = new();
         public static ConfigEntry<bool> AutoRestockFireTowerAmmoEnabled = new();
         public static ConfigEntry<int> AutoRestockPeasantsTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockCitizenHallsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockWorkersTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockArchersTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockNinjasTarget = new() { Value = 15 };
@@ -529,10 +541,12 @@ namespace KingdomEnhancedMod
             AutoRestockNinjasEnabled = new ConfigEntry<bool>();
             AutoRestockBerserkersEnabled = new ConfigEntry<bool>();
             AutoRestockPeasantsEnabled = new ConfigEntry<bool>();
+            AutoRestockCitizenHallsEnabled = new ConfigEntry<bool>();
             AutoRestockFarmersEnabled = new ConfigEntry<bool>();
             AutoRestockCatapultBarrelsEnabled = new ConfigEntry<bool>();
             AutoRestockFireTowerAmmoEnabled = new ConfigEntry<bool>();
             AutoRestockPeasantsTarget = new ConfigEntry<int> { Value = 15 };
+            AutoRestockCitizenHallsTarget = new ConfigEntry<int> { Value = 4 };
             AutoRestockWorkersTarget = new ConfigEntry<int> { Value = 15 };
             AutoRestockArchersTarget = new ConfigEntry<int> { Value = 15 };
             AutoRestockNinjasTarget = new ConfigEntry<int> { Value = 15 };

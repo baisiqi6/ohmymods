@@ -108,6 +108,8 @@ public static class ModConfig
     public static ConfigEntry<bool> AutoTaxCollectionEnabled;
     public static ConfigEntry<bool> AutoRestockWorkersEnabled, AutoRestockArchersEnabled,
         AutoRestockNinjasEnabled, AutoRestockBerserkersEnabled, AutoRestockPeasantsEnabled;
+    public static ConfigEntry<bool> AutoRestockCitizenHallsEnabled;
+    public static ConfigEntry<int> AutoRestockCitizenHallsTarget;
     public static ConfigEntry<bool> AutoRestockFarmersEnabled, AutoRestockCatapultBarrelsEnabled, AutoRestockFireTowerAmmoEnabled;
     public static ConfigEntry<bool> AutoRestockMusketeersEnabled, AutoRestockPapyrusScrollsEnabled, AutoRestockForgeSwordsEnabled;
     public static ConfigEntry<bool> AutoRestockBerserkerTowersEnabled, AutoRestockKnightTowersEnabled;
@@ -201,6 +203,9 @@ public static class ModConfig
         AutoRestockBerserkersEnabled = config.Bind("AutoRestock", "BerserkersEnabled", false, "税收官从金库自动购买狂战士药水");
         AutoRestockPeasantsEnabled = config.Bind("AutoRestock", "PeasantsEnabled", false,
             "无业村民不足时，税收官全天从金库到面包房购买面包，按原生流程吸引流浪者吃面包入籍");
+        AutoRestockCitizenHallsEnabled = config.Bind("AutoRestock", "CitizenHallsEnabled", false, "所有世界：税收官从金库购买城墙内国民厅的可用人口");
+        AutoRestockCitizenHallsTarget = config.Bind("AutoRestock", "CitizenHallsTarget", 4,
+            new ConfigDescription("单座国民厅可购买人口达到该值时收购，受无业村民目标上限限制", new AcceptableValueRange<int>(1, 6)));
         AutoRestockFarmersEnabled = config.Bind("AutoRestock", "FarmersEnabled", false, "所有世界：农民不足时，税收官从金库购买镰刀");
         AutoRestockCatapultBarrelsEnabled = config.Bind("AutoRestock", "CatapultBarrelsEnabled", false, "所有世界：税收官从金库为已有投石车采购火药桶");
         AutoRestockFireTowerAmmoEnabled = config.Bind("AutoRestock", "FireTowerAmmoEnabled", false, "所有世界：税收官从金库为已有希腊火焰塔补充弹药");

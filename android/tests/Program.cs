@@ -1014,7 +1014,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 117, "all other 117 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 119, "all other 119 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -1106,7 +1106,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 12, 12 }
             : new[] { 15, 15, 15, 15, 15, 15, 12, 12 }, 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 119, "Initialize creates 119 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 121, "Initialize creates 121 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -5157,8 +5157,8 @@ internal static class ArtifactChecks
             "OnGUI", "DrawHud", "OhMyMods.AndroidProbe.MobilePopulation"), "ProbeTicker.OnGUI calls MobilePopulation.DrawHud");
 
         var restock = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_AutoRestock");
-        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 20,
-            "the Android restock artifact has twenty lanes, including pike wings and javelin throwers");
+        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 21,
+            "the Android restock artifact has twenty-one lanes, including citizen halls, pike wings and javelin throwers");
         if (restock.IsNil) return;
         var target = reader.GetTypeDefinition(restock).GetMethods().Select(reader.GetMethodDefinition)
             .Single(method => reader.GetString(method.Name) == "RoleTarget");
@@ -5172,6 +5172,7 @@ internal static class ArtifactChecks
             "Android RoleTarget reads the papyrus shop preference");
         Checks.Check(fields.Contains("AutoRestockForgeSwordsTarget"),
             "Android RoleTarget reads the forge shelf preference");
+        Checks.Check(fields.Contains("AutoRestockCitizenHallsTarget"), "Android RoleTarget reads the citizen hall preference");
         Checks.Check(fields.Contains("AutoRestockJavelinThrowersTarget"),
             "Android RoleTarget reads the javelin throwers preference");
         foreach (string role in new[] { "Ninjas", "Berserkers", "CatapultBarrels", "FireTowerAmmo", "Pikemen" })

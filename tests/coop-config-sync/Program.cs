@@ -256,7 +256,7 @@ static byte[] Encode(CoopSyncPayload payload)
 
 static void SchemaAndPayload()
 {
-    Check(LocalSchemaHash == 0xBC0B8A0Cu && SnapshotBytes == 262, "schema hash/size changed");
+    Check(LocalSchemaHash == 0xC1B0D23Fu && SnapshotBytes == 267, "schema hash/size changed");
     foreach (int biome in new[] { WorldConfigProfiles.GreeceBiomeIndex, WorldConfigProfiles.EgyptBiomeIndex })
     {
         var sample = Sample(biome);
@@ -264,6 +264,7 @@ static void SchemaAndPayload()
         Check(bytes[228] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(229)) == 2,
             "Greed Hurler settings are appended to the snapshot");
         Check(bytes[261] == 1, "metro outpost appended and enabled");
+        Check(bytes[262] == 1 && BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(263)) == 2, "citizen hall restock settings appended");
         Check(bytes[233] == 1 && bytes[234] == 1 && bytes[235] == 1 && bytes[236] == 1 && bytes[237] == 1, "unified enemy and teleporter network tail fields");
         Check(TryDecode(bytes, out var boostDecoded) && boostDecoded.Snapshot.ArtefactBoostEnabled
             && boostDecoded.Snapshot.ThorLightningStrikeCount == 20 && boostDecoded.Snapshot.ArtemisBowArrowCount == 30
@@ -308,12 +309,14 @@ static void RejectInvalidPayload()
     sample.Snapshot.NativeGemChestBonus = -1;
     Check(TryDecode(Encode(sample), out var clean) && clean.Snapshot.MapSizeMultiplier == 5f
           && clean.Snapshot.NativeGemChestBonus == 0, "sanitize numeric ranges");
+    sample.Snapshot.AutoRestockCitizenHallsTarget = 9;
     sample.Snapshot.AutoRestockPapyrusScrollsTarget = 10;
     sample.Snapshot.AutoRestockForgeSwordsTarget = 10;
     sample.Snapshot.AutoRestockFireTowerAmmoTarget = 200;
     sample.Snapshot.AutoRestockFireTowerAmmoLeftTarget = 15;
     sample.Snapshot.AutoRestockFireTowerAmmoRightTarget = 15;
     Check(TryDecode(Encode(sample), out clean)
+          && clean.Snapshot.AutoRestockCitizenHallsTarget == 6
           && clean.Snapshot.AutoRestockPapyrusScrollsTarget == 4
           && clean.Snapshot.AutoRestockForgeSwordsTarget == 4
           && clean.Snapshot.AutoRestockFireTowerAmmoTarget == 12
@@ -342,7 +345,7 @@ static void Reassembly()
     var request = client.Take(KindRequest).Single();
     Deliver(host, request);
     var chunks = host.Take(KindSnapshotChunk);
-    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 110, "chunk split");
+    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 115, "chunk split");
     Deliver(client, Change(chunks[1], b => b[0] ^= 1));
     Deliver(client, Change(chunks[1], b => b[12] ^= 1));
     Deliver(client, Change(chunks[1], b => b[16] ^= 1));
