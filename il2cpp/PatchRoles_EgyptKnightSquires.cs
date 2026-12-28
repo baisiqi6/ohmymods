@@ -477,7 +477,18 @@ internal static class PatchRoles_EgyptKnightSquires
         float facing = master.transform.localScale.x;
         float masterX = master.transform.position.x;
         float x = knight.transform.position.x;
-        float targetX = Policy.ComputeEscortTargetX(masterX, facing, escort.Slot);
+        var kingdom = Managers.Inst?.kingdom;
+        Side wallSide = master.side;
+        if (kingdom != null && (master.side == Side.Left || master.side == Side.Right))
+        {
+            try { wallSide = kingdom.GetGuardPosition(master.side).Key; }
+            catch { }
+        }
+        float intactWallX = 0f;
+        bool hasIntactWall = (wallSide == Side.Left || wallSide == Side.Right)
+            && PatchWorld_BossWallOcclusion.TryGetIntactWallX(kingdom, wallSide, out intactWallX);
+        float targetX = Policy.ComputeEscortTargetX(masterX, facing, escort.Slot, hasIntactWall,
+            (float)wallSide, intactWallX, master.isCharging, master.isRetreating);
         bool sideChanged = knight.side != master.side;
         if (sideChanged) knight.side = master.side;
         if (knight.isRetreating != master.isRetreating || (sideChanged && master.isRetreating))
@@ -649,7 +660,8 @@ internal static class PatchRoles_EgyptKnightSquires
             var damageable = knight._damageable;
             float distance = Vector2.Distance(origin, knight.transform.position);
             if (distance >= best || !Policy.CanIntercept(true, knight._embarkee.IsEmbarked, knight._character.inert,
-                    damageable.isDead, damageable.invulnerable, damageable.IsDamagedBy(source), distance)) continue;
+                    damageable.isDead, damageable.invulnerable, damageable.IsDamagedBy(source), distance,
+                    PatchWorld_BossWallOcclusion.ShouldBlockActiveBash(damageable, damager, source))) continue;
             best = distance;
             recipient = damageable;
         }
@@ -1129,8 +1141,10 @@ internal static class PatchRoles_EgyptKnightSquires
         [HarmonyPatch(typeof(Damageable), nameof(Damageable.ReceiveDamage),
             new[] { typeof(int), typeof(GameObject), typeof(DamageSource), typeof(Vector2) })]
         [HarmonyPrefix, HarmonyPriority(Priority.High)]
-        private static bool InterceptDamage(Damageable __instance, int __0, GameObject __1, DamageSource __2, Vector2 __3)
-            => ForwardDamage(__instance, __0, __1, __2, __3);
+        private static bool InterceptDamage(Damageable __instance, int __0, GameObject __1, DamageSource __2, Vector2 __3,
+            bool __runOriginal)
+            // HarmonyX still invokes later prefixes after a damage guard vetoes the original.
+            => __runOriginal && ForwardDamage(__instance, __0, __1, __2, __3);
 
         [HarmonyPatch(typeof(EmbarkableRegistrar), nameof(EmbarkableRegistrar.CalculateEmbarkeeScore))]
         [HarmonyPrefix]

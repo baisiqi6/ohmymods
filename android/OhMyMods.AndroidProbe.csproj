@@ -132,6 +132,8 @@
     <Compile Include="../il2cpp/PatchWorld_EnemyHealth.cs" Link="Production/PatchWorld_EnemyHealth.cs" />
     <Compile Include="../il2cpp/GreedGrowBossPolicy.cs" Link="Production/GreedGrowBossPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_GreedGrowBoss.cs" Link="Production/PatchWorld_GreedGrowBoss.cs" />
+    <Compile Include="../il2cpp/BossWallOcclusionPolicy.cs" Link="Production/BossWallOcclusionPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_BossWallOcclusion.cs" Link="Production/PatchWorld_BossWallOcclusion.cs" />
     <Compile Include="../il2cpp/GreedHurlerPolicy.cs" Link="Production/GreedHurlerPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_GreedHurler.cs" Link="Production/PatchWorld_GreedHurler.cs" />
     <Compile Include="../il2cpp/UnifiedBiomeEnemiesPolicy.cs" Link="Production/UnifiedBiomeEnemiesPolicy.cs" />

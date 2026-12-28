@@ -7,8 +7,9 @@ using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using static KingdomEnhancedMod.GreedHurlerPolicy;
+using KingdomEnhancedMod;
 
-Action[] cases = [WaveMix, CellsAndSampling, PalmAlignment, WallAndMonarchClearance, MeleeBounds, VictimPriority,
+Action[] cases = [WaveMix, CellsAndSampling, PalmAlignment, WallAndMonarchClearance, MeleeBounds, MeleeFeedback, ThrowFeedback, BossWallOcclusion, VictimPriority,
     ThrowBudgetAndAbort, CarrierWeight, HitFlashFade, ApproachSpeedBounds, FlightAndRecovery, Codec, FlightRejoin, RejectBadRejoin, RejectBadPackets, PngHeaders];
 int passed = 0;
 foreach (var test in cases)
@@ -24,6 +25,65 @@ foreach (var test in cases)
 foreach (string assembly in args) VerifyEmbeddedAtlases(assembly);
 Console.WriteLine($"{passed}/{cases.Length} passed");
 return passed == cases.Length ? 0 : 1;
+
+static void MeleeFeedback()
+{
+    Equal(5f * MeleeFrameSeconds, MeleeImpactSeconds);
+    Near(0.425f, MeleeImpactSeconds);
+    Equal(false, ShouldTriggerMeleeImpact(Pose.Melee, false, MeleeImpactSeconds - 0.001f));
+    Equal(true, ShouldTriggerMeleeImpact(Pose.Melee, false, MeleeImpactSeconds));
+    Equal(true, ShouldTriggerMeleeImpact(Pose.Melee, false, MeleeImpactSeconds + 0.1f));
+    Equal(false, ShouldTriggerMeleeImpact(Pose.Melee, true, MeleeImpactSeconds));
+    Equal(false, ShouldTriggerMeleeImpact(Pose.Melee, true, MeleeImpactSeconds + 0.1f));
+    foreach (Pose pose in new[] { Pose.Walk, Pose.Idle, Pose.Hit, Pose.Death, Pose.Grab })
+        Equal(false, ShouldTriggerMeleeImpact(pose, false, MeleeImpactSeconds));
+    foreach (float invalid in new[] { -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        Equal(false, ShouldTriggerMeleeImpact(Pose.Melee, false, invalid));
+}
+
+static void ThrowFeedback()
+{
+    Equal(0.15f, ThrowSoundProgressLimit);
+    Equal(true, ShouldPlayThrowSound(false, 0f));
+    Equal(true, ShouldPlayThrowSound(false, ThrowSoundProgressLimit - 0.001f));
+    Equal(false, ShouldPlayThrowSound(false, ThrowSoundProgressLimit));
+    Equal(false, ShouldPlayThrowSound(false, 0.5f));
+    Equal(false, ShouldPlayThrowSound(true, 0f));
+    Equal(false, ShouldPlayThrowSound(true, 0.1f));
+    foreach (float invalid in new[] { -0.001f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        Equal(false, ShouldPlayThrowSound(false, invalid));
+}
+
+static void BossWallOcclusion()
+{
+    const int boss = 42;
+    Equal(true, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -11f, -9f, true, -10f, true, 10f));
+    Equal(true, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 11f, 9f, true, -10f, true, 10f));
+    Equal(true, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -11f, -10f, true, -10f, false, 10f));
+    Equal(true, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 11f, 10f, false, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, true, -11f, -10f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, true, 11f, 10f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -12f, -11f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 12f, 11f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -11f, -9f, false, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 11f, 9f, true, -10f, false, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -9f, -8f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 9f, 8f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -10f, -9f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 10f, 9f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(false, boss, boss, false, 11f, 9f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss + 1, false, 11f, 9f, true, -10f, true, 10f));
+    Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, 0, 0, false, 11f, 9f, true, -10f, true, 10f));
+    foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, invalid, 9f, true, -10f, true, 10f));
+        Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 11f, invalid, true, -10f, true, 10f));
+        Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -11f, -9f, true, invalid, true, 10f));
+        Equal(false, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 11f, 9f, true, -10f, true, invalid));
+        Equal(true, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, 11f, 9f, true, invalid, true, 10f));
+        Equal(true, BossWallOcclusionPolicy.ShouldBlockImpact(true, boss, boss, false, -11f, -9f, true, -10f, true, invalid));
+    }
+}
 
 static void HitFlashFade()
 {
@@ -119,7 +179,7 @@ static void PalmAlignment()
     Equal(12, WallDamageMax);
     Equal(11, WallDamageNominal);
     Equal(4, UnitMeleeDamage);
-    Equal(0.25f, MeleeCameraShake);
+    Equal(0.5f, MeleeCameraShake);
     Equal(true, MathF.Abs(54f / MainPixelsPerUnit - 36f / 21f) < 0.05f);
 
     int[] victimFrames = [0, 0, 1, 2, 1, 3];

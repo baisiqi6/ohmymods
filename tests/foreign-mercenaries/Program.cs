@@ -3,7 +3,7 @@ using KingdomEnhancedMod;
 using Policy = KingdomEnhancedMod.ForeignMercenaryPolicy;
 using Codec = KingdomEnhancedMod.ForeignMercenarySync;
 
-Action[] tests = { Catalog, Geometry, Animation, Formation, SpawnBounds, ShoveBounds, Cannon, Crossbow, General, Musketeer, Samurai, HitAndRecovery,
+Action[] tests = { Catalog, Geometry, Animation, Formation, SpawnBounds, ShoveBounds, IntactWallOcclusion, MeleeChaseBounds, Cannon, Crossbow, General, Musketeer, Samurai, HitAndRecovery,
     KnockbackSpecs, HeavyEnemyImmunity, KnockbackTiming, KnockbackInvalidInputs, KnockbackCleanup,
     Voyage, VoyageFullDestination, ReloadSpecial, SaveRows, BadSaveRows, Snapshot, InvalidSnapshots, Effects };
 int failed = 0;
@@ -19,6 +19,60 @@ static void Check(bool ok, string message)
 {
     if (!ok) throw new InvalidOperationException(message);
 }
+static void IntactWallOcclusion()
+{
+    Check(Policy.IsBlockedByIntactWall(-11f, -9f, true, -10f, true, 10f), "left wall blocks outside attacker");
+    Check(Policy.IsBlockedByIntactWall(11f, 9f, true, -10f, true, 10f), "right wall blocks outside attacker");
+    Check(Policy.IsBlockedByIntactWall(-11f, -10f, true, -10f, false, 10f), "unit on left wall protected");
+    Check(Policy.IsBlockedByIntactWall(11f, 10f, false, -10f, true, 10f), "unit on right wall protected");
+    Check(!Policy.IsBlockedByIntactWall(-11f, -9f, false, -10f, true, 10f), "broken left wall");
+    Check(!Policy.IsBlockedByIntactWall(11f, 9f, true, -10f, false, 10f), "broken right wall");
+    Check(!Policy.IsBlockedByIntactWall(-12f, -11f, true, -10f, true, 10f), "left outside recruit");
+    Check(!Policy.IsBlockedByIntactWall(12f, 11f, true, -10f, true, 10f), "right outside recruit");
+    Check(!Policy.IsBlockedByIntactWall(-9f, -8f, true, -10f, true, 10f), "thrown enemy inside left wall");
+    Check(!Policy.IsBlockedByIntactWall(9f, 8f, true, -10f, true, 10f), "thrown enemy inside right wall");
+    Check(!Policy.IsBlockedByIntactWall(-10f, -9f, true, -10f, true, 10f), "attacker on left wall");
+    Check(!Policy.IsBlockedByIntactWall(10f, 9f, true, -10f, true, 10f), "attacker on right wall");
+    foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        Check(!Policy.IsBlockedByIntactWall(invalid, 0f, true, -10f, true, 10f), "invalid attacker");
+        Check(!Policy.IsBlockedByIntactWall(-11f, invalid, true, -10f, true, 10f), "invalid unit");
+        Check(!Policy.IsBlockedByIntactWall(-11f, 0f, true, invalid, false, 10f), "invalid left wall");
+        Check(!Policy.IsBlockedByIntactWall(11f, 0f, false, -10f, true, invalid), "invalid right wall");
+        Check(Policy.IsBlockedByIntactWall(11f, 0f, true, invalid, true, 10f), "valid right wall still protects");
+        Check(Policy.IsBlockedByIntactWall(-11f, 0f, true, -10f, true, invalid), "valid left wall still protects");
+    }
+}
+
+static void MeleeChaseBounds()
+{
+    Check(Policy.MeleeWallStandOff == 0.9f, "melee standoff");
+    Check(Policy.ClampMeleeChaseX(-12f, -8f, true, -10f, true, 10f) == -9.1f, "left chase clamped");
+    Check(Policy.ClampMeleeChaseX(12f, 8f, true, -10f, true, 10f) == 9.1f, "right chase clamped");
+    Check(Policy.ClampMeleeChaseX(-12f, -10f, true, -10f, true, 10f) == -9.1f, "left wall edge");
+    Check(Policy.ClampMeleeChaseX(12f, 10f, true, -10f, true, 10f) == 9.1f, "right wall edge");
+    Check(Policy.ClampMeleeChaseX(-12f, -8f, false, -10f, true, 10f) == -12f, "broken left wall");
+    Check(Policy.ClampMeleeChaseX(12f, 8f, true, -10f, false, 10f) == 12f, "broken right wall");
+    Check(Policy.ClampMeleeChaseX(-11f, -13f, true, -10f, true, 10f) == -11f, "left recruit returning outside");
+    Check(Policy.ClampMeleeChaseX(11f, 13f, true, -10f, true, 10f) == 11f, "right recruit returning outside");
+    Check(Policy.ClampMeleeChaseX(-8f, -13f, true, -10f, true, 10f) == -8f, "left recruit crosses inward");
+    Check(Policy.ClampMeleeChaseX(8f, 13f, true, -10f, true, 10f) == 8f, "right recruit crosses inward");
+    Check(Policy.ClampMeleeChaseX(-7f, -8f, true, -10f, true, 10f) == -7f, "chase thrown enemy inside left wall");
+    Check(Policy.ClampMeleeChaseX(7f, 8f, true, -10f, true, 10f) == 7f, "chase thrown enemy inside right wall");
+    Check(Policy.ClampMeleeChaseX(-3f, 0.5f, true, 0f, true, 1f) == 0.5f, "narrow kingdom left target");
+    Check(Policy.ClampMeleeChaseX(3f, 0.5f, true, 0f, true, 1f) == 0.5f, "narrow kingdom right target");
+    Check(Policy.ClampMeleeChaseX(3f, 0f, true, -0.9f, true, 0.9f) == 0f, "exactly meeting standoffs");
+    foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        Check(Policy.ClampMeleeChaseX(invalid, 2f, true, -10f, true, 10f) == 2f, "invalid target preserves current X");
+        Check(Policy.ClampMeleeChaseX(4f, invalid, true, -10f, true, 10f).Equals(invalid), "invalid current X");
+        Check(Policy.ClampMeleeChaseX(-12f, 0f, true, invalid, true, 10f) == -12f, "invalid left wall ignored");
+        Check(Policy.ClampMeleeChaseX(12f, 0f, true, -10f, true, invalid) == 12f, "invalid right wall ignored");
+        Check(Policy.ClampMeleeChaseX(12f, 0f, true, invalid, true, 10f) == 9.1f, "valid right wall still clamps");
+        Check(Policy.ClampMeleeChaseX(-12f, 0f, true, -10f, true, invalid) == -9.1f, "valid left wall still clamps");
+    }
+}
+
 static void Catalog()
 {
     var all = ForeignMercenaryCatalog.All;

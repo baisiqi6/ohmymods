@@ -534,6 +534,23 @@ internal static class PatchRoles_SamuraiPowerDash
         catch (Exception e) { Log("has-motion", e); return true; }
     }
 
+    // Only the plain walk lease owns Mover._goalPosition.
+    internal static bool HasActiveWalkLease(Knight knight)
+    {
+        try
+        {
+#if IL2CPP
+            if (!TryKnightId(knight, out int id)) return false;
+#else
+            if (knight == null || knight.gameObject == null) return false;
+            int id = knight.gameObject.GetInstanceID();
+#endif
+            return Actors.TryGetValue(id, out ActorState a) &&
+                Same(a.Owner, knight) && a.Motion != null;
+        }
+        catch (Exception e) { Log("has-walk-lease", e); return true; }
+    }
+
     internal static void OnKnightDisabled(Knight knight)
     {
 #if IL2CPP
