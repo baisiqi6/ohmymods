@@ -663,6 +663,8 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth", throwOnError: true), expectedTargets: 3),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth+AddEnemyResetPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedGrowBoss", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_BossWallOcclusion+BashScopePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_BossWallOcclusion+DamageGuardPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedHurler+WavePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedHurler+BlueprintPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedHurler+PortalSavePatch", throwOnError: true), expectedTargets: 1),

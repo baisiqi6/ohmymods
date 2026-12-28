@@ -41,6 +41,52 @@ void CheckMasterAndRecruitment()
         && !Policy.CanSeekCoin(false, false, false, false, 1f), "coin restrictions");
 }
 
+void CheckWallEscortFormation()
+{
+    Check(Policy.WallDefenseZone == 4f, "wall defense zone");
+    foreach (float side in new[] { -1f, 1f })
+    {
+        float wallX = side * 10f;
+        float inwardFacing = -side;
+        for (int slot = 0; slot < Policy.EscortLimit; slot++)
+        {
+            foreach (float depth in new[] { 0f, 1f, 4f })
+            {
+                float masterX = wallX - side * depth;
+                float expected = Policy.ComputeEscortTargetX(masterX, side, slot);
+                Check(Policy.ComputeEscortTargetX(masterX, inwardFacing, slot, true, side, wallX, false, false) == expected,
+                    "inward-facing master keeps escort behind at wall defense depth");
+                Check(Policy.ComputeEscortTargetX(masterX, side, slot, true, side, wallX, false, false) == expected,
+                    "outward-facing master keeps ordinary placement");
+            }
+
+            float nearWall = wallX - side;
+            float native = Policy.ComputeEscortTargetX(nearWall, inwardFacing, slot);
+            Check(Policy.ComputeEscortTargetX(nearWall, inwardFacing, slot, false, side, wallX, false, false) == native,
+                "absent or broken wall keeps native placement");
+            Check(Policy.ComputeEscortTargetX(nearWall, inwardFacing, slot, true, side, wallX, true, false) == native,
+                "charging keeps native placement");
+            Check(Policy.ComputeEscortTargetX(nearWall, inwardFacing, slot, true, side, wallX, false, true) == native,
+                "retreating keeps native placement");
+            Check(Policy.ComputeEscortTargetX(nearWall, inwardFacing, slot, true, 0f, wallX, false, false) == native,
+                "invalid side keeps native placement");
+            foreach (float depth in new[] { -0.01f, 4.01f })
+            {
+                float masterX = wallX - side * depth;
+                Check(Policy.ComputeEscortTargetX(masterX, inwardFacing, slot, true, side, wallX, false, false)
+                    == Policy.ComputeEscortTargetX(masterX, inwardFacing, slot), "outside defense zone keeps native placement");
+            }
+            foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            {
+                Check(Policy.ComputeEscortTargetX(nearWall, inwardFacing, slot, true, side, invalid, false, false) == native,
+                    "invalid wall keeps native placement");
+                Check(Policy.ComputeEscortTargetX(invalid, inwardFacing, slot, true, side, wallX, false, false).Equals(invalid),
+                    "invalid master follows native calculation");
+            }
+        }
+    }
+}
+
 void CheckDamageAndIsolation()
 {
     Check(Policy.CanForwardDamage(false, true, 1, false, false, true), "eligible hit");
@@ -60,6 +106,41 @@ void CheckDamageAndIsolation()
     Check(!Policy.CanIntercept(false, false, false, false, false, true, 0f), "inactive escort");
     Check(!Policy.IsIsolated(false, false) && Policy.IsIsolated(true, false) && Policy.IsIsolated(false, true),
         "isolate tracked escorts and synchronous spawns");
+}
+
+void CheckWallOccludedDamageForwarding()
+{
+    const int bossId = 42;
+    foreach (float side in new[] { -1f, 1f })
+    {
+        float bossX = side * 11f;
+        float masterX = side * 10.3f;
+        float insideX = side * 9.5f;
+        float outsideX = side * 11.5f;
+        float insideDistance = Math.Abs(masterX - insideX);
+        float outsideDistance = Math.Abs(masterX - outsideX);
+
+        bool Occluded(float targetX, bool activeScope = true, bool intactWall = true)
+            => BossWallOcclusionPolicy.ShouldBlockImpact(activeScope, bossId, bossId, false, bossX, targetX,
+                intactWall && side < 0f, -10f, intactWall && side > 0f, 10f);
+
+        Check(!Occluded(masterX) && Policy.CanForwardDamage(false, true, 1, false, false, true),
+            $"wall {side}: outside master receives bash");
+        Check(insideDistance < outsideDistance
+            && Policy.CanIntercept(true, false, false, false, false, true, insideDistance),
+            $"wall {side}: inside escort would normally be the nearest eligible candidate");
+        Check(Occluded(insideX)
+            && !Policy.CanIntercept(true, false, false, false, false, true, insideDistance, Occluded(insideX)),
+            $"wall {side}: protected escort cannot intercept, so master keeps damage if alone");
+        Check(!Occluded(outsideX)
+            && Policy.CanIntercept(true, false, false, false, false, true, outsideDistance, Occluded(outsideX)),
+            $"wall {side}: outside escort can still intercept");
+        Check(Policy.CanIntercept(true, false, false, false, false, true, insideDistance, Occluded(insideX, activeScope: false))
+            && Policy.CanIntercept(true, false, false, false, false, true, insideDistance, Occluded(insideX, intactWall: false)),
+            $"wall {side}: ordinary interception resumes without active bash or intact wall");
+        Check(!Policy.CanIntercept(true, false, false, false, true, true, outsideDistance, Occluded(outsideX)),
+            $"wall {side}: outside escort still respects existing eligibility");
+    }
 }
 
 void CheckPersistenceAndBoarding()
@@ -159,6 +240,16 @@ void CheckProductionSource()
     Check(!Regex.IsMatch(runtime, @"foreach[^\r\n]*\b_embarkees\b"), "avoid native HashSet enumeration");
     Check(runtime.Contains("Priority.High") && runtime.Contains("finally { _forwardingDamage = false; }")
         && runtime.Contains("recipient.ReceiveDamage(damage, damager, source, force)"), "priority and exception-safe forwarding");
+    Check(runtime.Contains("=> __runOriginal && ForwardDamage(__instance, __0, __1, __2, __3)"),
+        "HarmonyX damage veto prevents squire forwarding");
+    Check(Regex.IsMatch(runtime, @"!Policy\.CanIntercept\([^;]+distance,\s*PatchWorld_BossWallOcclusion\.ShouldBlockActiveBash\(damageable, damager, source\)\)\) continue;")
+        && runtime.Contains("if (recipient == null) return true;"), "ForwardDamage excludes occluded candidates and preserves unredirected damage");
+    Check(Source("PatchWorld_BossWallOcclusion").Contains("if (!ShouldBlockActiveBash(__instance, __1, __2)) return true;"),
+        "damage guard uses the shared bash occlusion decision");
+    Check(runtime.Contains("wallSide = kingdom.GetGuardPosition(master.side).Key;")
+        && runtime.Contains("TryGetIntactWallX(kingdom, wallSide, out intactWallX)")
+        && runtime.Contains("(float)wallSide, intactWallX, master.isCharging, master.isRetreating"),
+        "escort formation uses the resolved guard side for wall position and target");
     Check(runtime.Contains("_scopedKnightStat") && runtime.Contains("HarmonyFinalizer")
         && runtime.Contains("Promote(\"Squire\")"), "promotion and native lifecycle isolation");
     Check(runtime.Contains("SpawnNearP1<Knight>") && runtime.Contains("BindLoadedReceipt")
@@ -171,7 +262,9 @@ void CheckProductionSource()
 }
 
 CheckMasterAndRecruitment();
+CheckWallEscortFormation();
 CheckDamageAndIsolation();
+CheckWallOccludedDamageForwarding();
 CheckPersistenceAndBoarding();
 CheckNetwork();
 CheckProductionSource();

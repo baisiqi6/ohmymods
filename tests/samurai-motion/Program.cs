@@ -1044,13 +1044,17 @@ internal static class Program
         Test("The night formation lease probe follows a live trip until it retires", () => {
             var k = SimpleTrip();
             Check(PatchRoles_SamuraiPowerDash.HasActiveMotion(k), "a live trip is reported");
+            Check(!PatchRoles_SamuraiPowerDash.HasActiveWalkLease(k), "choreo does not own the mover goal");
             DisableHook(k);
             Check(!PatchRoles_SamuraiPowerDash.HasActiveMotion(k), "a retired trip is not reported");
+            Check(!PatchRoles_SamuraiPowerDash.HasActiveWalkLease(k), "retired choreo has no walk lease");
         });
         Test("The night formation lease probe is false without an actor record", () => {
             var fresh = NewKnight(0);
             Check(!PatchRoles_SamuraiPowerDash.HasActiveMotion(fresh), "untracked knight has no lease");
             Check(!PatchRoles_SamuraiPowerDash.HasActiveMotion(null), "null knight is safe");
+            Check(!PatchRoles_SamuraiPowerDash.HasActiveWalkLease(fresh), "untracked knight has no walk lease");
+            Check(!PatchRoles_SamuraiPowerDash.HasActiveWalkLease(null), "null knight has no walk lease");
         });
     }
 
@@ -1074,11 +1078,14 @@ internal static class Program
             int live = 0;
             for (int i = 0; i < 40; i++) { if (k._mover.goalMode == Mover.GoalMode.Position) live++; Frame(); }
             Eq(40, live, "no tick leaves the stranded knight without a goal");
+            Check(PatchRoles_SamuraiPowerDash.HasActiveWalkLease(k), "a live plain walk owns the mover goal");
+            Check(PatchRoles_SamuraiPowerDash.HasActiveMotion(k), "a plain walk is active motion");
             Eq(0, SamuraiDashVisuals.BeginCount(k), "a stuck walk never spawns anything");
             k._mover.Blocked = false;
             for (int i = 0; i < 900 && k.transform.position.x > 4.01f; i++) Frame();
             Check(k.transform.position.x <= 4.01f, "the walk itself reached the return threshold");
             Eq(Mover.GoalMode.Off, k._mover.goalMode, "arrival released the walk goal");
+            Check(!PatchRoles_SamuraiPowerDash.HasActiveWalkLease(k), "arrival retired the walk lease");
         });
         Test("Repeated hit-stun pauses end and restart the walk without any burst", () => {
             var k = NewKnight(20); Follower(k, 0); UpdateHook(k);

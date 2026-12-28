@@ -137,9 +137,9 @@ internal static class PatchRoles_SamuraiNightFormation
             if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) return false;
             if (!PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out int style) ||
                 style != SamuraiStyleIndex) return false;
-            // 租约门（P1-D）：PowerDash 的 dash/返队/走位租约拥有目标时绝不改写
-            //（租约用值判目标归属，被改写即被误判失败）。
-            if (PatchRoles_SamuraiPowerDash.HasActiveMotion(knight)) return false;
+            // 只有普通返队 MotionLease 拥有 _goalPosition（用值判定目标归属）。
+            // SamuraiChoreoMotion 不拥有该目标，编舞期间仍需重定向原生守墙目标。
+            if (PatchRoles_SamuraiPowerDash.HasActiveWalkLease(knight)) return false;
 
             var guard = kingdom.GetGuardPosition(knight.side);
             float native = guard.Value - (float)guard.Key *

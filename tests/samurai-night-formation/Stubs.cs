@@ -69,7 +69,12 @@ namespace KingdomEnhancedMod
  public static class ModConfig{public class Option{public bool Value=true;}public static Option Enabled=new();}
  public static class PatchRoles_KnightStyle{public static bool TryGetResolvedStyleIndex(Knight k,out int style){style=k.Style;return k.KnownStyle;}}
  // The real lease probe lives in PatchRoles_SamuraiPowerDash and is covered by tests/samurai-motion.
- public static class PatchRoles_SamuraiPowerDash{public static bool MotionActive;internal static bool HasActiveMotion(Knight k)=>MotionActive;}
+ public static class PatchRoles_SamuraiPowerDash
+ {
+  public static bool ChoreoActive, WalkLeaseActive;
+  internal static bool HasActiveMotion(Knight k)=>ChoreoActive || WalkLeaseActive;
+  internal static bool HasActiveWalkLease(Knight k)=>WalkLeaseActive;
+ }
  public static class UnitScanCache{public static Knight[] Knights=Array.Empty<Knight>();public static int Calls;internal static Knight[] GetKnights(float maxAgeSec=3f){Calls++;return Knights;}}
  public class KingdomEnhancedPlugin{public static KingdomEnhancedPlugin Instance=new();public Logger LogSource=new();public class Logger{public readonly List<string> Infos=new();public readonly List<string> Errors=new();public void LogInfo(string text)=>Infos.Add(text);public void LogWarning(string text){}public void LogError(string text)=>Errors.Add(text);}}
 }

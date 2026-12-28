@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../il2cpp/EgyptKnightSquiresPolicy.cs" Link="EgyptKnightSquiresPolicy.cs" />
+    <Compile Include="../../il2cpp/BossWallOcclusionPolicy.cs" Link="BossWallOcclusionPolicy.cs" />
     <Compile Include="../../il2cpp/EgyptKnightSquiresSync.cs" Link="EgyptKnightSquiresSync.cs" />
     <Compile Include="../../il2cpp/CoopRpcTransport.cs" Link="CoopRpcTransport.cs" />
   </ItemGroup>

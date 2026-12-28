@@ -62,6 +62,7 @@ internal static class PatchWorld_GreedHurler
         internal float Elapsed, Flash, Cooldown, MeleeWait, RetreatElapsed;
         internal float WaveRefreshWait, WaveTargetX, WaveMultiplier;
         internal bool ImpactDone, Retreating, HasEngaged;
+        internal bool NextLeftPunch;
         internal int ThrowsUsed, AnnouncedGeneration, NetId;
         internal VictimFlight Held;
     }
@@ -530,6 +531,11 @@ internal static class PatchWorld_GreedHurler
             entry.Elapsed += delta;
             entry.Flash = Mathf.Max(0f, entry.Flash - delta);
             if (authority) TickAuthority(entry, delta);
+            else if (ShouldTriggerMeleeImpact(entry.Action, entry.ImpactDone, entry.Elapsed))
+            {
+                entry.ImpactDone = true;
+                ShakeMeleeImpact(entry.Boss);
+            }
             if (entry.Renderer != null && entry.Boss.gameObject.activeInHierarchy) DrawHurler(entry);
         }
         double now = AndroidUnityCompat.UnscaledSeconds();
@@ -592,9 +598,10 @@ internal static class PatchWorld_GreedHurler
         if (entry.Action == Pose.Grab && entry.Elapsed < WindupSeconds + 3f * GrabFrameSeconds) return;
         if (entry.Action == Pose.Melee)
         {
-            if (!entry.ImpactDone && entry.Elapsed >= 5f * MeleeFrameSeconds)
+            if (ShouldTriggerMeleeImpact(entry.Action, entry.ImpactDone, entry.Elapsed))
             {
                 entry.ImpactDone = true;
+                ShakeMeleeImpact(boss);
                 var wall = FindMeleeTarget(entry, entry.Facing, structure: true);
                 // Keep the wall boundary for this impact even if the punch destroys it.
                 float wallLimit = wall != null ? wall.transform.position.x * entry.Facing : float.PositiveInfinity;
@@ -602,8 +609,6 @@ internal static class PatchWorld_GreedHurler
                 {
                     entry.HasEngaged = true;
                     wall.ReceiveDamage(UnityEngine.Random.Range(WallDamageMin, WallDamageMax + 1), boss.gameObject, DamageSource.Ogre, Vector2.zero);
-                    if (CameraMarshaller.InstExists)
-                        CameraMarshaller.Inst?.GetClosestCamera(boss.transform)?.Shake((Vector2)boss.transform.position, MeleeCameraShake);
                 }
                 HitMeleeUnits(entry, wallLimit);
             }
@@ -627,8 +632,7 @@ internal static class PatchWorld_GreedHurler
         {
             boss._mover.ForceStop();
             entry.MeleeWait = MeleeCooldown;
-            entry.ImpactDone = false;
-            SetPose(entry, Pose.Melee, facing);
+            SetPose(entry, Pose.Melee, facing, restart: true);
             return;
         }
         if (!wallAhead)
@@ -963,8 +967,11 @@ internal static class PatchWorld_GreedHurler
 
     private static void StartFlight(VictimFlight victim, float progress = 0f)
     {
+        bool wasReleased = victim.Released;
         var owner = victim.Owner;
         victim.Released = true;
+        if (ShouldPlayThrowSound(wasReleased, progress) && owner.Boss != null)
+            PlaySound(owner.Boss.throwSound, owner.Boss.transform.position);
         if (owner.Held == victim) owner.Held = null;
         victim.Elapsed = progress;
         if (owner.Action == Pose.Grab)
@@ -1129,14 +1136,48 @@ internal static class PatchWorld_GreedHurler
     private static bool PetrifiableIsPetrified(Petrifiable p) => p != null && p.IsPetrified;
 #endif
 
-    private static void SetPose(Hurler entry, Pose pose, sbyte facing, bool restart = false)
+    private static void PlaySound(AudioEmitter sound, Vector3 position)
+    {
+        try
+        {
+            if (sound != null) sound.Play(position, forceUnsynced: true, clipIndex: -1, followTransform: null);
+        }
+        catch (Exception) { }
+    }
+
+    private static void ShakeMeleeImpact(Boss boss)
+    {
+        try
+        {
+            if (boss != null && CameraMarshaller.InstExists)
+                CameraMarshaller.Inst?.GetClosestCamera(boss.transform)?.Shake((Vector2)boss.transform.position, MeleeCameraShake);
+        }
+        catch (Exception) { }
+    }
+
+    private static void SetPose(Hurler entry, Pose pose, sbyte facing, bool restart = false, bool playMeleeSound = true)
     {
         if (!restart && entry.Action == pose && entry.Facing == facing)
         {
             if (pose == Pose.Death) FreezeDeathState(entry);
             return;
         }
-        if (entry.Action != pose || restart) entry.Elapsed = 0f;
+        if (entry.Action != pose || restart)
+        {
+            entry.Elapsed = 0f;
+            if (pose == Pose.Melee)
+            {
+                entry.ImpactDone = false;
+                if (playMeleeSound && entry.Boss != null)
+                {
+                    var sound = entry.NextLeftPunch ? entry.Boss.bashLeftSound : entry.Boss.bashRightSound;
+                    if (sound == null)
+                        sound = entry.NextLeftPunch ? entry.Boss.bashRightSound : entry.Boss.bashLeftSound;
+                    entry.NextLeftPunch = !entry.NextLeftPunch;
+                    PlaySound(sound, entry.Boss.transform.position);
+                }
+            }
+        }
         entry.Action = pose;
         entry.Facing = facing;
         if (pose == Pose.Death) FreezeDeathState(entry);
@@ -1495,7 +1536,7 @@ internal static class PatchWorld_GreedHurler
             if (entry != null)
             {
                 entry.NetId = message.HurlerId;
-                SetPose(entry, message.Pose, message.Facing, restart: true);
+                SetPose(entry, message.Pose, message.Facing, restart: true, playMeleeSound: false);
             }
             return true;
         }
@@ -1509,7 +1550,7 @@ internal static class PatchWorld_GreedHurler
                 return true;
             }
             if (entry.Held != null) AbortGrab(entry.Held, send: false);
-            SetPose(entry, message.Pose, message.Facing);
+            SetPose(entry, message.Pose, message.Facing, restart: message.Pose == Pose.Melee);
             return true;
         }
         if (message.Kind == Event.ThrowAbort)

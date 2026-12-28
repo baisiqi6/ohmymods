@@ -40,6 +40,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
     private static bool _registered, _available, _loaded, _wasHost, _clientSnapshotReceived;
     private static float _nextScan, _nextSnapshot, _nextReference, _groundY, _leftWall, _rightWall, _center, _worldMinX, _worldMaxX;
     private static MercSide _nextSide;
+    private static bool _hasLeftIntactWall, _hasRightIntactWall;
 
     internal static bool Enabled => ModConfig.Enabled?.Value == true && ModConfig.ForeignMercenariesEnabled?.Value == true;
     public bool IsAvailable => Enabled && _available && (Persistence.Host || _clientSnapshotReceived);
@@ -214,8 +215,8 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
             ForeignMercenaryBridge.Register(Bridge);
         }
         _center = kingdom.campfirePosition;
-        _leftWall = DefenseBorder(kingdom,Side.Left);
-        _rightWall = DefenseBorder(kingdom,Side.Right);
+        _leftWall = DefenseBorder(kingdom, Side.Left, out _hasLeftIntactWall);
+        _rightWall = DefenseBorder(kingdom, Side.Right, out _hasRightIntactWall);
         var bounds = ground.bounds;
         _groundY = bounds.max.y;
         if (!float.IsFinite(_groundY) || !float.IsFinite(_center) || !float.IsFinite(_leftWall) || !float.IsFinite(_rightWall)
@@ -285,11 +286,10 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         if (now >= _nextSnapshot) { SendSnapshot(now); _nextSnapshot = now + 0.25f; }
     }
 
-    private static float DefenseBorder(Kingdom kingdom, Side side)
+    private static float DefenseBorder(Kingdom kingdom, Side side, out bool hasIntactWall)
     {
-        var wall = kingdom.intactWall?[side];
-        return wall != null && wall.activeInHierarchy
-            ? wall.transform.position.x : kingdom.campfirePosition + (float)side * kingdom.minKingdomExtents;
+        hasIntactWall = PatchWorld_BossWallOcclusion.TryGetIntactWallX(kingdom, side, out float wallX);
+        return hasIntactWall ? wallX : kingdom.campfirePosition + (float)side * kingdom.minKingdomExtents;
     }
 
     private static bool Alive(Damageable d)
@@ -407,10 +407,14 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
             }
             else if (Policy.IsMeleeKind(kind) && threatened && Mathf.Abs(target.X-anchor) <= 4.5f)
             {
-                u.Left = target.X < u.X;
-                if (!Policy.InRadius(target.X-u.X,target.Y-u.Y,spec.Range))
-                    Move(u,target.X,true,dt);
-                else State(u,MercAnimState.Alert);
+                float chaseX = Policy.ClampMeleeChaseX(target.X, u.X, _hasLeftIntactWall, _leftWall, _hasRightIntactWall, _rightWall);
+                if (!Policy.InRadius(target.X-u.X,target.Y-u.Y,spec.Range) && Mathf.Abs(chaseX-u.X) > 0.08f)
+                    Move(u,chaseX,true,dt);
+                else
+                {
+                    u.Left = target.X < u.X;
+                    State(u,MercAnimState.Alert);
+                }
             }
             else if (Mathf.Abs(anchor-u.X) > 0.08f)
             {
@@ -448,6 +452,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         foreach (var u in Units)
         {
             if (u.Record.HP <= 0 || now < u.HurtAt || !Policy.InRadius(u.X-impactPos.x,u.Y-impactPos.y,radius)) continue;
+            if (Policy.IsBlockedByIntactWall(position.x, u.X, _hasLeftIntactWall, _leftWall, _hasRightIntactWall, _rightWall)) continue;
             u.HurtAt = now + 1.2f;
             bool buff = Warcry(u.X,u.Y,now);
             bool canParry = meleeAttack && now >= u.ParryAt && Policy.InRadius(u.X-position.x,u.Y-position.y,3.2f);
@@ -630,6 +635,7 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
         _activeWarcryCount = 0; _land = -1; _layer = null; _campaign = null;
         _nextScan = _nextSnapshot = _nextReference = 0f;
         _worldMinX = _worldMaxX = 0f;
+        _hasLeftIntactWall = _hasRightIntactWall = false;
     }
     private static bool _warned;
     internal static void Warn(Exception error)

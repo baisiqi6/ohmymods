@@ -23,6 +23,8 @@ internal static class ForeignMercenaryPolicy
         WarcryDuration = 6f, WarcryRadius = 6f, WarcryAttackMultiplier = 1.35f, WarcryDamageMultiplier = 0.65f,
         ParryCooldown = 3.5f;
     internal const float ParryKnockback = 3.5f;
+    internal const float MeleeWallStandOff = 0.9f;
+
     internal const float KnockbackCooldown = 2.5f;
     private static readonly MercCombatSpec[] CombatTable = {
         new(5, 0, 8.5f, 5, 3.2f, 2.6f, 3, Push: 1.8f, SplashPush: 1.0f),
@@ -82,6 +84,27 @@ internal static class ForeignMercenaryPolicy
     }
     internal static float ClampSpawnX(float worldX, float worldMin, float worldMax)
         => Math.Clamp(worldX, Math.Min(worldMin, worldMax), Math.Max(worldMin, worldMax));
+
+    internal static bool IsBlockedByIntactWall(float attackerX, float unitX, bool hasLeftWall, float leftWallX,
+        bool hasRightWall, float rightWallX)
+    {
+        if (!float.IsFinite(attackerX) || !float.IsFinite(unitX)) return false;
+        return (hasLeftWall && float.IsFinite(leftWallX) && attackerX < leftWallX && unitX >= leftWallX)
+            || (hasRightWall && float.IsFinite(rightWallX) && attackerX > rightWallX && unitX <= rightWallX);
+    }
+
+    internal static float ClampMeleeChaseX(float targetX, float currentX, bool hasLeftWall, float leftWallX,
+        bool hasRightWall, float rightWallX)
+    {
+        if (!float.IsFinite(targetX) || !float.IsFinite(currentX)) return currentX;
+        bool clampLeft = hasLeftWall && float.IsFinite(leftWallX) && currentX >= leftWallX;
+        bool clampRight = hasRightWall && float.IsFinite(rightWallX) && currentX <= rightWallX;
+        if (clampLeft && clampRight && leftWallX + MeleeWallStandOff > rightWallX - MeleeWallStandOff)
+            return (leftWallX + rightWallX) * 0.5f;
+        if (clampLeft) targetX = Math.Max(targetX, leftWallX + MeleeWallStandOff);
+        if (clampRight) targetX = Math.Min(targetX, rightWallX - MeleeWallStandOff);
+        return targetX;
+    }
 
     internal static float ClampShoveX(float currentX, float shove, float leftWall, float rightWall, float worldMin, float worldMax)
         => currentX >= leftWall && currentX <= rightWall

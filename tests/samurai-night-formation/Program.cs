@@ -39,7 +39,8 @@ internal static class Program
         UnitScanCache.Calls = 0;
         ModConfig.Enabled.Value = true;
         NetworkBigBoss.HasWorldAuth = true;
-        PatchRoles_SamuraiPowerDash.MotionActive = false;
+        PatchRoles_SamuraiPowerDash.ChoreoActive = false;
+        PatchRoles_SamuraiPowerDash.WalkLeaseActive = false;
         Managers.Inst = new Managers();
         Time.time = 100f;
         Time.timeScale = 1f;
@@ -310,10 +311,15 @@ internal static class Program
             var k = NewKnight(Side.Right, 1, 40);
             Night();
             float native = NativeGoal(k);
-            PatchRoles_SamuraiPowerDash.MotionActive = true;
+            PatchRoles_SamuraiPowerDash.ChoreoActive = true;
+            Check(PatchRoles_SamuraiNightFormation.TryTakeRedirect(k, k._mover, native, out float slot),
+                "active choreo still redirects the native goal");
+            Near(98.5f, slot, "choreo redirects to the compact slot");
+            PatchRoles_SamuraiPowerDash.ChoreoActive = false;
+            PatchRoles_SamuraiPowerDash.WalkLeaseActive = true;
             Check(!PatchRoles_SamuraiNightFormation.TryTakeRedirect(k, k._mover, native, out _),
-                "active lease suppresses the redirect");
-            PatchRoles_SamuraiPowerDash.MotionActive = false;
+                "active walk lease suppresses the redirect");
+            PatchRoles_SamuraiPowerDash.WalkLeaseActive = false;
             Check(PatchRoles_SamuraiNightFormation.TryTakeRedirect(k, k._mover, native, out _),
                 "no lease redirects");
             ModConfig.Enabled.Value = false;
@@ -424,10 +430,11 @@ internal static class Program
         });
 
         // ---- B. 真实前缀集成（抽取的 DayAssembleSpreadPrefix） ----
-        Test("Real SetGoal prefix rewrites the native guard goal to the compact slot", () =>
+        Test("Real SetGoal prefix rewrites the native guard goal to the compact slot during choreo", () =>
         {
             var k = NewKnight(Side.Right, 1, 40);
             Night();
+            PatchRoles_SamuraiPowerDash.ChoreoActive = true;
             float speed = 6f;
             Wait result = null;
             Check(!Prefix(k._mover, NativeGoal(k), ref speed, ref result), "prefix replaces the native goal");
@@ -474,7 +481,7 @@ internal static class Program
         {
             var k = NewKnight(Side.Right, 1, 40);
             Night();
-            PatchRoles_SamuraiPowerDash.MotionActive = true;
+            PatchRoles_SamuraiPowerDash.WalkLeaseActive = true;
             float speed = 6f;
             Wait sentinel = new(), result = sentinel;
             Check(Prefix(k._mover, NativeGoal(k), ref speed, ref result), "native call continues while a lease is active");

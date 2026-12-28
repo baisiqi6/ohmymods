@@ -12,6 +12,7 @@ internal static class EgyptKnightSquiresPolicy
     internal const int StowawaySlot = -1;
     internal const int ExcludedEmbarkeeScore = 100000;
     internal const float RecruitmentInterval = 0.8f;
+    internal const float WallDefenseZone = 4f;
 
     internal static bool EligibleMaster(bool enabled, bool promoted, int style, int egyptStyle)
         => enabled && promoted && style == egyptStyle;
@@ -31,6 +32,19 @@ internal static class EgyptKnightSquiresPolicy
     internal static float ComputeEscortTargetX(float masterX, float masterScaleX, int slot)
         => masterX - (masterScaleX >= 0f ? 1f : -1f) * (slot == 0 ? 0.45f : 0.85f);
 
+    internal static float ComputeEscortTargetX(float masterX, float masterScaleX, int slot, bool hasIntactWall,
+        float wallSideSign, float intactWallX, bool charging, bool retreating)
+    {
+        if (!charging && !retreating && hasIntactWall && (wallSideSign == -1f || wallSideSign == 1f)
+            && float.IsFinite(intactWallX) && float.IsFinite(masterX))
+        {
+            float depth = (intactWallX - masterX) * wallSideSign;
+            if (depth >= 0f && depth <= WallDefenseZone)
+                return ComputeEscortTargetX(masterX, wallSideSign, slot);
+        }
+        return ComputeEscortTargetX(masterX, masterScaleX, slot);
+    }
+
     internal static float ComputeFollowSpeed(float escortRunSpeed, float masterGoalSpeed, float distance)
     {
         float speed = Math.Max(escortRunSpeed, masterGoalSpeed);
@@ -47,6 +61,10 @@ internal static class EgyptKnightSquiresPolicy
     internal static bool CanIntercept(bool active, bool embarked, bool inert, bool dead, bool invulnerable,
         bool acceptsSource, float distance)
         => active && !embarked && !inert && !dead && !invulnerable && acceptsSource && distance <= 4.5f;
+
+    internal static bool CanIntercept(bool active, bool embarked, bool inert, bool dead, bool invulnerable,
+        bool acceptsSource, float distance, bool occludedByWall)
+        => !occludedByWall && CanIntercept(active, embarked, inert, dead, invulnerable, acceptsSource, distance);
 
     internal static bool IsIsolated(bool tracked, bool spawningSquire)
         => tracked || spawningSquire;

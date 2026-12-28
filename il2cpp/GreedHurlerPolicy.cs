@@ -9,10 +9,18 @@ internal static class GreedHurlerPolicy
     internal const int MainFrames = 55, VictimFrames = 6;
     internal const int ReleaseFrame = 32, MaxThrows = 2, MaxBlueprints = 256;
     internal const int WallDamageMin = 10, WallDamageMax = 12, WallDamageNominal = 11, UnitMeleeDamage = 4;
-    internal const float MeleeCameraShake = 0.25f;
+    internal const float MeleeCameraShake = 0.5f;
     internal const float GrabFrameSeconds = 0.09f, WindupSeconds = 0.45f;
     internal const float FlightSeconds = 0.65f, SquashSeconds = 0.15f, DeathSeconds = 1.65f;
     internal const float MeleeFrameSeconds = 0.085f, MeleeCooldown = 1.4f;
+    internal const float MeleeImpactSeconds = 5f * MeleeFrameSeconds;
+    internal const float ThrowSoundProgressLimit = 0.15f;
+
+    internal static bool ShouldPlayThrowSound(bool alreadyReleased, float progress) =>
+        !alreadyReleased && float.IsFinite(progress) && progress >= 0f && progress < ThrowSoundProgressLimit;
+
+    internal static bool ShouldTriggerMeleeImpact(Pose pose, bool impactDone, float elapsed) =>
+        pose == Pose.Melee && !impactDone && float.IsFinite(elapsed) && elapsed >= MeleeImpactSeconds;
     internal const float CaptureRange = 2.5f, AbortCooldown = 2f, FlashSeconds = 0.2f;
     internal const float DefaultWalkSpeed = 0.8f, MaxApproachSpeed = 1.6f;
 

@@ -4245,7 +4245,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 571 : isAndroid245 ? 611 : 610;
+        int expectedOwnerCount = !hasLurkerHooks ? 573 : isAndroid245 ? 613 : 612;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -4338,6 +4338,8 @@ internal static class ArtifactChecks
             ("PatchWorld_TradingPostCaravan+SpawnerDestroyPatch", 1, false),
             ("PatchWorld_TradingPostCaravan+WalletSendSuckPatch", 1, false),
             ("PatchWorld_TradingPostCaravan+PaymentHooks", 4, false),
+            ("PatchWorld_BossWallOcclusion+BashScopePatch", 1, false),
+            ("PatchWorld_BossWallOcclusion+DamageGuardPatch", 1, false),
             ("PatchWorld_GreedHurler+WavePatch", 1, false),
             ("PatchWorld_GreedHurler+BlueprintPatch", 1, false),
             ("PatchWorld_GreedHurler+PortalSavePatch", 1, false),
