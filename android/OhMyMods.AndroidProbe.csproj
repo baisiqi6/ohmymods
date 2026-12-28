@@ -457,6 +457,7 @@
     <Compile Include="../il2cpp/PatchEconomy_GemChestBonus.cs" Link="Shared/PatchEconomy_GemChestBonus.cs" />
     <Compile Include="../il2cpp/GreekBankScope.cs" />
     <Compile Include="../il2cpp/AutoRestockCounts.cs" />
+    <Compile Include="../il2cpp/CitizenHallRestock.cs" />
     <Compile Include="../il2cpp/SiegeAmmoCounts.cs" />
     <Compile Include="../il2cpp/HermitTowerRestock.cs" />
     <Compile Include="../il2cpp/BankAssistantCoinOrigin.cs" />

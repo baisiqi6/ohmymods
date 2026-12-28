@@ -352,9 +352,19 @@ Check("wallet and non-actor axes are protected", () =>
 });
 Check("catalog contains each group and honors world visibility", () =>
 {
-    Equal(82, RoleScaleCatalog.Entries.Count);
-    Equal(82, RoleScaleCatalog.Entries.Select(row => row.Key).Distinct().Count());
+    Equal(87, RoleScaleCatalog.Entries.Count);
+    Equal(87, RoleScaleCatalog.Entries.Select(row => row.Key).Distinct().Count());
     Equal(6, RoleScaleCatalog.Entries.Select(row => row.Group).Distinct().Count());
+    foreach (string key in new[] { "sultan", "crossbow", "general", "musketeer", "samurai" })
+    {
+        var merc = RoleScaleCatalog.Find("mod.merc_" + key);
+        Equal(RoleScaleGroup.ModArt, merc.Group);
+        foreach (int biome in new[] { 0, 1, 2, 3, 5, 6 })
+        {
+            Equal(true, merc.IsVisible(biome));
+            Equal(1f, merc.DefaultForWorld(biome));
+        }
+    }
     Equal(true, RoleScaleCatalog.Find("worker.norse").IsVisible(6));
     Equal(false, RoleScaleCatalog.Find("worker.egypt").IsVisible(5));
     Equal(true, RoleScaleCatalog.Find("pet.cat_norse").IsVisible(5));
@@ -429,6 +439,7 @@ Check("portrait fallback uses isolated animation sampling and keeps ghost and ca
 {
     string source = ReadSource("il2cpp/RolePortraitCache.cs");
     Equal(false, Regex.IsMatch(source, @"\bInstantiate\s*(?:<|\()"));
+    Equal(true, source.Contains("scratchRoot.AddComponent<Animator>()"));
     Equal(true, source.Contains("clip.SampleAnimation(scratchRoot, 0f)"));
     Equal(true, source.Contains("UnityEngine.Object.Destroy(scratchRoot)"));
     Equal(true, source.Contains("PatchRoles_KnightStyle.GetSoldierController(styleIndex)"));

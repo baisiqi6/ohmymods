@@ -20,6 +20,22 @@ internal static class RoleScaleRuntime
     internal const string FarmAlbatrossKey = "mod.farm_albatross";
     internal const string HeavyShieldKey = "mod.heavy_shield";
 
+    internal const string MercSultanKey = "mod.merc_sultan";
+    internal const string MercCrossbowKey = "mod.merc_crossbow";
+    internal const string MercGeneralKey = "mod.merc_general";
+    internal const string MercMusketeerKey = "mod.merc_musketeer";
+    internal const string MercSamuraiKey = "mod.merc_samurai";
+
+    internal static string MercKey(ForeignMercenaryKind kind) => kind switch
+    {
+        ForeignMercenaryKind.SultanCannoneer => MercSultanKey,
+        ForeignMercenaryKind.HeavyCrossbow => MercCrossbowKey,
+        ForeignMercenaryKind.EasternGeneral => MercGeneralKey,
+        ForeignMercenaryKind.LineMusketeer => MercMusketeerKey,
+        ForeignMercenaryKind.SengokuSamurai => MercSamuraiKey,
+        _ => null
+    };
+
     private sealed class Unit
     {
         internal Transform Target;
@@ -71,6 +87,7 @@ internal static class RoleScaleRuntime
         CoinCourierVisuals.ScaleMultiplierProvider = null;
         FarmMailboxRuntime.ScaleMultiplierProvider = null;
         HeavyShieldActorVisuals.ScaleMultiplierProvider = null;
+        ForeignMercenaryVisuals.ScaleMultiplierProvider = null;
         _courierViewAlive = null;
 
         try
@@ -117,6 +134,7 @@ internal static class RoleScaleRuntime
         HeavyShieldRuntime.RoleScaleChanged = TrackArcher;
         HeroArcherMotion.ScaleMultiplierProvider = static () => Multiplier(HeroKey);
         MusketeerAtlas.ScaleMultiplierProvider = static () => Multiplier(MusketeerKey);
+        ForeignMercenaryVisuals.ScaleMultiplierProvider = static kind => Multiplier(MercKey(kind));
         MetroOutpostVisuals.TrooperScaleProvider = static () => Multiplier(MetroTrooperKey);
         MetroOutpostVisuals.EngineerScaleProvider = static () => Multiplier(MetroEngineerKey);
         CoinCourierVisuals.ScaleMultiplierProvider = static () => Multiplier(CourierKey);
@@ -215,6 +233,13 @@ internal static class RoleScaleRuntime
 
     internal static int Count(string key)
     {
+        if (key == MetroTrooperKey) return PatchWorld_MetroOutpost.CountLive(MetroRole.Trooper);
+        if (key == MetroEngineerKey) return PatchWorld_MetroOutpost.CountLive(MetroRole.Engineer);
+        if (key == MercSultanKey) return PatchRoles_ForeignMercenaries.CountLive(ForeignMercenaryKind.SultanCannoneer);
+        if (key == MercCrossbowKey) return PatchRoles_ForeignMercenaries.CountLive(ForeignMercenaryKind.HeavyCrossbow);
+        if (key == MercGeneralKey) return PatchRoles_ForeignMercenaries.CountLive(ForeignMercenaryKind.EasternGeneral);
+        if (key == MercMusketeerKey) return PatchRoles_ForeignMercenaries.CountLive(ForeignMercenaryKind.LineMusketeer);
+        if (key == MercSamuraiKey) return PatchRoles_ForeignMercenaries.CountLive(ForeignMercenaryKind.SengokuSamurai);
         if (key == CourierKey) return _courierViewAlive?.Invoke() == true ? 1 : 0;
         if (key == FarmPigeonKey) return FarmMailboxRuntime.CountLiveSpecies(albatross: false);
         if (key == FarmAlbatrossKey) return FarmMailboxRuntime.CountLiveSpecies(albatross: true);

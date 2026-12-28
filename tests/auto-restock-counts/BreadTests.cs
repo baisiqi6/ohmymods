@@ -54,6 +54,17 @@ internal static class BreadTests
     }
     internal static void Run()
     {
+        Test.Run("citizen_hall_only_tracks_live_and_incoming_peasants", () => {
+            var s = new Setup();
+            ModConfig.AutoRestockCitizenHallsEnabled = BepInEx.Configuration.ConfigEntry<bool>.On(true);
+            ModConfig.AutoRestockPeasantsEnabled.Value = false;
+            var peasant = s.E.MakeCharacter("Peasant");
+            AutoRestockCounts.HookAddCharacter(s.E.Kingdom, peasant);
+            Test.Eq(s.E.R(), true, "hall-only mask ready");
+            s.Eating();
+            Test.Eq(Live, 1, "idle population retained");
+            Test.Eq(Incoming, 1, "bread recruitment event retained with bakery automation disabled");
+        });
         Test.Run("bread01_actual_peasant_and_warrior_skin_only", () => {
             var e = new Env(); e.Mask(true, true, true, true, true);
             e.MakeCharacter("Peasant"); e.MakeCharacter("Peasant"); // second models skin-only variant

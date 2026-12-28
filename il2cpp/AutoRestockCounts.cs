@@ -361,7 +361,7 @@ internal static class AutoRestockCounts
         if (On(ModConfig.AutoRestockArchersEnabled)) mask |= 1 << RoleArcher;
         if (On(ModConfig.AutoRestockNinjasEnabled)) mask |= 1 << RoleNinja;
         if (On(ModConfig.AutoRestockBerserkersEnabled)) mask |= 1 << RoleBerserker;
-        if (On(ModConfig.AutoRestockPeasantsEnabled)) mask |= 1 << RolePeasant;
+        if ((On(ModConfig.AutoRestockPeasantsEnabled) || On(ModConfig.AutoRestockCitizenHallsEnabled))) mask |= 1 << RolePeasant;
         if (On(ModConfig.AutoRestockFarmersEnabled)) mask |= 1 << RoleFarmer;
         if (On(ModConfig.AutoRestockPapyrusScrollsEnabled)) mask |= 1 << RolePapyrusScroll;
         if (On(ModConfig.AutoRestockForgeSwordsEnabled)) mask |= 1 << RoleForgeSword;
@@ -700,7 +700,7 @@ internal static class AutoRestockCounts
         if (!consumed || !_active || baker == null || beggar == null) return;
         try
         {
-            if (!IsEnabled() || !On(ModConfig.AutoRestockPeasantsEnabled)
+            if (!IsEnabled() || !(On(ModConfig.AutoRestockPeasantsEnabled) || On(ModConfig.AutoRestockCitizenHallsEnabled))
                 || (_enabledMask & (1 << RolePeasant)) == 0) return;
             Kingdom kingdom; World world; Transform layer;
             if (!ValidContext(_managers, out kingdom, out world, out layer)

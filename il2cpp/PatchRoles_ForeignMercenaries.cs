@@ -41,11 +41,19 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
     private static float _nextScan, _nextSnapshot, _nextReference, _groundY, _leftWall, _rightWall, _center, _worldMinX, _worldMaxX;
     private static MercSide _nextSide;
 
-    internal static bool Enabled => ModConfig.Enabled.Value && ModConfig.ForeignMercenariesEnabled.Value;
+    internal static bool Enabled => ModConfig.Enabled?.Value == true && ModConfig.ForeignMercenariesEnabled?.Value == true;
     public bool IsAvailable => Enabled && _available && (Persistence.Host || _clientSnapshotReceived);
     public int GetActiveCount(ForeignMercenaryKind kind) => Persistence.Host
         ? Units.Count(u => u.Record.Kind == kind && u.Record.HP > 0)
-        : Remote.Values.Count(r => r.Kind == kind);
+        : Remote.Values.Count(r => r.Kind == kind && r.HP > 0);
+    internal static int CountLive(ForeignMercenaryKind kind)
+    {
+        bool host = Persistence.Host;
+        if (!Enabled || _layer == null || _layer != Managers.Inst?.world?.gameLayer
+            || _land != CampaignSaveData.current?.CurrentLand || _wasHost != host
+            || (host ? !_loaded : !_clientSnapshotReceived)) return 0;
+        return Bridge.GetActiveCount(kind);
+    }
     public bool CanRecruit(ForeignMercenaryKind kind, Player player)
         => IsAvailable && Policy.ValidKind(kind) && GetActiveCount(kind) < ForeignMercenaryCatalog.Get(kind).MaxCap
             && player != null && (Persistence.Host || player.hasLocalAuthority)

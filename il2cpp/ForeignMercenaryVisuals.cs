@@ -17,6 +17,7 @@ internal static class ForeignMercenaryVisuals
     private static Texture2D _pixelTexture;
     private static Sprite _pixel;
     private static readonly List<(GameObject Root, float End)> Effects = new();
+    internal static Func<ForeignMercenaryKind, float> ScaleMultiplierProvider;
     internal static bool Ready => _material != null;
     internal static float Z { get; private set; }
     private static int _layer, _sortingLayer, _order;
@@ -84,6 +85,8 @@ internal static class ForeignMercenaryVisuals
         go.transform.position = new Vector3(x, y, Z);
         var renderer = go.AddComponent<SpriteRenderer>();
         renderer.sprite = sprite;
+        float scale = ScaleMultiplierProvider?.Invoke(kind) ?? 1f;
+        renderer.transform.localScale = new Vector3(scale, scale, 1f);
         Configure(renderer, _order);
         return renderer;
     }
@@ -98,6 +101,8 @@ internal static class ForeignMercenaryVisuals
     {
         sr.sprite = Frames[(int)kind][frame];
         sr.flipX = left;
+        float scale = ScaleMultiplierProvider?.Invoke(kind) ?? 1f;
+        sr.transform.localScale = new Vector3(scale, scale, 1f);
         sr.transform.position = new Vector3(x, y, Z);
         // The cloned world shader receives the same global day/night lighting as its donor.
         var tint = _reference != null ? _reference.color : Color.white;

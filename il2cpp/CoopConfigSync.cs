@@ -176,6 +176,8 @@ internal static class CoopConfigSync
         s.AutoRestockJavelinThrowersEnabled = codec.Field(nameof(s.AutoRestockJavelinThrowersEnabled), s.AutoRestockJavelinThrowersEnabled);
         s.AutoRestockJavelinThrowersTarget = codec.Field(nameof(s.AutoRestockJavelinThrowersTarget), s.AutoRestockJavelinThrowersTarget);
         s.MetroOutpostEnabled = codec.Field(nameof(s.MetroOutpostEnabled), s.MetroOutpostEnabled);
+        s.AutoRestockCitizenHallsEnabled = codec.Field(nameof(s.AutoRestockCitizenHallsEnabled), s.AutoRestockCitizenHallsEnabled);
+        s.AutoRestockCitizenHallsTarget = codec.Field(nameof(s.AutoRestockCitizenHallsTarget), s.AutoRestockCitizenHallsTarget);
     }
 
     private enum CodecMode { Manifest, Read, Write }

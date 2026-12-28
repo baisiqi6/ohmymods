@@ -64,6 +64,7 @@ namespace AutoRestockTests
             ForgeCases.Run();
             PikeJavelinCases.Run();
             HermitTowerCases.Run();
+            CitizenHallCases.Run();
             CoinSlotVisualTests.Run();
             Console.WriteLine();
             Console.WriteLine($"==== {Passed} passed, {Failed} failed, {Passed + Failed} total ====");
@@ -227,6 +228,7 @@ namespace AutoRestockTests
             Pool.ResetPool();
             ModConfig.ResetConfig();
             AutoRestockCounts.ResetCounts();
+            CitizenHallRestock.ClearAll();
             SiegeAmmoCounts.ResetAmmo();
             BankAssistantCoordinator.ResetCoord();
             PatchEconomy_Banker.ResetLedger();
@@ -991,7 +993,7 @@ namespace AutoRestockTests
                 PatchEconomy_AutoRestock.GetSummary(0);
             Eq(s.GetItemCountCalls, reads, "summary getter must not read native shop state");
             Eq(PatchEconomy_AutoRestock.GetSummary(-1), "", "out-of-range role");
-            Eq(PatchEconomy_AutoRestock.GetSummary(15), "", "out-of-range role");
+            Eq(PatchEconomy_AutoRestock.GetSummary(16), "", "out-of-range role");
             for (int r = 5; r < 8; r++)
                 Ok(PatchEconomy_AutoRestock.GetSummary(r) != "", "role " + r + " has a summary");
             string before = PatchEconomy_AutoRestock.GetSummary(0);

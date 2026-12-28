@@ -15,6 +15,7 @@ internal static class MobileEconomyMenu
     private const int RoleKnightTower = 12;
     private const int RolePikeman = 13;
     private const int RoleJavelinThrower = 14;
+    private const int RoleCitizenHall = 15;
     private const int MaxPapyrusScrollTarget = 4;
     private const int MaxForgeSwordTarget = 4;
     private const int MaxFireTowerAmmoTarget = 12;
@@ -73,6 +74,7 @@ internal static class MobileEconomyMenu
         new Row(2, "忍者", "人", sided: true),
         new Row(3, "狂战士", "人", sided: true),
         new Row(4, "无业村民 · 面包", "人"),
+        new Row(RoleCitizenHall, "国民厅", "人"),
         new Row(5, "农民 · 镰刀", "人"),
         new Row(RolePikeman, "长枪兵 · 长矛", "人", sided: true),
         new Row(RoleJavelinThrower, "标枪兵 · 标枪", "人"),
@@ -125,6 +127,7 @@ internal static class MobileEconomyMenu
             case 2: return ModConfig.AutoRestockNinjasEnabled;
             case 3: return ModConfig.AutoRestockBerserkersEnabled;
             case 4: return ModConfig.AutoRestockPeasantsEnabled;
+            case RoleCitizenHall: return ModConfig.AutoRestockCitizenHallsEnabled;
             case 5: return ModConfig.AutoRestockFarmersEnabled;
             case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsEnabled;
             case RolePikeman: return ModConfig.AutoRestockPikemenEnabled;
@@ -148,6 +151,7 @@ internal static class MobileEconomyMenu
             case 2: return side == Left ? ModConfig.AutoRestockNinjasLeftTarget : ModConfig.AutoRestockNinjasRightTarget;
             case 3: return side == Left ? ModConfig.AutoRestockBerserkersLeftTarget : ModConfig.AutoRestockBerserkersRightTarget;
             case 4: return ModConfig.AutoRestockPeasantsTarget;
+            case RoleCitizenHall: return ModConfig.AutoRestockCitizenHallsTarget;
             case 5: return ModConfig.AutoRestockFarmersTarget;
             case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsTarget;
             case RolePikeman: return side == Left ? ModConfig.AutoRestockPikemenLeftTarget : ModConfig.AutoRestockPikemenRightTarget;
@@ -199,6 +203,7 @@ internal static class MobileEconomyMenu
         {
             RolePapyrusScroll => MaxPapyrusScrollTarget,
             RoleForgeSword => MaxForgeSwordTarget,
+            RoleCitizenHall => 6,
             7 => MaxFireTowerAmmoTarget,
             _ => MaxTarget
         };

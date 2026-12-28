@@ -996,11 +996,13 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> AutoRestockNinjasEnabled = new ConfigEntry<bool>(false);
         public static ConfigEntry<bool> AutoRestockBerserkersEnabled = new ConfigEntry<bool>(false);
         public static ConfigEntry<bool> AutoRestockPeasantsEnabled = new ConfigEntry<bool>(false);
+        public static ConfigEntry<bool> AutoRestockCitizenHallsEnabled = new ConfigEntry<bool>(false);
         public static ConfigEntry<int> AutoRestockWorkersTarget = new ConfigEntry<int>(5);
         public static ConfigEntry<int> AutoRestockArchersTarget = new ConfigEntry<int>(5);
         public static ConfigEntry<int> AutoRestockNinjasTarget = new ConfigEntry<int>(5);
         public static ConfigEntry<int> AutoRestockBerserkersTarget = new ConfigEntry<int>(5);
         public static ConfigEntry<int> AutoRestockPeasantsTarget = new ConfigEntry<int>(5);
+        public static ConfigEntry<int> AutoRestockCitizenHallsTarget = new ConfigEntry<int>(4);
 
         public static void ResetConfig()
         {
@@ -1012,11 +1014,13 @@ namespace KingdomEnhancedMod
             AutoRestockNinjasEnabled = new ConfigEntry<bool>(false);
             AutoRestockBerserkersEnabled = new ConfigEntry<bool>(false);
             AutoRestockPeasantsEnabled = new ConfigEntry<bool>(false);
+            AutoRestockCitizenHallsEnabled = new ConfigEntry<bool>(false);
             AutoRestockWorkersTarget = new ConfigEntry<int>(5);
             AutoRestockArchersTarget = new ConfigEntry<int>(5);
             AutoRestockNinjasTarget = new ConfigEntry<int>(5);
             AutoRestockBerserkersTarget = new ConfigEntry<int>(5);
             AutoRestockPeasantsTarget = new ConfigEntry<int>(5);
+            AutoRestockCitizenHallsTarget = new ConfigEntry<int>(4);
         }
     }
 
@@ -1184,5 +1188,27 @@ namespace KingdomEnhancedMod
     internal static class PatchWorld_WallSpots
     {
         internal const string MarkerPrefix = "KEM_WallSpot";
+    }
+}
+
+namespace KingdomEnhancedMod
+{
+    internal static class CitizenHallRestock
+    {
+        internal static bool IsReady => false;
+        internal static long Version => 0;
+        internal static int TotalCount => 0;
+        internal static int SafeCount => 0;
+        internal static int UnshelteredSafeCount => 0;
+        internal static int MaxAvailable => 0;
+        internal static int EligibleCount => 0;
+        internal static bool Refresh(Managers managers, bool force) => false;
+        internal static bool TryWallBounds(Kingdom kingdom, out float left, out float right)
+        { left = right = 0f; return false; }
+        internal static void Reset() { }
+        internal static void GetPayables(System.Collections.Generic.List<Payable> output) => output.Clear();
+        internal static int Available(Payable target) => -1;
+        internal static bool CanPurchase(Payable target, out string reason)
+        { reason = "unavailable"; return false; }
     }
 }

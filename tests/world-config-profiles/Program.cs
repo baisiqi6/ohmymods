@@ -82,6 +82,7 @@ static WorldConfigSnapshot Universal() => new()
     AutoRestockNinjasTarget = 15,
     AutoRestockBerserkersTarget = 15,
     AutoRestockPeasantsTarget = 15,
+    AutoRestockCitizenHallsTarget = 4,
     AutoRestockFarmersTarget = 15,
     AutoRestockCatapultBarrelsTarget = 15,
     AutoRestockFireTowerAmmoTarget = 12,
@@ -317,7 +318,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(102, fields);
+        Equal(104, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -484,7 +485,7 @@ static void NumericSanitization()
         StaffCooldownMultiplier = 0f, SteedCooldownMultiplier = 5f, OtherArtefactCooldownMultiplier = float.NaN,
         FlailOfAnubisWarriorCount = -1, FlailOfAnubisGreeceSquadCount = 99, FlailOfAnubisNorseSquadCount = 0,
         AutoRestockWorkersTarget = 500, AutoRestockArchersTarget = 0, AutoRestockNinjasTarget = 501,
-        AutoRestockBerserkersTarget = -1, AutoRestockPeasantsTarget = -20, AutoRestockFarmersTarget = 999,
+        AutoRestockBerserkersTarget = -1, AutoRestockPeasantsTarget = -20, AutoRestockCitizenHallsTarget = 99, AutoRestockFarmersTarget = 999,
         AutoRestockCatapultBarrelsTarget = 0, AutoRestockFireTowerAmmoTarget = 500, AutoRestockMusketeersTarget = 800
     };
     var expected = new WorldConfigSnapshot
@@ -502,7 +503,7 @@ static void NumericSanitization()
         OtherArtefactCooldownMultiplier = 1f,
         FlailOfAnubisWarriorCount = 0, FlailOfAnubisGreeceSquadCount = 4, FlailOfAnubisNorseSquadCount = 0,
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
-        AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
+        AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockCitizenHallsTarget = 6, AutoRestockFarmersTarget = 200,
         AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 12, AutoRestockMusketeersTarget = 200,
         AutoRestockPapyrusScrollsTarget = 1, AutoRestockForgeSwordsTarget = 1,
         ThorLightningStrikeCount = 6, ArtemisBowArrowCount = 6, AutoRestockJavelinThrowersTarget = 1
@@ -1080,7 +1081,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(102, properties.Length);
+    Equal(104, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

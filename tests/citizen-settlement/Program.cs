@@ -21,8 +21,8 @@ Check(Policy.MaxCitizens(1) == 1 && Policy.MaxCitizens(2) == 4 && Policy.MaxCiti
 foreach (float native in new[] { 240f, 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
 {
     Near(Policy.ComputeCooldown(native, 1), 240f);
-    Near(Policy.ComputeCooldown(native, 2), 180f);
-    Near(Policy.ComputeCooldown(native, 3), 120f);
+    Near(Policy.ComputeCooldown(native, 2), 150f);
+    Near(Policy.ComputeCooldown(native, 3), 90f);
 }
 Near(Policy.ComputeCooldown(80f, 2), 80f);
 Near(Policy.ComputeCooldown(80f, 3), 80f);

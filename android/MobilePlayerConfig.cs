@@ -132,6 +132,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> AutoRestockNinjasEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockBerserkersEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockPeasantsEnabled;
+    internal static MelonPreferences_Entry<bool> AutoRestockCitizenHallsEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockFarmersEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockCatapultBarrelsEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockFireTowerAmmoEnabled;
@@ -142,6 +143,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> AutoRestockNinjasTarget;
     internal static MelonPreferences_Entry<int> AutoRestockBerserkersTarget;
     internal static MelonPreferences_Entry<int> AutoRestockPeasantsTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockCitizenHallsTarget;
     internal static MelonPreferences_Entry<int> AutoRestockFarmersTarget;
     internal static MelonPreferences_Entry<int> AutoRestockCatapultBarrelsTarget;
     internal static MelonPreferences_Entry<int> AutoRestockFireTowerAmmoTarget;
@@ -318,6 +320,7 @@ internal static class ModConfig
         AutoRestockNinjasEnabled = category.CreateEntry<bool>("NinjasEnabled", false);
         AutoRestockBerserkersEnabled = category.CreateEntry<bool>("BerserkersEnabled", false);
         AutoRestockPeasantsEnabled = category.CreateEntry<bool>("PeasantsEnabled", false);
+        AutoRestockCitizenHallsEnabled = category.CreateEntry<bool>("CitizenHallsEnabled", false);
         AutoRestockFarmersEnabled = category.CreateEntry<bool>("FarmersEnabled", false);
         AutoRestockCatapultBarrelsEnabled = category.CreateEntry<bool>("CatapultBarrelsEnabled", false);
         AutoRestockFireTowerAmmoEnabled = category.CreateEntry<bool>("FireTowerAmmoEnabled", false);
@@ -331,6 +334,7 @@ internal static class ModConfig
         AutoRestockNinjasTarget = category.CreateEntry<int>("NinjasTarget", 15);
         AutoRestockBerserkersTarget = category.CreateEntry<int>("BerserkersTarget", 15);
         AutoRestockPeasantsTarget = category.CreateEntry<int>("PeasantsTarget", 15);
+        AutoRestockCitizenHallsTarget = category.CreateEntry<int>("CitizenHallsTarget", 4);
         AutoRestockFarmersTarget = category.CreateEntry<int>("FarmersTarget", 15);
         AutoRestockCatapultBarrelsTarget = category.CreateEntry<int>("CatapultBarrelsTarget", 15);
         AutoRestockFireTowerAmmoTarget = category.CreateEntry<int>("FireTowerAmmoTarget", 12);
@@ -350,6 +354,7 @@ internal static class ModConfig
         AutoRestockWorkersTarget.Value = Math.Clamp(AutoRestockWorkersTarget.Value, 1, 200);
         AutoRestockArchersTarget.Value = Math.Clamp(AutoRestockArchersTarget.Value, 1, 200);
         AutoRestockPeasantsTarget.Value = Math.Clamp(AutoRestockPeasantsTarget.Value, 1, 200);
+        AutoRestockCitizenHallsTarget.Value = Math.Clamp(AutoRestockCitizenHallsTarget.Value, 1, 6);
         AutoRestockFarmersTarget.Value = Math.Clamp(AutoRestockFarmersTarget.Value, 1, 200);
         AutoRestockMusketeersTarget.Value = Math.Clamp(AutoRestockMusketeersTarget.Value, 1, 200);
         AutoRestockNinjasLeftTarget.Value = Math.Clamp(AutoRestockNinjasLeftTarget.Value, 0, 200);

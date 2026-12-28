@@ -142,6 +142,18 @@ internal static class RolePortraitCache
             HeroArcherPoseAtlas.CellWidth, HeroArcherPoseAtlas.CellHeight, HeroArcherPoseAtlas.Rows),
         RoleScaleRuntime.MusketeerKey => EmbeddedFrame("KingdomEnhancedMod.MusketeerAtlas.png",
             MusketeerAtlas.CellWidth, MusketeerAtlas.CellHeight, MusketeerAtlas.Rows),
+        RoleScaleRuntime.MetroTrooperKey => EmbeddedFrame("KingdomEnhancedMod.MetroAssaultTrooperAtlas.png", 52, 52, 6),
+        RoleScaleRuntime.MetroEngineerKey => EmbeddedFrame("KingdomEnhancedMod.MetroFieldEngineerAtlas.png", 52, 52, 6),
+        RoleScaleRuntime.MercSultanKey => EmbeddedFrame("KingdomEnhancedMod.MercM1_SultanCannoneerAtlas.png",
+            ForeignMercenaryPolicy.FrameWidth, ForeignMercenaryPolicy.FrameHeight, ForeignMercenaryPolicy.AtlasRows),
+        RoleScaleRuntime.MercCrossbowKey => EmbeddedFrame("KingdomEnhancedMod.MercM3_HeavyCrossbowAtlas.png",
+            ForeignMercenaryPolicy.FrameWidth, ForeignMercenaryPolicy.FrameHeight, ForeignMercenaryPolicy.AtlasRows),
+        RoleScaleRuntime.MercGeneralKey => EmbeddedFrame("KingdomEnhancedMod.MercM4_EasternGeneralAtlas.png",
+            ForeignMercenaryPolicy.FrameWidth, ForeignMercenaryPolicy.FrameHeight, ForeignMercenaryPolicy.AtlasRows),
+        RoleScaleRuntime.MercMusketeerKey => EmbeddedFrame("KingdomEnhancedMod.MercM5_LineMusketeerAtlas.png",
+            ForeignMercenaryPolicy.FrameWidth, ForeignMercenaryPolicy.FrameHeight, ForeignMercenaryPolicy.AtlasRows),
+        RoleScaleRuntime.MercSamuraiKey => EmbeddedFrame("KingdomEnhancedMod.MercM10_SengokuSamuraiAtlas.png",
+            ForeignMercenaryPolicy.FrameWidth, ForeignMercenaryPolicy.FrameHeight, ForeignMercenaryPolicy.AtlasRows),
         RoleScaleRuntime.CourierKey => EmbeddedFrame(CoinCourierVisuals.ResourceName,
             CoinCourierPoseTable.CellPixels, CoinCourierPoseTable.CellPixels, CoinCourierPoseTable.AtlasRows),
         RoleScaleRuntime.FarmPigeonKey => EmbeddedFrame("KingdomEnhancedMod.FarmPigeonAtlas.png",
@@ -347,6 +359,7 @@ internal static class RolePortraitCache
         {
             // Recreate the binding path only. Never instantiate a gameplay prefab or run its callbacks.
             scratchRoot = new GameObject("KEM_PortraitSample") { hideFlags = HideFlags.HideAndDontSave };
+            scratchRoot.AddComponent<Animator>();
             Transform target = scratchRoot.transform;
             for (int i = path.Count - 1; i >= 0; i--)
             {

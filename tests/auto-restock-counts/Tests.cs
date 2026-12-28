@@ -43,6 +43,7 @@ internal sealed class Env
         Managers.shopPlanner = Planner;
         ModConfig.Enabled = ConfigEntry<bool>.On(true);
         Mask(true, true, true, true);
+        ModConfig.AutoRestockCitizenHallsEnabled = ConfigEntry<bool>.On(false);
         ModConfig.AutoRestockPapyrusScrollsEnabled = ConfigEntry<bool>.On(false);
         ModConfig.AutoRestockForgeSwordsEnabled = ConfigEntry<bool>.On(false);
         ModConfig.AutoRestockPikemenEnabled = ConfigEntry<bool>.On(false);

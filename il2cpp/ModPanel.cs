@@ -598,7 +598,7 @@ public class ModPanel : MonoBehaviour
         CategoryWorld => 8,
         CategoryCombat => 3,
         CategoryArtefacts => 12,
-        CategoryAutoRestock => 15,
+        CategoryAutoRestock => 16,
         CategoryConvenience => 6,
         CategoryArchers => 3,
         CategoryKnights => 5, // 风格分配区按四张基础卡估算，另加诊断卡。
@@ -784,6 +784,7 @@ public class ModPanel : MonoBehaviour
                 SidedRestockControl(ref y, width, "狂战士", 3, ModConfig.AutoRestockBerserkersEnabled,
                     ModConfig.AutoRestockBerserkersLeftTarget, ModConfig.AutoRestockBerserkersRightTarget);
                 RestockControl(ref y, width, "无业村民 · 面包", 4, ModConfig.AutoRestockPeasantsEnabled, ModConfig.AutoRestockPeasantsTarget);
+                RestockControl(ref y, width, "国民厅", PatchEconomy_AutoRestock.RoleCitizenHall, ModConfig.AutoRestockCitizenHallsEnabled, ModConfig.AutoRestockCitizenHallsTarget, minTarget: 1, maxTarget: 6, unitOverride: " 人起买");
                 RestockControl(ref y, width, "农民 · 镰刀", 5, ModConfig.AutoRestockFarmersEnabled, ModConfig.AutoRestockFarmersTarget);
                 SidedRestockControl(ref y, width, "长枪兵 · 长矛", PatchEconomy_AutoRestock.RolePikeman,
                     ModConfig.AutoRestockPikemenEnabled, ModConfig.AutoRestockPikemenLeftTarget, ModConfig.AutoRestockPikemenRightTarget);

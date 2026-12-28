@@ -19,7 +19,7 @@ internal static class CitizenSettlementPolicy
     internal const float PixelsPerUnit = 32f, FrameSeconds = 0.35f;
     internal const int MinLevel = 1, MaxLevel = 3, Level2UpgradePrice = 12, Level3UpgradePrice = 16,
         MaxLevel3Capacity = 6;
-    internal const float BeggarCampSpawnIntervalSeconds = 120f, DefaultNativeCooldownSeconds = 240f;
+    internal const float Level2SpawnIntervalSeconds = 150f, Level3SpawnIntervalSeconds = 90f, DefaultNativeCooldownSeconds = 240f;
     internal const float SignOffsetX = 2.35f, SignRadius = 0.85f, WellOffsetX = 0f, WellRadius = 2.2f,
         WellStaminaRecoveryPerSecond = 0.40f, WellTiredClearThreshold = 0.40f, WellFeedbackIntervalSeconds = 1.4f,
         LeftStallOffsetX = -1.55f, RightStallOffsetX = 1.55f;
@@ -33,8 +33,8 @@ internal static class CitizenSettlementPolicy
         float safeNative = float.IsFinite(nativeCooldown) && nativeCooldown > 0f ? nativeCooldown : DefaultNativeCooldownSeconds;
         return level switch
         {
-            2 => MathF.Min(safeNative, 0.5f * (safeNative + BeggarCampSpawnIntervalSeconds)),
-            3 => MathF.Min(safeNative, BeggarCampSpawnIntervalSeconds),
+            2 => MathF.Min(safeNative, Level2SpawnIntervalSeconds),
+            3 => MathF.Min(safeNative, Level3SpawnIntervalSeconds),
             _ => safeNative
         };
     }

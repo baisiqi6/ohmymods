@@ -342,6 +342,7 @@ internal static class PatchWorld_CitizenSettlement
 
     private static Slot Observe(CitizenHousePayable house)
     {
+        CitizenHallRestock.Observe(house);
         if (house == null || house.citizens == null || house.citizens.Count == 0 || house.citizens[0] == null) return null;
         if (Slots.TryGetValue(house.Pointer, out var slot)) return slot;
         float houseX = ReadX(house);
@@ -910,6 +911,7 @@ internal static class PatchWorld_CitizenSettlement
             TrimCapacity(slot, slot.NativeCount);
             if (slot.House.citizens.Count > 0) slot.House.citizens[0].transform.localPosition = slot.NativePosition;
             slot.Sheltered = false;
+            CitizenHallRestock.SetSheltered(slot.House, slot.Sheltered);
             ShowCitizens(slot);
         }
         if (slot.Material != null) Object.Destroy(slot.Material);
@@ -923,6 +925,7 @@ internal static class PatchWorld_CitizenSettlement
 
     private static void Forget(CitizenHousePayable house)
     {
+        CitizenHallRestock.Forget(house);
         if (house == null || !Slots.Remove(house.Pointer, out var slot)) return;
         Restore(slot);
         _dirty = true;
@@ -932,6 +935,7 @@ internal static class PatchWorld_CitizenSettlement
     {
         foreach (var slot in Slots.Values) Restore(slot);
         Slots.Clear();
+        CitizenHallRestock.ClearAll();
         Owners.Clear();
         Payables.Clear();
         ResetNetwork();
@@ -1145,6 +1149,7 @@ internal static class PatchWorld_CitizenSettlement
                         if (slot.Level != row.Level) ApplyLevel(slot, row.Level);
                         else EnsureCapacity(slot, Policy.MaxCitizens(row.Level));
                         slot.Sheltered = row.Sheltered;
+                        CitizenHallRestock.SetSheltered(slot.House, slot.Sheltered);
                         PositionCitizens(slot);
                         ShowCitizens(slot);
                         break;
@@ -1165,6 +1170,7 @@ internal static class PatchWorld_CitizenSettlement
                 if (danger != slot.Sheltered)
                 {
                     slot.Sheltered = danger;
+                    CitizenHallRestock.SetSheltered(slot.House, slot.Sheltered);
                     ShowCitizens(slot);
                     _dirty = true;
                 }
@@ -1504,6 +1510,7 @@ internal static class PatchWorld_CitizenSettlement
                 || slot.Level < 2 && (Host || __instance.citizens.Count <= slot.NativeCount)) return true;
             __instance._timePassedSinceLastSpawn = Math.Max(ReadSpawnProgress(__instance), slot.LastKnownProgress);
             slot.Sheltered = true;
+            CitizenHallRestock.SetSheltered(slot.House, slot.Sheltered);
             ShowCitizens(slot);
             _dirty = true;
             return false;
