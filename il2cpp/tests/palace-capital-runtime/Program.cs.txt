@@ -254,6 +254,7 @@ internal static class Program
 
         CheckSingletonDepthGroup();
         CheckNightIntensity();
+        CheckCloudExpansion();
 
         double elapsed=0d;
         Check(PalaceCapitalRuntime.AdvanceElapsed(ref elapsed,true,0.5d,out _)&&elapsed==0.5d,"playing delta advances");
@@ -266,6 +267,123 @@ internal static class Program
         Check(!PalaceCapitalRuntime.AdvanceElapsed(ref elapsed,true,double.MaxValue,out string overflow),"overflow rejected");
         CheckRejected(overflow,"elapsed-overflow","overflow reason");
         Check(elapsed==double.MaxValue,"overflow keeps elapsed");
+    }
+
+    private static void CheckCloudExpansion()
+    {
+        var edges = new[] { -200f, -158.50f, -125.16f, -91.72f, -58.50f, -20f,
+            17.44f, 58.50f, 91.75f, 126.38f, 158.50f, 200f };
+        Check(PalaceCloudExpansionPolicy.Edges.SequenceEqual(edges), "all 12 boundaries");
+        Check(PalaceCloudExpansionPolicy.StepCosts.SequenceEqual(new[] { 15, 25, 40, 60, 80 }), "five costs");
+        var westNames = new[] { "礼仪御街", "官驿邮传坊", "市井食肆坊", "漕运码头", "西渡商市" };
+        var eastNames = new[] { "梨园荷塘", "虹桥水市", "井坊民居", "花木书斋", "皇家书院唐塔" };
+        var p = new PalaceCloudProgress();
+        for (int step = 0; step <= 5; step++)
+        {
+            Close(PalaceCloudExpansionPolicy.WestUnlockedMinX(p), edges[5 - step], "west bound " + step);
+            Close(PalaceCloudExpansionPolicy.EastUnlockedMaxX(p), edges[6 + step], "east bound " + step);
+            for (int district = 0; district <= 12; district++)
+                Check(PalaceCloudExpansionPolicy.IsDistrictUnlocked(p, district)
+                    == (district >= 6 - step && district <= 6 + step), "district " + district + " step " + step);
+            float west = edges[5 - step], east = edges[6 + step];
+            Check(PalaceCloudExpansionPolicy.IsRelativeXUnlocked(p, west - 0.5f), "west lantern tolerance");
+            Check(!PalaceCloudExpansionPolicy.IsRelativeXUnlocked(p, west - 0.51f), "west locked lantern");
+            Check(PalaceCloudExpansionPolicy.IsRelativeXUnlocked(p, east + 0.5f), "east lantern tolerance");
+            Check(!PalaceCloudExpansionPolicy.IsRelativeXUnlocked(p, east + 0.51f), "east locked lantern");
+            Check(PalaceCloudExpansionPolicy.ShouldBlockWalk(p, west + 0.65f, -1) == (step < 5), "west outward");
+            Check(PalaceCloudExpansionPolicy.ShouldBlockWalk(p, east - 0.65f, 1) == (step < 5), "east outward");
+            Check(!PalaceCloudExpansionPolicy.ShouldBlockWalk(p, west + 0.66f, -1), "west interior");
+            Check(!PalaceCloudExpansionPolicy.ShouldBlockWalk(p, east - 0.66f, 1), "east interior");
+            Check(!PalaceCloudExpansionPolicy.ShouldBlockWalk(p, west - 1f, 1)
+                && !PalaceCloudExpansionPolicy.ShouldBlockWalk(p, east + 1f, -1)
+                && !PalaceCloudExpansionPolicy.ShouldBlockWalk(p, east + 1f, 0), "inward or neutral");
+            foreach (int side in new[] { -1, 1 })
+            {
+                bool hasStele = PalaceCloudExpansionPolicy.TryGetStele(p, side, out int district,
+                    out string name, out int cost, out int paid, out float position);
+                Check(hasStele == (step < 5), "stele exists " + side + " / " + step);
+                if (!hasStele)
+                {
+                    Check(!PalaceCloudExpansionPolicy.ApplyPayment(ref p, side, 99, out _, out _, out _, out _, out _),
+                        "fully expanded refuses payment");
+                    continue;
+                }
+                Check(district == 6 + side * (step + 1), "stele district");
+                Check(cost == PalaceCloudExpansionPolicy.StepCosts[step] && paid == 0, "stele cost and paid");
+                Check(name == (side < 0 ? westNames[step] : eastNames[step]), "stele name");
+                Close(position, side < 0 ? west + 1.5f : east - 1.5f, "stele position");
+                Check(!PalaceCloudExpansionPolicy.ApplyPayment(ref p, side, 0, out _, out _, out _, out _, out _),
+                    "empty wallet refuses");
+                if (side < 0)
+                {
+                    Check(PalaceCloudExpansionPolicy.ApplyPayment(ref p, side, cost - 1,
+                        out int part, out bool complete, out int partDistrict, out float oldPart, out float newPart)
+                        && part == cost - 1 && !complete && partDistrict == 0 && oldPart == newPart,
+                        "partial contributes without moving boundary");
+                    Check(p.WestSteps == step && p.WestPaid == cost - 1 && p.EastSteps == step, "partial side isolated");
+                    Check(PalaceCloudExpansionPolicy.TryGetStele(p, side, out _, out _, out _, out int accumulated, out _)
+                        && accumulated == cost - 1, "partial payment visible");
+                }
+                Check(PalaceCloudExpansionPolicy.ApplyPayment(ref p, side, 1000,
+                    out int charge, out bool unlocked, out int opened, out float oldBoundary, out float newBoundary)
+                    && charge == (side < 0 ? 1 : cost) && unlocked && opened == district, "exact unlock debit");
+                Close(oldBoundary, side < 0 ? west : east, "previous boundary");
+                Close(newBoundary, side < 0 ? edges[4 - step] : edges[7 + step], "next boundary");
+                Check(p.WestPaid == 0 && p.EastPaid == 0, "unlock resets paid");
+            }
+        }
+        Check(!PalaceCloudExpansionPolicy.TryGetStele(default, 0, out _, out _, out _, out _, out _), "neutral stele");
+        var bad = new PalaceCloudProgress { WestSteps = -3, WestPaid = 100, EastSteps = 99, EastPaid = 50 };
+        bad.Sanitize();
+        Check(bad.WestSteps == 0 && bad.WestPaid == 14 && bad.EastSteps == 5 && bad.EastPaid == 0, "sanitize bounds");
+        bad.WestPaid = -1;
+        bad.Sanitize();
+        Check(bad.WestPaid == 0, "sanitize negative paid");
+
+        Close(PalaceCloudExpansionPolicy.ComputeDissolveProgress(9, 10), 0, "dissolve before start");
+        Close(PalaceCloudExpansionPolicy.ComputeDissolveProgress(10, 10), 0, "dissolve start");
+        Close(PalaceCloudExpansionPolicy.ComputeDissolveProgress(10.45, 10), 0.15625f, "dissolve first quarter");
+        Close(PalaceCloudExpansionPolicy.ComputeDissolveProgress(10.9, 10), 0.5f, "dissolve midpoint");
+        Close(PalaceCloudExpansionPolicy.ComputeDissolveProgress(11.35, 10), 0.84375f, "dissolve third quarter");
+        Close(PalaceCloudExpansionPolicy.ComputeDissolveProgress(11.8, 10), 1f, "dissolve end");
+        Close(PalaceCloudExpansionPolicy.ComputeDissolveProgress(30, 10), 1f, "dissolve after end");
+
+        var store = new PalaceCloudStoreDocument();
+        string GuidFor(int index) => new Guid(index, 0, 0, new byte[8]).ToString("D");
+        var first = new PalaceCloudProgress { WestSteps = 3, EastSteps = 1, WestPaid = 17, EastPaid = 9 };
+        var second = new PalaceCloudProgress { WestSteps = 1, WestPaid = 12 };
+        store.Set(GuidFor(1), first);
+        store.Set(GuidFor(2), second);
+        Check(PalaceCloudStoreDocument.TryDecode(store.Encode(), out var decoded), "store roundtrip");
+        Check(decoded.GetOrDefault(GuidFor(1)).Equals(first) && decoded.GetOrDefault(GuidFor(2)).Equals(second),
+            "campaign values isolated");
+        Check(decoded.GetOrDefault(GuidFor(3)).Equals(default(PalaceCloudProgress)), "missing campaign default");
+        for (int i = 3; i <= 32; i++) decoded.Set(GuidFor(i), second);
+        decoded.Set(GuidFor(1), first); // Refresh oldest before adding the 33rd.
+        decoded.Set(GuidFor(33), second);
+        string json = decoded.Encode();
+        Check(json.Length <= PalaceCloudStoreDocument.MaxChars, "bounded JSON length");
+        Check(PalaceCloudStoreDocument.TryDecode(json, out var clipped), "clipped document decodes");
+        Check(clipped.GetOrDefault(GuidFor(1)).Equals(first) && clipped.GetOrDefault(GuidFor(33)).Equals(second)
+            && clipped.GetOrDefault(GuidFor(2)).Equals(default(PalaceCloudProgress)), "oldest campaign clipped");
+        Check(JsonNode.Parse(json).AsObject().Count == 32, "exact campaign limit");
+        var oversizedRows = JsonNode.Parse(json).AsObject();
+        oversizedRows[GuidFor(34)] = oversizedRows[GuidFor(1)].DeepClone();
+        Check(PalaceCloudStoreDocument.TryDecode(oversizedRows.ToJsonString(), out var trimmed)
+            && JsonNode.Parse(trimmed.Encode()).AsObject().Count == 32
+            && trimmed.GetOrDefault(GuidFor(34)).Equals(first), "decode trims to newest 32");
+        var corrupt = JsonNode.Parse(store.Encode()).AsObject();
+        corrupt[GuidFor(1)]["WestSteps"] = 99;
+        corrupt[GuidFor(1)]["WestPaid"] = 90;
+        corrupt[GuidFor(1)]["EastPaid"] = -5;
+        Check(PalaceCloudStoreDocument.TryDecode(corrupt.ToJsonString(), out var sanitized)
+            && sanitized.GetOrDefault(GuidFor(1)).WestSteps == 5
+            && sanitized.GetOrDefault(GuidFor(1)).WestPaid == 0
+            && sanitized.GetOrDefault(GuidFor(1)).EastPaid == 0, "decode sanitizes numeric values");
+        Check(!PalaceCloudStoreDocument.TryDecode(new string(' ', 8193), out _)
+            && !PalaceCloudStoreDocument.TryDecode("[]", out _)
+            && !PalaceCloudStoreDocument.TryDecode("{", out _), "malformed or oversized JSON rejected");
+        Check(!PalaceCloudStoreDocument.TryDecode("{\"bad\":{}}", out _), "invalid GUID rejected");
     }
 
     private static void CheckNightIntensity()

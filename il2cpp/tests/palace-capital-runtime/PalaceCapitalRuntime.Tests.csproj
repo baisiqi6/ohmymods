@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="Program.cs.txt" />
     <Compile Include="../../PalaceNightLanterns.cs" />
+    <Compile Include="../../PalaceCloudExpansionPolicy.cs" />
     <Compile Include="../../Patch_PalaceActorRegistry.cs" />
     <Compile Include="../../Patch_PalaceProductionSource.cs" />
     <Compile Include="../../Patch_PalaceLayoutRecipe.cs" />

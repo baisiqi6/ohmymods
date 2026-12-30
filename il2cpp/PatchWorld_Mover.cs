@@ -46,10 +46,13 @@ public static class PatchWorld_Mover
 #endif
     }
 
-    internal static void ScalePlayerSpeed(Mover __instance, ref float moveSpeed)
+    internal static void ScalePlayerSpeed(Mover __instance, ref float moveSpeed, bool checkBoundary = true)
     {
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
+#if BIE6 && !ANDROID
+        if (checkBoundary && PalaceCloudExpansionRuntime.TryShouldBlockPlayerMover(__instance)) { moveSpeed = 0f; return; }
 #endif
         if (!ModConfig.Enabled.Value) return;
         float multiplier = PlayerSpeedPolicy.EffectiveMultiplier(ModConfig.SpeedMultiplier.Value);
@@ -89,10 +92,13 @@ public static class PatchWorld_Mover
 internal static class PatchWorld_Mover_WithDirection
 {
     [HarmonyPrefix]
-    public static void SetSpeedDir_Prefix(Mover __instance, ref float moveSpeed, out PlayerSpeedPolicy.DirCallScope __state)
+    public static void SetSpeedDir_Prefix(Mover __instance, ref float moveSpeed, out PlayerSpeedPolicy.DirCallScope __state, int __1 = 0)
     {
         __state = PlayerSpeedPolicy.EnterDirCall(PatchWorld_Mover.MoverKey(__instance));
-        PatchWorld_Mover.ScalePlayerSpeed(__instance, ref moveSpeed);
+#if BIE6 && !ANDROID
+        if (PalaceCloudExpansionRuntime.TryShouldBlockPlayerMover(__instance, __1)) { moveSpeed = 0f; return; }
+#endif
+        PatchWorld_Mover.ScalePlayerSpeed(__instance, ref moveSpeed, checkBoundary: false);
     }
 
     [HarmonyPostfix]

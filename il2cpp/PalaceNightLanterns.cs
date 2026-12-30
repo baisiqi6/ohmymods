@@ -201,6 +201,10 @@ internal sealed class PalaceNightLanternOwner
         if (!_active) { _root.SetActive(true); _active = true; }
         for (int i = 0; i < _cores.Length; i++)
         {
+            bool unlocked = PalaceCloudExpansionRuntime.IsRelativeXUnlockedForCurrentCampaign(PalaceNightLanterns.Landmarks[i].X);
+            _cores[i].enabled = unlocked;
+            if (_halos != null) _halos[i].enabled = unlocked;
+            if (!unlocked) continue;
             float brightness = intensity * PalaceNightLanterns.ComputeFlicker(elapsedSeconds, i * 1.71f);
             _cores[i].color = new Color(1f, 0.92f, 0.82f, brightness);
             if (_halos != null) _halos[i].color = new Color(1f, 1f, 1f, brightness);
