@@ -12,17 +12,17 @@ internal static class CitizenSettlementPolicy
     internal static float ResolveGroundY(bool hasGroundCollider, float groundMaxY)
         => hasGroundCollider && float.IsFinite(groundMaxY) ? groundMaxY : DefaultGroundY;
 
-    internal const int AtlasWidth = 576, AtlasHeight = 384, AtlasColumns = 2, AtlasRows = 4,
-        FrameWidth = 288, FrameHeight = 96, FrameCount = 8, FramesPerLevel = 4;
+    internal const int AtlasWidth = 320, AtlasHeight = 416, AtlasColumns = 2, AtlasRows = 4,
+        FrameWidth = 160, FrameHeight = 104, FrameCount = 8, FramesPerLevel = 4;
     internal const int SignAtlasWidth = 96, SignAtlasHeight = 48, SignAtlasColumns = 2, SignAtlasRows = 1,
         SignFrameWidth = 48, SignFrameHeight = 48, SignFrameCount = 2;
     internal const float PixelsPerUnit = 32f, FrameSeconds = 0.35f;
     internal const int MinLevel = 1, MaxLevel = 3, Level2UpgradePrice = 12, Level3UpgradePrice = 16,
         MaxLevel3Capacity = 6;
     internal const float Level2SpawnIntervalSeconds = 150f, Level3SpawnIntervalSeconds = 90f, DefaultNativeCooldownSeconds = 240f;
-    internal const float SignOffsetX = 2.35f, SignRadius = 0.85f, WellOffsetX = 0f, WellRadius = 2.2f,
+    internal const float SignOffsetX = 2.25f, SignRadius = 0.85f, WellOffsetX = 0f, WellRadius = 2.2f,
         WellStaminaRecoveryPerSecond = 0.40f, WellTiredClearThreshold = 0.40f, WellFeedbackIntervalSeconds = 1.4f,
-        LeftStallOffsetX = -1.55f, RightStallOffsetX = 1.55f;
+        LeftStallOffsetX = -1.40625f, RightStallOffsetX = 1.40625f;
 
     internal const float SettlementHalfWidth = FrameWidth / PixelsPerUnit * 0.5f;
     internal const float NativeHouseHalfWidth = 1.5f;
@@ -160,8 +160,8 @@ internal static class CitizenSettlementPolicy
     internal static bool IsWithinSignRange(float playerX, float signX, float margin)
         => float.IsFinite(playerX) && float.IsFinite(signX) && MathF.Abs(playerX - signX) <= SignRadius + margin;
 
-    private static readonly float[] VillageOffsets = { -2.8f, -1.1f, 1.1f, 2.8f };
-    private static readonly float[] TownOffsets = { -3.3f, -2f, -0.8f, 0.8f, 2f, 3.3f };
+    private static readonly float[] VillageOffsets = { -1.50f, -0.8125f, 0.8125f, 1.50f };
+    private static readonly float[] TownOffsets = { -1.875f, -1.3125f, -0.75f, 0.75f, 1.3125f, 1.875f };
 
     internal static int MaxCitizens(int level) => level switch { 2 => 4, 3 => 6, _ => 1 };
     internal static float ComputeCooldown(float nativeCooldown, int level)
