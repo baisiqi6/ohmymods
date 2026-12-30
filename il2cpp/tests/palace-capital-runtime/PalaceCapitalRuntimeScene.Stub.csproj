@@ -24,6 +24,7 @@
     <Compile Include="../../Patch_PalaceCapitalPolicy.cs" />
     <Compile Include="../../Patch_PalaceCapitalScenePlan.cs" />
     <Compile Include="../../Patch_PalaceCapitalScene.cs" />
+    <Compile Include="../../PalaceNightLanterns.cs" />
     <Compile Include="../../Patch_PalaceCapitalRuntime.cs" />
   </ItemGroup>
 </Project>

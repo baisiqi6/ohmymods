@@ -82,12 +82,12 @@
   "ground/quay-descent-stairs-wide.png": "8d2ea48b98f1a3bbb461d30b5295a919b9033c59167d972334e32072f180a673",
   "ground/quay-vertical-brick-wall.png": "485cbfa5ee3b0559dbc007b0061fe63ed42f43d56a7c1d5e3ebe63433ab452b1",
   "ground/street-stone-paving.png": "013accb2301ec96350a422f0bfa110645a1cbccfe03b77bf0ce8ecea7200e4f2",
-  "layout.json": "b6f783791d9039001ebb95b00bfa6e294b9e90628504b0ecf9e3662f0f517cda",
+  "layout.json": "59d40778e758c43e295796fcb1745935b06961116ff33c392e5aaf072534ba5d",
   "motion/lotus-flower-bud.png": "0b62194a40b628350f3b1e13e8e74f9c8064635dd65156267a09bf32f9ae5a94",
   "motion/lotus-flower-open.png": "5060b823fa235d1eb66ae03cd210e6c53b624d3e12cad91275a168d57a2cd7c3",
   "motion/lotus-leaf-curl.png": "99b17073038a12faf79ceaa2e87eb7989ae3fc36c490beb5dd16237faffb67fc",
   "motion/lotus-leaf-flat.png": "dc4488736502189208fe9497818f1ba3a7c72017a50b5b045434fcbe99e6051a",
-  "offline-approval.json": "ce4c8ff81a92898414fcfb32a04805842ed35c970e3c551f03d6f101077d2b52",
+  "offline-approval.json": "c2980091dd4ffd990b48d00b5107d8d17311dcffdb776e2970b22018875715fd",
   "palette.json": "384e7473f72a5bb226b611f80684d3db20da9f6abe356a17fa03e40c2b97833e",
   "registry.json": "9c2ba82aa820f2491c5b787a3ea26bbb416ec1269a429ec179db660da00b2701"
 }

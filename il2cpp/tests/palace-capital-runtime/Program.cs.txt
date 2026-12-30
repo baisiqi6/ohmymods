@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.Json.Nodes;
 using KingdomEnhancedMod;
 
 internal static class Program
@@ -89,7 +91,7 @@ internal static class Program
     private static void Matrix()
     {
         Check(PalaceCapitalRuntime.VerifyWarm(OpenAll,_names,out var package,out string reason),"full warm verifies: "+reason);
-        Check(package!=null&&package.ImageCount==86&&package.Source.Placements.Count==452,"full package shape");
+        Check(package!=null&&package.ImageCount==86&&package.Source.Placements.Count==296,"full package shape");
         foreach(int position in new[]{1,2,46,92})
         {
             Check(!PalaceCapitalRuntime.VerifyWarm(OpenFailAt(position),_names,out var partial,out string failed),
@@ -138,7 +140,7 @@ internal static class Program
     private static void MainChecks()
     {
         Check(PalaceCapitalRuntime.VerifyWarm(OpenAll,_names,out var package,out string loadReason),"actual package loads: "+loadReason);
-        Check(package.Source.Placements.Count==452&&package.Source.Assets.Count==86,"actual source counts");
+        Check(package.Source.Placements.Count==296&&package.Source.Assets.Count==86,"actual source counts");
 
         Check(PalaceCapitalRuntime.ActorYScaleById.Count==10,"10 actor scale keys");
         Check(PalaceCapitalRuntime.ActorYScaleById["patrol-guard-lance"]==0.9,"lance scale .9");
@@ -182,7 +184,7 @@ internal static class Program
 
         Check(PalaceCapitalRuntime.TryBuildDepthMap(package.Source,UnitZ,0.21875f,0.03125f,-0.03125f,-0.0703125f,
             CameraZ,NearClip,FarClip,out var depth,out string depthReason),"depth map: "+depthReason);
-        Check(depth.Count==452,"452 depth entries");
+        Check(depth.Count==package.Source.Placements.Count,"depth covers source");
         foreach(var placement in package.Source.Placements)
             Check(depth.ContainsKey(placement.Id),"depth key "+placement.Id);
         Check(PalaceCapitalRuntime.TryGetWorldZEnvelope(depth,out float minWorldZ,out float maxWorldZ,
@@ -199,7 +201,7 @@ internal static class Program
             .Select((placement,index)=>new Ordered(placement,index,
                 PalaceCapitalRuntime.ReviewedDrawOrderHints[placement.DrawRole]))
             .OrderBy(entry=>entry.Hint).ThenBy(entry=>entry.SourceIndex).ToList();
-        Check(ordered.Count==452,"ordered count");
+        Check(ordered.Count==package.Source.Placements.Count,"ordered count");
         var seenWorld=new HashSet<float>();
         var seenView=new HashSet<float>();
         float previousWorld=0f,previousView=0f;
@@ -221,11 +223,11 @@ internal static class Program
             previousWorld=world;previousView=view;previousHint=entry.Hint;
         }
         Close((float)depth[ordered[0].Placement.Id],(float)((double)UnitZ+0.21875d),"rear far endpoint");
-        Close((float)depth[ordered[392].Placement.Id],(float)((double)UnitZ+0.03125d),"rear near endpoint");
-        Close((float)depth[ordered[393].Placement.Id],(float)((double)UnitZ+0.003125d),"actor far endpoint");
-        Close((float)depth[ordered[402].Placement.Id],(float)((double)UnitZ+0.0003125d),"actor near endpoint");
-        Close((float)depth[ordered[403].Placement.Id],(float)((double)UnitZ-0.03125d),"front far endpoint");
-        Close((float)depth[ordered[451].Placement.Id],(float)((double)UnitZ-0.0703125d),"front near endpoint");
+        Close((float)depth[ordered.Last(entry=>entry.Hint<=40).Placement.Id],(float)((double)UnitZ+0.03125d),"rear near endpoint");
+        Close((float)depth[ordered.First(entry=>entry.Hint==50).Placement.Id],(float)((double)UnitZ+0.003125d),"actor far endpoint");
+        Close((float)depth[ordered.Last(entry=>entry.Hint==50).Placement.Id],(float)((double)UnitZ+0.0003125d),"actor near endpoint");
+        Close((float)depth[ordered.First(entry=>entry.Hint>50).Placement.Id],(float)((double)UnitZ-0.03125d),"front far endpoint");
+        Close((float)depth[ordered.Last().Placement.Id],(float)((double)UnitZ-0.0703125d),"front near endpoint");
 
         Check(!PalaceCapitalRuntime.TryBuildDepthMap(package.Source,16777216f,0.21875f,0.03125f,-0.03125f,-0.0703125f,
             CameraZ,0.3f,float.MaxValue,out var collapsed,out string collapseReason),"large unitZ collapse rejected");
@@ -250,6 +252,9 @@ internal static class Program
             CameraZ,NearClip,FarClip,out _,out string sourceReason),"null source rejected");
         CheckRejected(sourceReason,"depth-source","source reason");
 
+        CheckSingletonDepthGroup();
+        CheckNightIntensity();
+
         double elapsed=0d;
         Check(PalaceCapitalRuntime.AdvanceElapsed(ref elapsed,true,0.5d,out _)&&elapsed==0.5d,"playing delta advances");
         Check(PalaceCapitalRuntime.AdvanceElapsed(ref elapsed,false,99d,out _)&&elapsed==0.5d,"menu freezes");
@@ -261,6 +266,40 @@ internal static class Program
         Check(!PalaceCapitalRuntime.AdvanceElapsed(ref elapsed,true,double.MaxValue,out string overflow),"overflow rejected");
         CheckRejected(overflow,"elapsed-overflow","overflow reason");
         Check(elapsed==double.MaxValue,"overflow keeps elapsed");
+    }
+
+    private static void CheckNightIntensity()
+    {
+        foreach(float hour in new[]{float.NaN,float.PositiveInfinity,float.NegativeInfinity,6.5f,12f,17.5f,30.5f})
+            Close(PalaceNightLanterns.ComputeNightIntensity(hour),0f,"day or invalid "+hour);
+        foreach(float hour in new[]{0f,4.5f,19.5f,23.99f,24f,-1f,48f})
+            Close(PalaceNightLanterns.ComputeNightIntensity(hour),1f,"night "+hour);
+        Close(PalaceNightLanterns.ComputeNightIntensity(18.5f),0.5f,"dusk midpoint");
+        Close(PalaceNightLanterns.ComputeNightIntensity(5.5f),0.5f,"dawn midpoint");
+        Close(PalaceNightLanterns.ComputeNightIntensity(-5.5f),0.5f,"negative-hour normalization");
+        Close(PalaceNightLanterns.ComputeFlicker(0d,0f),0.95f,"flicker midpoint");
+    }
+
+    private static void CheckSingletonDepthGroup()
+    {
+        string registry=Encoding.UTF8.GetString(_files[PalaceCapitalResources.Prefix+"registry.json"]);
+        var layout=JsonNode.Parse(Encoding.UTF8.GetString(_files[PalaceCapitalResources.Prefix+"layout.json"]));
+        var placements=layout["placements"].AsArray();
+        for(int i=placements.Count-1;i>=0;i--)
+        {
+            var row=placements[i];
+            string id=row["id"].GetValue<string>();
+            if(row["drawRole"].GetValue<string>()!="actor"&&id!="pear-garden-theatre"&&id!="stair-1")
+                placements.RemoveAt(i);
+        }
+        Check(PalaceProductionSource.TryParse(registry,layout.ToJsonString(),out var source,out string reason),
+            "singleton groups source: "+reason);
+        Check(source.Placements.Count==12,"one rear, ten actors, one front");
+        Check(PalaceCapitalRuntime.TryBuildDepthMap(source,UnitZ,0.21875f,0.03125f,-0.03125f,-0.0703125f,
+            CameraZ,NearClip,FarClip,out var depth,out reason),"singleton groups: "+reason);
+        Close((float)depth["pear-garden-theatre"],UnitZ+(0.21875f+0.03125f)*0.5f,"single rear midpoint");
+        Close((float)depth["stair-1"],UnitZ+(-0.03125f-0.0703125f)*0.5f,"single front midpoint");
+        Check(depth.Count==source.Placements.Count,"singleton groups cover source");
     }
 
     private static void Close(float actual,float expected,string name)

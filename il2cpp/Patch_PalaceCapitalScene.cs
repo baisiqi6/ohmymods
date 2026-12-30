@@ -2,7 +2,7 @@
 //
 // Boundary: consumes an already verified PalaceCapitalPackage, an S1 PalaceCapitalScenePlan, an
 // explicit placement->worldZ map and an explicit timed-asset->clip map. It creates one inactive
-// owned root, 452 SpriteRenderers, one Point/Clamp Texture2D per reviewed asset and the physical
+// owned root, one SpriteRenderer per placement, one Point/Clamp Texture2D per reviewed asset and the physical
 // sprites the S1 frame tables can reference. It never chooses sorting values, clips, phase, scale,
 // camera, water, ground, fee state or behaviour; a missing/extra/non-finite input is refused.
 //
@@ -29,9 +29,6 @@ namespace KingdomEnhancedMod;
 
 internal sealed class PalaceCapitalScene
 {
-    private const int RequiredPlacementCount=452;
-    private const int RequiredTimedPlacementCount=56;
-    private const int RequiredStaticPlacementCount=396;
     private const int RequiredAssetCount=86;
     private const int RequiredStaticAssetCount=72;
     private const int RequiredTimedAssetCount=14;
@@ -446,12 +443,13 @@ internal sealed class PalaceCapitalScene
         if(package==null||package.Source==null){reason="package-null";return false;}
         if(plan==null){reason="plan-null";return false;}
         PalaceProductionSource source=package.Source;
-        if(plan.Nodes.Count!=RequiredPlacementCount||source.Placements.Count!=RequiredPlacementCount||
+        int placementCount=source.Placements.Count;
+        if(placementCount<=0||placementCount>PalaceProductionSource.MaxPlacements||plan.Nodes.Count!=placementCount||
             source.Assets.Count!=RequiredAssetCount||package.ImageCount!=RequiredAssetCount)
         {reason="count:plan="+plan.Nodes.Count+"/placements="+source.Placements.Count
             +"/assets="+source.Assets.Count+"/images="+package.ImageCount;return false;}
 
-        var indexById=new Dictionary<string,int>(RequiredPlacementCount,StringComparer.Ordinal);
+        var indexById=new Dictionary<string,int>(placementCount,StringComparer.Ordinal);
         int timedPlacements=0;
         for(int i=0;i<plan.Nodes.Count;i++)
         {
@@ -467,14 +465,12 @@ internal sealed class PalaceCapitalScene
             if(!indexById.TryAdd(placement.Id,i)){reason="placement-duplicate:"+placement.Id;return false;}
             if(node.Clips.Count>0)timedPlacements++;
         }
-        if(timedPlacements!=RequiredTimedPlacementCount){reason="timed-placements:"+timedPlacements;return false;}
-        if(RequiredPlacementCount-timedPlacements!=RequiredStaticPlacementCount)
-        {reason="static-placements";return false;}
+        if(timedPlacements<=0){reason="timed-placements:"+timedPlacements;return false;}
 
         if(depthByPlacement==null){reason="depth-null";return false;}
-        if(depthByPlacement.Count!=RequiredPlacementCount)
+        if(depthByPlacement.Count!=placementCount)
         {reason="depth-count:"+depthByPlacement.Count;return false;}
-        var worldZ=new float[RequiredPlacementCount];
+        var worldZ=new float[placementCount];
         var seenDepth=new HashSet<string>(StringComparer.Ordinal);
         var seenFloat=new HashSet<float>();
         for(int i=0;i<source.Placements.Count;i++)
@@ -527,18 +523,18 @@ internal sealed class PalaceCapitalScene
         foreach(string key in clipByAsset.Keys)
             if(key==null||!timedAssets.Contains(key)){reason="clip-extra:"+(key??"null");return false;}
 
-        _nodes=new PalaceCapitalSceneNode[RequiredPlacementCount];
-        _renderers=new SpriteRenderer[RequiredPlacementCount];
-        _transforms=new Transform[RequiredPlacementCount];
+        _nodes=new PalaceCapitalSceneNode[placementCount];
+        _renderers=new SpriteRenderer[placementCount];
+        _transforms=new Transform[placementCount];
         _worldZ=worldZ;
-        _clipByNode=new string[RequiredPlacementCount];
-        _frameSprites=new Sprite[RequiredPlacementCount][];
-        _hasParallax=new bool[RequiredPlacementCount];
-        _appliedSprites=new Sprite[RequiredPlacementCount];
-        _appliedX=new float[RequiredPlacementCount];
-        _appliedY=new float[RequiredPlacementCount];
-        _nextPoses=new PalaceCapitalScenePose[RequiredPlacementCount];
-        _nextSprites=new Sprite[RequiredPlacementCount];
+        _clipByNode=new string[placementCount];
+        _frameSprites=new Sprite[placementCount][];
+        _hasParallax=new bool[placementCount];
+        _appliedSprites=new Sprite[placementCount];
+        _appliedX=new float[placementCount];
+        _appliedY=new float[placementCount];
+        _nextPoses=new PalaceCapitalScenePose[placementCount];
+        _nextSprites=new Sprite[placementCount];
         for(int i=0;i<plan.Nodes.Count;i++)_nodes[i]=plan.Nodes[i];
 
         var pivotsByAsset=new Dictionary<string,FramePivot[]>(RequiredTimedAssetCount,StringComparer.Ordinal);
@@ -803,7 +799,7 @@ internal sealed class PalaceCapitalScene
             _appliedY[i]=(float)pose.WorldY;
             _placedSprites++;
         }
-        if(_placedSprites!=RequiredPlacementCount)
+        if(_placedSprites!=_nodes.Length)
             throw new InvalidOperationException("renderer count: "+_placedSprites);
     }
 

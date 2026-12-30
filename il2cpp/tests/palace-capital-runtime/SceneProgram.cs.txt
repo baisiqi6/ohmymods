@@ -186,8 +186,10 @@ internal static class SceneProgram
         Check(created, "create succeeds: " + reason);
         Check(scene != null, "scene present");
         Check(scene.GateAnchor != null, "gate present after activation");
-        Check(scene.PlacedSprites == 452, "452 sprites");
+        Check(scene.PlacedSprites == 296, "296 sprites");
         Check(scene.UniqueTextures == 86, "86 textures");
+        Check(!UnityEngine.Object.Created.OfType<GameObject>().Any(go=>go.name=="palace-night-lanterns"),
+            "missing native emissive material leaves no lantern root");
 
         owner.Game.state = Game.State.Menu;
         Check(scene.Tick(owner.Game, 5d, out string menuReason), "menu tick: " + menuReason);

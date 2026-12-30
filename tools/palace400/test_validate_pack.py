@@ -32,7 +32,21 @@ class PackValidationTests(unittest.TestCase):
     def test_complete_pack(self):
         result=validate(self.root)
         self.assertEqual(358,result['framesReadBack'])
+        self.assertEqual(296,result['placements'])
+        self.assertEqual(86,result['assets'])
         self.assertFalse(result['nativeAccepted'])
+
+    def test_missing_gate_is_rejected(self):
+        self.rewrite_file('layout.json',lambda d:d.update(placements=[
+            p for p in d['placements'] if p['assetId']!='central-palace-gate']))
+        with self.assertRaisesRegex(ValueError,'exactly one central-palace-gate'):validate(self.root)
+
+    def test_duplicate_gate_asset_is_rejected(self):
+        def change(d):
+            gate=next(p for p in d['placements'] if p['assetId']=='central-palace-gate')
+            d['placements'].append(dict(gate,id='duplicate-gate'))
+        self.rewrite_file('layout.json',change)
+        with self.assertRaisesRegex(ValueError,'exactly one central-palace-gate'):validate(self.root)
 
     def test_extra_unindexed_file_is_rejected(self):
         (self.root/'old-plugin.dll').write_bytes(b'stale')

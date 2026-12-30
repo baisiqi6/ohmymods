@@ -70,6 +70,25 @@ namespace UnityEngine
         public int handle;
     }
 
+    public struct Color
+    {
+        public float r, g, b, a;
+        public Color(float r, float g, float b, float a)
+        { this.r = r; this.g = g; this.b = b; this.a = a; }
+    }
+
+    public struct Color32
+    {
+        public byte r, g, b, a;
+        public Color32(byte r, byte g, byte b, byte a)
+        { this.r = r; this.g = g; this.b = b; this.a = a; }
+    }
+
+    public static class Resources
+    {
+        public static T[] FindObjectsOfTypeAll<T>() where T : Object => Array.Empty<T>();
+    }
+
     public struct Vector2
     {
         public float x, y;
@@ -108,6 +127,9 @@ namespace UnityEngine
         public FilterMode filterMode;
         public TextureWrapMode wrapMode;
         public int anisoLevel;
+
+        public void SetPixels32(Color32[] pixels) { }
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
 
         public Texture2D(int width, int height, TextureFormat format, bool mipChain)
         {
@@ -261,6 +283,7 @@ namespace UnityEngine
         public bool enabled = true;
         public int sortingOrder;
         public int sortingLayerID;
+        public Color color;
 
         public Sprite sprite
         {
@@ -373,6 +396,11 @@ namespace KingdomEnhancedMod
         internal UnityEngine.Transform gameLayer;
     }
 
+    internal sealed class Director
+    {
+        internal float currentTime;
+    }
+
     internal sealed class Managers
     {
         internal static Managers Inst;
@@ -381,6 +409,7 @@ namespace KingdomEnhancedMod
         internal Kingdom kingdom;
         internal Level level;
         internal World world;
+        internal Director director;
     }
 
     internal sealed class CampaignSaveData

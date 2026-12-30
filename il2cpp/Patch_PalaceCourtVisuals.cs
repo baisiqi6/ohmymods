@@ -884,7 +884,7 @@ internal sealed class PalaceCourtScene : MonoBehaviour
             root.SetActive(true);
             PalaceCourtVisuals.SetReturnDoor(capital.GateAnchor);
             PalaceCourtVisuals.Log("capital root created: sprites=" + capital.PlacedSprites
-                + " textures=" + capital.UniqueTextures + " depthFloats=452; screen/Native acceptance pending");
+                + " textures=" + capital.UniqueTextures + " depthFloats=" + capital.PlacedSprites + "; screen/Native acceptance pending");
         }
         catch (Exception e)
         {

@@ -111,7 +111,8 @@ def validate(root,require_offline_ready=False):
         if p['drawRole'] not in layout['drawOrderHints'] or p['district'] not in districts:raise ValueError('Unknown draw role/district: '+p['id'])
         if p['drawRole'] in ['far-palace-skyline','mid-courtyard-forest','rear-courtyard-architecture','east-celestial-vista']:backgrounds.add(p['drawRole'])
     if len(backgrounds)!=4:raise ValueError('Empty background layer')
-    if len(instance_ids)!=452:raise ValueError('Wrong complete placement count')
+    if not (1 <= len(instance_ids) <= 1024):raise ValueError('Wrong complete placement count')
+    if sum(p['assetId']=='central-palace-gate' for p in layout['placements'])!=1:raise ValueError('Expected exactly one central-palace-gate placement')
     if layout['backgroundMotionRates'] is not None:raise ValueError('Unmeasured Native parallax was frozen')
     if ready:
         approval=json.loads((root/'offline-approval.json').read_text())

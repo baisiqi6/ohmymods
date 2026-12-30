@@ -99,7 +99,7 @@
     "mid-courtyard-forest": 10,
     "rear-courtyard-architecture": 20,
     "actorBehind": 30,
-    "quayFront": 35,
+    "quayFront": 70,
     "shoreEndcap": 40,
     "actor": 50,
     "actorFront": 65,
@@ -115,6 +115,996 @@
     "sorting acceptance"
   ],
   "placements": [
+    {
+      "id": "market-grove-0",
+      "assetId": "rear-forest-willow",
+      "referencePlane": "native-ground",
+      "supportWorldX": -183.84375,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        62.75,
+        118.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        537.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-1",
+      "assetId": "rear-forest-bamboo",
+      "referencePlane": "native-ground",
+      "supportWorldX": -182.84375,
+      "supportOffsetYUnits": 0.03125,
+      "supportLocalPixel": [
+        62.25,
+        118.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        569.0,
+        223.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-2",
+      "assetId": "rear-forest-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -181.84375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        64.25,
+        114.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        601.0,
+        226.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-3",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -162.4375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1222.0,
+        227.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-4",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -160.8125,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1274.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-5",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -159.21875,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1325.0,
+        226.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-6",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -157.59375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1377.0,
+        227.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-7",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -156.0,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1428.0,
+        224.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-8",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -154.375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1480.0,
+        226.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-9",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -128.3125,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2314.0,
+        227.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-10",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -126.625,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2368.0,
+        224.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-11",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -124.96875,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2421.0,
+        226.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-12",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -123.28125,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2475.0,
+        227.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-13",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -94.59375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3393.0,
+        226.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-14",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -92.84375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3449.0,
+        227.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-15",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -91.09375,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3505.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-grove-16",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -89.34375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3561.0,
+        226.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-grove-17",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -87.59375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3617.0,
+        227.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-grove-18",
+      "assetId": "rear-forest-willow",
+      "referencePlane": "native-ground",
+      "supportWorldX": 87.8125,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        62.75,
+        118.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9230.0,
+        224.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "market-grove-19",
+      "assetId": "rear-forest-bamboo",
+      "referencePlane": "native-ground",
+      "supportWorldX": 89.28125,
+      "supportOffsetYUnits": 0.03125,
+      "supportLocalPixel": [
+        62.25,
+        118.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9277.0,
+        223.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "market-grove-20",
+      "assetId": "rear-forest-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": 90.71875,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        64.25,
+        114.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9323.0,
+        226.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "market-grove-21",
+      "assetId": "rear-forest-willow",
+      "referencePlane": "native-ground",
+      "supportWorldX": 92.15625,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        62.75,
+        118.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9369.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "market-grove-22",
+      "assetId": "rear-forest-bamboo",
+      "referencePlane": "native-ground",
+      "supportWorldX": 93.625,
+      "supportOffsetYUnits": 0.03125,
+      "supportLocalPixel": [
+        62.25,
+        118.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9416.0,
+        223.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "market-grove-23",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": 126.46875,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        10467.0,
+        224.0
+      ],
+      "district": 10
+    },
+    {
+      "id": "market-grove-24",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": 127.84375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        10511.0,
+        226.0
+      ],
+      "district": 10
+    },
+    {
+      "id": "market-grove-25",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": 129.21875,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        10555.0,
+        224.0
+      ],
+      "district": 10
+    },
+    {
+      "id": "market-rear-0",
+      "assetId": "rear-palace-residential-garden",
+      "referencePlane": "native-ground",
+      "supportWorldX": -158.40625,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        58.25,
+        51.0
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        1351.0,
+        222.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-rear-1",
+      "assetId": "rear-palace-long-gallery",
+      "referencePlane": "native-ground",
+      "supportWorldX": -125.8125,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        66.75,
+        49.25
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        2394.0,
+        222.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-rear-2",
+      "assetId": "rear-palace-garden-gate",
+      "referencePlane": "native-ground",
+      "supportWorldX": -91.09375,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        60.5,
+        59.0
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        3505.0,
+        222.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-rear-3",
+      "assetId": "rear-palace-residential-garden",
+      "referencePlane": "native-ground",
+      "supportWorldX": 90.71875,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        58.25,
+        51.0
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        9323.0,
+        222.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "wall-bridge-0",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -173.71875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        861.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "wall-bridge-1",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -169.25,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        1004.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "wall-bridge-2",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -85.71875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        3677.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-3",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -67.75,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4252.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-4",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -67.09375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4273.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-5",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -61.15625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4463.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-6",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -58.90625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4535.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-7",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -56.65625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4607.0,
+        224.0
+      ],
+      "district": 5
+    },
+    {
+      "id": "wall-bridge-8",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 18.9375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        7026.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-9",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 20.8125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        7086.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-10",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 22.6875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        7146.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-11",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 55.1875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        8186.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-12",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 59.0,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        8308.0,
+        224.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "wall-bridge-13",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 59.21875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        8315.0,
+        224.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "wall-bridge-14",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 95.34375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        9471.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-15",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 108.5,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        9892.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-16",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 115.8125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        10126.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-17",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 119.875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        10256.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-18",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 124.5625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        10406.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-19",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 159.25,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11516.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-20",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 162.625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11624.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-21",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 169.03125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11829.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-22",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 169.09375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11831.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-23",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 178.03125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        12117.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-24",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 185.75,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        12364.0,
+        224.0
+      ],
+      "district": 11
+    },
     {
       "id": "cargo-granary",
       "assetId": "cargo-granary",
@@ -786,7 +1776,7 @@
       "assetId": "tower-west-covered-corridor",
       "referencePlane": "native-ground",
       "supportWorldX": 180.9375,
-      "supportOffsetYUnits": 0,
+      "supportOffsetYUnits": -0.125,
       "supportLocalPixel": [
         44,
         80
@@ -795,7 +1785,7 @@
       "motionGroup": "street-fixed",
       "designSupportPixel": [
         12210.0,
-        224
+        228.0
       ],
       "district": 11
     },
@@ -1086,3804 +2076,6 @@
         8780.0,
         228.8
       ]
-    },
-    {
-      "id": "street-stone-paving-0",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -198.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        84.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-0",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -198.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        84.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-1",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -194.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        212.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-1",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -194.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        212.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-2",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -190.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        340.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-2",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -190.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        340.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-3",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -186.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        468.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-3",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -186.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        468.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-4",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -182.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        596.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-4",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -182.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        596.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-5",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -178.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        724.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-5",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -178.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        724.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-6",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -174.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        852.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-6",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -174.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        852.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-7",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -170.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        980.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-7",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -170.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        980.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-8",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -166.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1108.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-8",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -166.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1108.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-9",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -162.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1236.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "quay-vertical-brick-wall-9",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -162.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1236.0,
-        234.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "street-stone-paving-10",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -158.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1364.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-10",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -158.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1364.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-11",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -154.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1492.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-11",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -154.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1492.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-12",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -150.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1620.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-12",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -150.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1620.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-13",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -146.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1748.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-13",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -146.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1748.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-14",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -142.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1876.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-14",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -142.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1876.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-15",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -138.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2004.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-15",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -138.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2004.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-16",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -134.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2132.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-16",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -134.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2132.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-17",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -130.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2260.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-17",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -130.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2260.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-18",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -126.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2388.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "quay-vertical-brick-wall-18",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -126.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2388.0,
-        234.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "street-stone-paving-19",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -122.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2516.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-19",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -122.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2516.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-20",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -118.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2644.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-20",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -118.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2644.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-21",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -114.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2772.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-21",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -114.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2772.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-22",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -110.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2900.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-22",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -110.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2900.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-23",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -106.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3028.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-23",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -106.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3028.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-24",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -102.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3156.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-24",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -102.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3156.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-25",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -98.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3284.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-25",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -98.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3284.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-26",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -94.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3412.0,
-        224
-      ],
-      "district": 3
-    },
-    {
-      "id": "quay-vertical-brick-wall-26",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -94.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3412.0,
-        234.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "street-stone-paving-27",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -90.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3540.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-27",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -90.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3540.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-28",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -86.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3668.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-28",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -86.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3668.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-29",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -82.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3796.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-29",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -82.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3796.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-30",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -78.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3924.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-30",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -78.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3924.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-31",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -74.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4052.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-31",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -74.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4052.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-32",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -70.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4180.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-32",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -70.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4180.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-33",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -66.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4308.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-33",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -66.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4308.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-34",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -62.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4436.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "quay-vertical-brick-wall-34",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -62.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4436.0,
-        234.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "street-stone-paving-35",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -58.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4564.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-35",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -58.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4564.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-36",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -54.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4692.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-36",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -54.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4692.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-37",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -50.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4820.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-37",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -50.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4820.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-38",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -46.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4948.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-38",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -46.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4948.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-39",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -42.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5076.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-39",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -42.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5076.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-40",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -38.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5204.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-40",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -38.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5204.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-41",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -34.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5332.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-41",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -34.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5332.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-42",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -30.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5460.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-42",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -30.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5460.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-43",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -26.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5588.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-43",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -26.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5588.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-44",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -22.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5716.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "quay-vertical-brick-wall-44",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -22.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5716.0,
-        234.0
-      ],
-      "district": 5
-    },
-    {
-      "id": "street-stone-paving-45",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -18.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5844.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-45",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -18.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5844.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-46",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -14.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5972.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-46",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -14.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5972.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-47",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -10.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6100.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-47",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -10.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6100.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-48",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -6.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6228.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-48",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -6.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6228.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-49",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": -2.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6356.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-49",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": -2.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6356.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-50",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 2.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6484.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-50",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 2.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6484.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-51",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 6.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6612.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-51",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 6.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6612.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-52",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 10.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6740.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-52",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 10.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6740.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-53",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 14.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6868.0,
-        224
-      ],
-      "district": 6
-    },
-    {
-      "id": "quay-vertical-brick-wall-53",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 14.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6868.0,
-        234.0
-      ],
-      "district": 6
-    },
-    {
-      "id": "street-stone-paving-54",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 18.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6996.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-54",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 18.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        6996.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-55",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 22.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7124.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-55",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 22.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7124.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-56",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 26.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7252.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-56",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 26.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7252.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-57",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 30.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7380.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-57",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 30.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7380.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-58",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 34.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7508.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-58",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 34.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7508.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-59",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 38.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7636.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-59",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 38.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7636.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-60",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 42.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7764.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-60",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 42.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7764.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-61",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 46.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7892.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-61",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 46.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7892.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-62",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 50.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8020.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-62",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 50.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8020.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-63",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 54.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8148.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-63",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 54.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8148.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-64",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 58.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8276.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "quay-vertical-brick-wall-64",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 58.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8276.0,
-        234.0
-      ],
-      "district": 7
-    },
-    {
-      "id": "street-stone-paving-65",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 62.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8404.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-65",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 62.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8404.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-66",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 66.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8532.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-66",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 66.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8532.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-67",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 70.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8660.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-67",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 70.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8660.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-68",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 74.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8788.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-68",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 74.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8788.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-69",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 78.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8916.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-69",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 78.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8916.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-70",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 82.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9044.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-70",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 82.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9044.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-71",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 86.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9172.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-71",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 86.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9172.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-72",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 90.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9300.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "quay-vertical-brick-wall-72",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 90.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9300.0,
-        234.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "street-stone-paving-73",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 94.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9428.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-73",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 94.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9428.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-74",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 98.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9556.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-74",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 98.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9556.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-75",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 102.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9684.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-75",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 102.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9684.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-76",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 106.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9812.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-76",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 106.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9812.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-77",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 110.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9940.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-77",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 110.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9940.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-78",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 114.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10068.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-78",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 114.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10068.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-79",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 118.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10196.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-79",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 118.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10196.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-80",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 122.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10324.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-80",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 122.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10324.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-81",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 126.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10452.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "quay-vertical-brick-wall-81",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 126.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10452.0,
-        234.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "street-stone-paving-82",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 130.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10580.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-82",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 130.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10580.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-83",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 134.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10708.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-83",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 134.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10708.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-84",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 138.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10836.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-84",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 138.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10836.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-85",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 142.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10964.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-85",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 142.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10964.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-86",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 146.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11092.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-86",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 146.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11092.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-87",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 150.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11220.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-87",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 150.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11220.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-88",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 154.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11348.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-88",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 154.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11348.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-89",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 158.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11476.0,
-        224
-      ],
-      "district": 10
-    },
-    {
-      "id": "quay-vertical-brick-wall-89",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 158.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11476.0,
-        234.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "street-stone-paving-90",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 162.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11604.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-90",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 162.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11604.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-91",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 166.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11732.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-91",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 166.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11732.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-92",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 170.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11860.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-92",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 170.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11860.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-93",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 174.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11988.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-93",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 174.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11988.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-94",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 178.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12116.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-94",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 178.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12116.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-95",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 182.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12244.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-95",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 182.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12244.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-96",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 186.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12372.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-96",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 186.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12372.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-97",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 190.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12500.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-97",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 190.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12500.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-98",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 194.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12628.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-98",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 194.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12628.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "street-stone-paving-99",
-      "assetId": "street-stone-paving",
-      "referencePlane": "native-ground",
-      "supportWorldX": 198.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12756.0,
-        224
-      ],
-      "district": 11
-    },
-    {
-      "id": "quay-vertical-brick-wall-99",
-      "assetId": "quay-vertical-brick-wall",
-      "referencePlane": "native-ground",
-      "supportWorldX": 198.0,
-      "supportOffsetYUnits": -0.3125,
-      "supportLocalPixel": [
-        64.0,
-        0
-      ],
-      "drawRole": "quayFront",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        12756.0,
-        234.0
-      ],
-      "district": 11
-    },
-    {
-      "id": "wall-0",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -185.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        500.0,
-        224
-      ],
-      "district": 1
-    },
-    {
-      "id": "wall-1",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -157.1875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1390.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "wall-2",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -125.3125,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2410.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "wall-3",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -90.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3540.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "wall-4",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -59.375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4520.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "wall-5",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -22.1875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        5710.0,
-        224
-      ],
-      "district": 5
-    },
-    {
-      "id": "wall-6",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 18.28125,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7005.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "wall-7",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 59.0625,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8310.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "wall-8",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 92.1875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9370.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "wall-9",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 126.09375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10455.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "wall-10",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 160.9375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11570.0,
-        224
-      ],
-      "district": 11
     },
     {
       "id": "stair-0",

@@ -119,7 +119,7 @@ internal static class Program
         _layoutRoot=JsonNode.Parse(_layoutText)!.AsObject();
         Check(PalaceProductionSource.TryParse(_registryText,_layoutText,out _source,out string parseReason),
             "actual frozen r1 parse: "+parseReason);
-        Check(_source.Assets.Count==86&&_source.Placements.Count==452,"86 assets / 452 placements");
+        Check(_source.Assets.Count==86&&_source.Placements.Count==296,"86 assets / 296 placements");
 
         var descriptor=new PalaceScrollDescriptor(PalaceLayoutRecipe.Capital400,12840,252,224,0,0,12840,252);
         _calibration=new PalaceScrollCalibration(descriptor,1d/32d,0d,GroundY);
@@ -149,7 +149,7 @@ internal static class Program
 
     private static void CheckPlanGeometry()
     {
-        Check(_plan.Nodes.Count==452,"452 immutable nodes");
+        Check(_plan.Nodes.Count==296,"296 immutable nodes");
         bool order=true;
         for(int i=0;i<_plan.Nodes.Count;i++)
             order&=_plan.Nodes[i].Placement.Id==_source.Placements[i].Id;
@@ -191,7 +191,7 @@ internal static class Program
             else Check(node.ScaleY==1d,"non-actor scale stays 1 "+id);
             if(node.Clips.Count>0)timed++;
         }
-        Check(background==123&&water==48&&actors==10&&timed==56,"123 background / 48 water / 10 actors / 56 timed placements");
+        Check(background==153&&water==48&&actors==10&&timed==56,"153 background / 48 water / 10 actors / 56 timed placements");
         Check(_ratios.Count==4,"four explicit background groups");
         Check(!_plan.TryGetNode("missing",out _)&&!_plan.TryGetNode(null,out _),"unknown/null node lookup refused");
     }
@@ -223,8 +223,8 @@ internal static class Program
                 Check(assetOffset.GetDouble()==node.LayoutOffsetYUnits,"asset/layout offset facts agree "+node.Placement.Id);
             }
         }
-        Check(statics==396&&timed==56,"396 static / 56 timed nodes");
-        Check(doubleOffset==108,"108 ground modules carry asset designOffsetYUnits");
+        Check(statics==240&&timed==56,"240 static / 56 timed nodes");
+        Check(doubleOffset==8,"8 ground modules carry asset designOffsetYUnits");
 
         var far=Node("far-palace-0");
         Close(far.StaticWorldX,-203.75-68d/32d,"outside background static X");
@@ -233,9 +233,9 @@ internal static class Program
         var cargo=Node("cargo-granary");
         Close(cargo.StaticWorldX,-146.84375-243d/32d,"entity static X");
         Close(cargo.StaticWorldY,GroundY+(163-168d)/32d,"entity static Y");
-        var quay=Node("quay-vertical-brick-wall-0");
-        Close(quay.SupportWorldY,GroundY-0.3125,"quay top-edge layout offset once");
-        Check(quay.SupportWorldY!=GroundY-0.625,"quay asset offset is not double-applied");
+        var quay=Node("stair-1");
+        Close(quay.SupportWorldY,GroundY-0.15625,"quay top-edge layout offset once");
+        Check(quay.SupportWorldY!=GroundY-0.3125,"quay asset offset is not double-applied");
         var ferry=Node("ferry-covered-boat");
         Check(ferry.ReferencePlaneWorldY==WaterY,"water static node uses the explicit water plane");
     }
@@ -476,7 +476,7 @@ internal static class Program
         Check(!bowClip.Loops,"bow is one-shot");
         var bowBoundary=Resolve(dancer,"bow",1980d/1000d,0d);
         Check(bowBoundary.Index==25,"one-shot boundary advances to the final frame");
-        var bowLast=Resolve(dancer,"bow",2220d/1000d,0d);
+        var bowLast=Resolve(dancer,"bow",2400d/1000d,0d);
         Check(bowLast.Index==25,"one-shot elapsed==period stays on the last frame");
         var bowPast=Resolve(dancer,"bow",999d,0d);
         Check(bowPast.Index==25,"one-shot after the period stays on the last frame");

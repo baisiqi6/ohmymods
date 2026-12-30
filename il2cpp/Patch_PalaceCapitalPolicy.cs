@@ -13,12 +13,9 @@ namespace KingdomEnhancedMod;
 
 internal static class PalaceCapitalRuntime
 {
-    internal const int RequiredPlacementCount=452;
     internal const int RequiredAssetCount=86;
     internal const int RequiredImageCount=86;
-    internal const int RequiredRearCount=393;
     internal const int RequiredActorCount=10;
-    internal const int RequiredFrontCount=49;
 
     private static readonly object Gate=new object();
     private static bool _warmAttempted;
@@ -41,7 +38,7 @@ internal static class PalaceCapitalRuntime
             {"mid-courtyard-forest",10},
             {"rear-courtyard-architecture",20},
             {"actorBehind",30},
-            {"quayFront",35},
+            {"quayFront",70},
             {"shoreEndcap",40},
             {"actor",50},
             {"actorFront",65},
@@ -77,15 +74,15 @@ internal static class PalaceCapitalRuntime
     }
 
     /// <summary>
-    /// Actual float worldZ envelope of the produced 452 map. Tick computes
+    /// Actual float worldZ envelope of the produced depth map. Tick computes
     /// float(worldZ - currentCameraZ) from these frozen endpoints only after cameraZ itself is
-    /// proven unchanged; the 452 map is never rebuilt or re-sorted.
+    /// proven unchanged; the depth map is never rebuilt or re-sorted.
     /// </summary>
     internal static bool TryGetWorldZEnvelope(IReadOnlyDictionary<string,double> depthByPlacement,
         out float minWorldZ,out float maxWorldZ,out string reason)
     {
         minWorldZ=0f;maxWorldZ=0f;reason="";
-        if(depthByPlacement==null||depthByPlacement.Count!=RequiredPlacementCount)
+        if(depthByPlacement==null||depthByPlacement.Count<=0||depthByPlacement.Count>PalaceProductionSource.MaxPlacements)
         {reason="envelope-count";return false;}
         bool any=false;
         foreach(double value in depthByPlacement.Values)
@@ -187,7 +184,8 @@ internal static class PalaceCapitalRuntime
         reason="";
         if(package==null||package.Source==null){reason="package-null";return false;}
         PalaceProductionSource source=package.Source;
-        if(package.ImageCount!=RequiredImageCount||source.Placements.Count!=RequiredPlacementCount
+        if(package.ImageCount!=RequiredImageCount||source.Placements.Count<=0
+            ||source.Placements.Count>PalaceProductionSource.MaxPlacements
             ||source.Assets.Count!=RequiredAssetCount)
         {reason="package-counts";return false;}
         if(source.RelativeDrawOrderHints==null||source.RelativeDrawOrderHints.Count!=ExpectedHints.Count)
@@ -241,6 +239,9 @@ internal static class PalaceCapitalRuntime
     {
         depthByPlacement=null;reason="";
         if(source==null){reason="depth-source-null";return false;}
+        int placementCount=source.Placements.Count;
+        if(placementCount<=0||placementCount>PalaceProductionSource.MaxPlacements)
+        {reason="depth-count";return false;}
         if(!IsFinite(unitZ)||!float.IsFinite((float)unitZ)){reason="depth-unit";return false;}
         if(!IsFinite(cameraZ)||!float.IsFinite((float)cameraZ)){reason="depth-camera";return false;}
         if(!float.IsFinite(nearClip)||!float.IsFinite(farClip)||!(nearClip>0f)||!(farClip>nearClip))
@@ -274,24 +275,24 @@ internal static class PalaceCapitalRuntime
             if(group<0){reason="depth-hint-range:"+hint;return false;}
             groups[group].Add(new IndexedPlacement(placement,index,hint));
         }
-        if(groups[0].Count!=RequiredRearCount||groups[1].Count!=RequiredActorCount
-            ||groups[2].Count!=RequiredFrontCount)
+        if(groups[0].Count<=0||groups[1].Count!=RequiredActorCount
+            ||groups[2].Count<=0)
         {reason="depth-count:"+groups[0].Count+"/"+groups[1].Count+"/"+groups[2].Count;return false;}
 
         for(int g=0;g<groups.Length;g++)
             groups[g].Sort((a,b)=>a.Hint!=b.Hint?a.Hint.CompareTo(b.Hint):a.SourceIndex.CompareTo(b.SourceIndex));
 
-        var ordered=new List<IndexedPlacement>(RequiredPlacementCount);
-        var offsets=new List<float>(RequiredPlacementCount);
+        var ordered=new List<IndexedPlacement>(placementCount);
+        var offsets=new List<float>(placementCount);
         AddGroup(groups[0],rearFar,rearNear,ordered,offsets,out reason);
         if(reason.Length!=0)return false;
         AddGroup(groups[1],actorFar,actorNear,ordered,offsets,out reason);
         if(reason.Length!=0)return false;
         AddGroup(groups[2],frontFar,frontNear,ordered,offsets,out reason);
         if(reason.Length!=0)return false;
-        if(ordered.Count!=RequiredPlacementCount){reason="depth-order-count";return false;}
+        if(ordered.Count!=placementCount){reason="depth-order-count";return false;}
 
-        var result=new Dictionary<string,double>(RequiredPlacementCount,StringComparer.Ordinal);
+        var result=new Dictionary<string,double>(placementCount,StringComparer.Ordinal);
         var seenWorld=new HashSet<float>();
         var seenDepth=new HashSet<float>();
         float unitFloat=(float)unitZ;
@@ -325,6 +326,7 @@ internal static class PalaceCapitalRuntime
             previousCameraDepth=viewDepth;
             hasPrevious=true;
         }
+        if(result.Count!=placementCount){reason="depth-result-count";return false;}
         depthByPlacement=new ReadOnlyDictionary<string,double>(result);
         return true;
     }
@@ -333,10 +335,11 @@ internal static class PalaceCapitalRuntime
         List<float> offsets,out string reason)
     {
         reason="";
-        if(group.Count<2){reason="depth-group-size:"+group.Count;return;}
+        if(group.Count==0){reason="depth-group-size:"+group.Count;return;}
         for(int i=0;i<group.Count;i++)
         {
-            float offset=(float)((double)far+((double)near-(double)far)*i/(group.Count-1));
+            float offset=group.Count==1?(far+near)*0.5f
+                :(float)((double)far+((double)near-(double)far)*i/(group.Count-1));
             if(!float.IsFinite(offset)){reason="depth-offset";return;}
             ordered.Add(group[i]);
             offsets.Add(offset);

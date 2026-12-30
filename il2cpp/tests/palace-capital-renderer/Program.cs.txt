@@ -181,7 +181,7 @@ internal static class Program
         foreach(var role in roles)
             foreach(var placement in _source.Placements)
                 if(placement.DrawRole==role.Key)result.Add(placement);
-        Check(result.Count==452,"canonical depth order covers 452 placements");
+        Check(result.Count==296,"canonical depth order covers 296 placements");
         return result;
     }
 
@@ -247,8 +247,8 @@ internal static class Program
     private static void CheckData()
     {
         Check(_source.Assets.Count==86,"86 assets");
-        Check(_source.Placements.Count==452,"452 placements");
-        Check(_plan.Nodes.Count==452,"452 plan nodes");
+        Check(_source.Placements.Count==296,"296 placements");
+        Check(_plan.Nodes.Count==296,"296 plan nodes");
         int background=0,water=0,actors=0,timed=0,staticNodes=0;
         var timedAssets=new HashSet<string>(StringComparer.Ordinal);
         foreach(var node in _plan.Nodes)
@@ -259,17 +259,17 @@ internal static class Program
             if(node.Clips.Count>0){timed++;timedAssets.Add(node.Asset.Id);}
             else staticNodes++;
         }
-        Check(background==123,"123 background placements");
+        Check(background==153,"153 background placements");
         Check(water==48,"48 water placements");
         Check(actors==10,"10 actor placements");
         Check(timed==56,"56 timed placements");
-        Check(staticNodes==396,"396 static placements");
+        Check(staticNodes==240,"240 static placements");
         Check(timedAssets.Count==14,"14 timed assets");
         Check(_source.Assets.Count(a=>a.Frames.Count==0)==72,"72 static assets");
         Check(timedAssets.Sum(id=>_source.Assets.First(a=>a.Id==id).Frames.Count)==358,"358 temporal frames");
         Check(_clips.Count==14,"explicit clip map has 14 timed assets");
-        Check(_depth.Count==452,"depth map has 452 placements");
-        Check(_depth.Values.Select(v=>(float)v).Distinct().Count()==452,"depth map narrows to 452 distinct floats");
+        Check(_depth.Count==296,"depth map has 296 placements");
+        Check(_depth.Values.Select(v=>(float)v).Distinct().Count()==296,"depth map narrows to 296 distinct floats");
         var gateNodes=_plan.Nodes.Where(n=>n.Asset.Id=="central-palace-gate").ToList();
         Check(gateNodes.Count==1,"unique central-palace-gate node");
         Check(gateNodes[0].Asset.InteractionAnchor!=null
@@ -359,22 +359,22 @@ internal static class Program
         Check(!scene.RootObject.activeSelf,"root inactive after Create");
         Check(ReferenceEquals(scene.RootObject.transform.parent,parent.transform),"root parent is binding.Parent");
         Check(scene.RootObject.layer==reference.gameObject.layer,"root borrows reference layer");
-        Check(scene.PlacedSprites==452,"452 placed renderers");
+        Check(scene.PlacedSprites==296,"296 placed renderers");
         Check(scene.UniqueTextures==86,"86 owned textures");
         Check(scene.Sprites==_expectedSpriteCount,"dynamic unique sprite count");
         Check(afterCreate.CreatedTextures-before.CreatedTextures==86,"86 Texture2D allocations");
         Check(afterCreate.SpriteCreates-before.SpriteCreates==_expectedSpriteCount,"sprite allocation count");
         Check(afterCreate.LoadCalls-before.LoadCalls==86,"86 LoadImage calls");
-        Check(afterCreate.AddComponentCalls-before.AddComponentCalls==452,"452 SpriteRenderer components");
+        Check(afterCreate.AddComponentCalls-before.AddComponentCalls==296,"296 SpriteRenderer components");
 
         var renderers=CreatedAfter<SpriteRenderer>(createdBefore);
         var textures=CreatedAfter<Texture2D>(createdBefore);
         var sprites=CreatedAfter<Sprite>(createdBefore);
         var gameObjects=CreatedAfter<GameObject>(createdBefore);
-        Check(renderers.Count==452,"452 renderer objects");
+        Check(renderers.Count==296,"296 renderer objects");
         Check(textures.Count==86,"86 texture objects");
         Check(sprites.Count==_expectedSpriteCount,"425 physical sprite objects");
-        Check(gameObjects.Count==454,"root + gate + 452 renderer GameObjects");
+        Check(gameObjects.Count==_source.Placements.Count+2,"root + gate + 296 renderer GameObjects");
         Check(new HashSet<Texture2D>(textures).Count==86,"textures are unique objects");
         Check(new HashSet<Sprite>(sprites).Count==_expectedSpriteCount,"sprites are unique objects");
 
@@ -453,7 +453,7 @@ internal static class Program
         NoAllocation(beforeZero,Snap(),"zero tick");
 
         var backgroundNodes=_plan.Nodes.Where(n=>n.IsBackgroundCompound).ToList();
-        Check(backgroundNodes.Count==123,"123 background nodes");
+        Check(backgroundNodes.Count==153,"153 background nodes");
         var backgroundRenderers=backgroundNodes.Select(n=>RendererFor(renderers,n.Placement.Id)).ToList();
         var beforeCamera=backgroundRenderers.Select(r=>r.transform.position).ToList();
         var cargoBefore=RendererFor(renderers,"cargo-granary").transform.position;
@@ -462,7 +462,7 @@ internal static class Program
         Check(scene.Tick(0d,10d,out tickReason),"camera tick: "+tickReason);
         var afterCameraTick=Snap();
         Check(afterCameraTick.SpriteWrites==beforeCameraTick.SpriteWrites,"camera-only tick keeps sprites");
-        Check(afterCameraTick.PositionWrites-beforeCameraTick.PositionWrites==123,"camera tick writes 123 background x");
+        Check(afterCameraTick.PositionWrites-beforeCameraTick.PositionWrites==153,"camera tick writes 153 background x");
         for(int i=0;i<backgroundNodes.Count;i++)
         {
             var node=backgroundNodes[i];
@@ -1019,7 +1019,7 @@ internal static class Program
         var binding=NewBinding(out GameObject parent,out SpriteRenderer reference,out Material material);
 
         var shortDepth=GoodDepth();
-        shortDepth.Remove(CanonicalPlacements()[451].Id);
+        shortDepth.Remove(CanonicalPlacements().Last().Id);
         CreateFailNoAllocation(binding,_package,_plan,shortDepth,_clips,"short depth count");
         var extraDepth=GoodDepth();
         extraDepth["not-a-placement"]=1d;
