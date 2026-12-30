@@ -50,7 +50,7 @@ internal static class PalaceCapitalResources
     private const string IndexName = "SHA256.json";
     internal const string IndexLogicalName = Prefix + IndexName;
     internal const string BootstrapIndexSha256 =
-        "7475eb78946278f73d8f7245c86a2da543fb2cd06d6b158982b29a635a20f00a";
+        "f3afa8e86a289ad1426881e2e9623cb00038df53d2747b96d1b69232c03d1fcf";
     internal const int MaxIndexBytes = 512 * 1024;
     internal const int MaxResourceBytes = 1024 * 1024;
     internal const int MaxTotalBytes = 16 * 1024 * 1024;

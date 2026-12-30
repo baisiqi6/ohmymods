@@ -150,7 +150,7 @@ internal static class Program
         Check(package.ImageCount == 86, "86 retained images");
         long pngBytes = _files.Where(p => p.Key.EndsWith(".png", StringComparison.Ordinal)).Sum(p => (long)p.Value.Length);
         Check(package.TotalBytes == pngBytes, "TotalBytes is retained PNG payload");
-        Check(package.Source.Assets.Count == 86 && package.Source.Placements.Count == 452, "86 assets / 452 placements");
+        Check(package.Source.Assets.Count == 86 && package.Source.Placements.Count == 250, "86 assets / 250 placements");
         Check(!package.Source.NativeAccepted && !package.Source.PaidResourceGate, "source stays non-native/non-paid");
         Check(package.Source.PaletteSha256 == _index["palette.json"], "source palette equals index");
 

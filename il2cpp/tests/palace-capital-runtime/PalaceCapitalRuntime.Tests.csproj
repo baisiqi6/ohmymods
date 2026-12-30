@@ -8,11 +8,13 @@
     <UseAppHost>false</UseAppHost>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);PALACE_LANTERNS_CORE_ONLY</DefineConstants>
     <BepInExPluginsPath></BepInExPluginsPath>
     <NoDeploy>true</NoDeploy>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs.txt" />
+    <Compile Include="../../PalaceNightLanterns.cs" />
     <Compile Include="../../Patch_PalaceActorRegistry.cs" />
     <Compile Include="../../Patch_PalaceProductionSource.cs" />
     <Compile Include="../../Patch_PalaceLayoutRecipe.cs" />

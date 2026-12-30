@@ -1,6 +1,6 @@
 // Capital400 visual-owner runtime (source-only). One Capital400 CourtScene branch creates this
 // scene exactly once: explicit descriptor calibration, the existing Kingdom pipeline check from
-// PalaceEnvironmentSortPlanes, the reviewed 452-placement depth map, the S1 plan and the S2b
+// PalaceEnvironmentSortPlanes, the reviewed placement depth map, the S1 plan and the S2b
 // drawing adapter. The frozen P1/MainCamera/Camera/Marshaller identity and the borrowed
 // reference/material/layer/queue/unitZ are revalidated every owned frame; any drift is a fault
 // that stops the owner (no re-pick, Camera.main, scan, retry or legacy44 fallback).
@@ -50,6 +50,7 @@ internal sealed class PalaceCapitalRuntimeScene
     private const int MaxCameraTargets=4;
 
     private readonly PalaceCapitalScene _visual;
+    private PalaceNightLanternOwner _lanterns;
     private readonly CameraIdentity _camera;
     private readonly ReferenceIdentity _reference;
     private double _elapsed;
@@ -89,6 +90,15 @@ internal sealed class PalaceCapitalRuntimeScene
         catch(Exception e){reason="camera-x:"+e.GetType().Name;_faulted=true;return false;}
         if(!float.IsFinite(cameraX)){reason="camera-x";_faulted=true;return false;}
         if(!_visual.Tick(_elapsed,cameraX,out reason)){_faulted=true;return false;}
+        if(_lanterns!=null)
+        {
+            try
+            {
+                float? currentTime=Managers.Inst?.director?.currentTime;
+                if(currentTime.HasValue)_lanterns.Tick(_elapsed,currentTime.Value);
+            }
+            catch(Exception) { }
+        }
         return true;
     }
 
@@ -96,11 +106,14 @@ internal sealed class PalaceCapitalRuntimeScene
     {
         reason="";
         if(_cleared)return true;
+        bool lanternsCleared=_lanterns==null||_lanterns.TryClear();
+        if(lanternsCleared)_lanterns=null;
         if(!_visual.TryClear(out reason))
         {
             _faulted=true;
             return false;
         }
+        if(!lanternsCleared){reason="lantern-clear";_faulted=true;return false;}
         _cleared=true;
         _faulted=false;
         return true;
@@ -487,6 +500,11 @@ internal sealed class PalaceCapitalRuntimeScene
                 reason="post-create:"+ownerReason;
                 return false;
             }
+            try
+            {
+                scene._lanterns=PalaceNightLanternOwner.TryCreate(binding,unitZ,plan.AnchorWorldX,plan.GroundReferenceY);
+            }
+            catch(Exception) { }
             return true;
         }
         catch(Exception e)

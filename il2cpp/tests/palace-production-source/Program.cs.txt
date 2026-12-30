@@ -15,7 +15,7 @@ internal static class Program
     private static string _layout;
     private static PalaceProductionSource _source;
     private static readonly string RegistryHash="9c2ba82aa820f2491c5b787a3ea26bbb416ec1269a429ec179db660da00b2701";
-    private static readonly string LayoutHash="ff18f6c45ae620c248c88f99d393d370c3330dc06b6c6afb30220e6d7a0a6a7d";
+    private static readonly string LayoutHash="cd8793b16e2016341c7998e3f31572a008fadf814db865cd51220ccfc3c9120e";
     private static readonly int[] DistrictStarts={20,1348,2415,3485,4548,5780,6978,8292,9356,10464,11492,12820};
 
     private static void Check(bool value,string name)
@@ -52,11 +52,11 @@ internal static class Program
 
     private static void CheckActual()
     {
-        Check(_source.Assets.Count==86&&_source.Placements.Count==452,"86 assets / 452 placements");
+        Check(_source.Assets.Count==86&&_source.Placements.Count==250,"86 assets / 250 placements");
         Check(_source.Assets.Sum(a=>a.Frames.Count)==358,"294 actor + 64 lotus frames");
         Check(_source.Assets.Count(a=>a.Kind==PalaceProductionSource.AssetKinds.ActorAtlas)==10,"10 actor atlases");
         Check(_source.Assets.Count(a=>a.Kind==PalaceProductionSource.AssetKinds.LocalEnvironmentMotionAtlas)==4,"4 local atlases");
-        Check(_source.RelativeDrawOrderHints.Count==10&&_source.RelativeDrawOrderHints["waterFront"]==80&&_source.RelativeDrawOrderHints["actor"]==50,"draw order hints");
+        Check(_source.RelativeDrawOrderHints.Count==10&&_source.RelativeDrawOrderHints["waterFront"]==80&&_source.RelativeDrawOrderHints["actor"]==50&&_source.RelativeDrawOrderHints["quayFront"]==70,"draw order hints");
         Check(_source.RegistrySha256==RegistryHash&&_source.RegistrySha256==Sha(_registry),"registry hash");
         Check(_source.LayoutSha256==LayoutHash&&_source.LayoutSha256==Sha(_layout),"layout hash");
         Check(_source.NativeUnknowns.Count==7&&_source.NativeUnknowns.Contains("sorting acceptance"),"native unknowns");
@@ -110,27 +110,31 @@ internal static class Program
                 if(expectedDistrict==0||placement.District!=expectedDistrict)geometryFailures++;
             }
         }
-        Check(geometryFailures==0,"all r1 placement geometry/district/outside invariants");
-        Check(outsideCount==3,"exactly 3 decorative outside placements");
+        Check(geometryFailures==0,"all placement geometry/district/outside invariants");
+        Check(outsideCount==2,"exactly 2 decorative outside placements (r2 pulled right end inward)");
 
         Check(_source.TryGetAsset("cargo-granary",out var cargo)&&cargo.Width==519&&cargo.Height==168&&cargo.AssetDrawRole=="actorBehind","cargo asset");
         Check(_source.TryGetPlacement("cargo-granary",out var cargoPlacement)&&cargoPlacement.DesignSupportPixel.X==1721.0&&cargoPlacement.District==2,"cargo placement district");
         Check(_source.TryGetAsset("street-stone-paving",out var paving)&&paving.AssetDrawRole=="groundSurface"&&paving.WaterFit.ValueKind==JsonValueKind.Object,"ground water-fit");
-        Check(_source.TryGetPlacement("street-stone-paving-0",out var pavingPlacement)&&pavingPlacement.DrawRole=="actorBehind"&&pavingPlacement.DesignSupportPixel.X==84.0,"asset/placement roles distinct");
+        Check(!_source.Placements.Any(p=>p.AssetId=="street-stone-paving"||p.AssetId=="quay-vertical-brick-wall"),"removed redundant placements");
+        Check(!_source.TryGetPlacement("wall-0",out _)&&!_source.TryGetPlacement("wall-5",out _),"removed doorway walls");
+        Check(_source.TryGetPlacement("wall-1",out var westWall)&&westWall.SupportWorldX==-158.1875&&westWall.District==2,"west wall corrected");
+        Check(_source.TryGetPlacement("wall-6",out var eastWall)&&eastWall.SupportWorldX==20.28125&&eastWall.District==7,"east wall corrected");
 
         Check(_source.TryGetAsset("quay-vertical-brick-wall",out var quayAsset)&&quayAsset.Support.GetProperty("kind").GetString()=="authored-construction-top-edge"
             &&quayAsset.Support.GetProperty("point")[1].GetDouble()==0.0&&quayAsset.Support.GetProperty("designOffsetYUnits").GetDouble()==-0.3125,"quay top-edge support");
-        Check(_source.TryGetPlacement("quay-vertical-brick-wall-0",out var quay)&&quay.SupportOffsetYUnits==-0.3125
-            &&quay.DesignSupportPixel.Y==234.0&&quay.District==1,"quay layout offset once");
+        Check(_source.TryGetPlacement("stair-1",out var quay)&&quay.AssetId=="quay-descent-stairs-wide"&&quay.SupportOffsetYUnits==-0.15625
+            &&quay.DesignSupportPixel.Y==229.0&&quay.District==2,"stair layout offset once");
+        Check(_source.Placements.Count(p=>p.DrawRole=="quayFront")==8&&_source.Placements.Where(p=>p.DrawRole=="quayFront").All(p=>p.AssetId.StartsWith("quay-descent-stairs-")),"eight stairs on quayFront");
         Check(_source.TryGetAsset("east-celestial-vista",out var vista)&&vista.Support.GetProperty("point")[0].GetDouble()==83
             &&vista.Support.GetProperty("point")[1].GetDouble()==117&&!vista.Support.GetProperty("nativeConfirmed").GetBoolean(),"east airborne point");
         Check(_source.TryGetAsset("timber-rainbow-bridge",out var bridge)&&bridge.Footprint.GetProperty("kind").GetString()=="bridge-abutments-design-only","bridge footprint");
         Check(_source.TryGetPlacement("timber-rainbow-bridge",out var bridgePlacement)&&Math.Abs(bridgePlacement.DesignSupportPixel.Y-228.8)<1e-9&&bridgePlacement.District==8,"bridge design point");
-        Check(_source.TryGetPlacement("far-palace-34",out var far34)&&far34.DesignSupportPixel.X==12820.0&&far34.District==11&&!far34.AllowOutsideWalkDomain,"final district boundary inclusive");
+        Check(_source.TryGetPlacement("far-palace-34",out var far34)&&far34.DesignSupportPixel.X==12692.0&&far34.District==11&&!far34.AllowOutsideWalkDomain,"r2 far-palace-34 inward inside walk domain");
         Check(_source.TryGetPlacement("far-palace-0",out var far0)&&far0.SupportWorldX==-203.75&&far0.DesignSupportPixel.X==-100.0
             &&far0.District==1&&far0.AllowOutsideWalkDomain&&far0.PlacementScope=="decorative-background-outside-walk-domain","left decorative outside");
-        Check(_source.TryGetPlacement("forest-74",out var forest74)&&forest74.SupportWorldX==203.25&&forest74.DesignSupportPixel.X==12924.0
-            &&forest74.District==11&&forest74.AllowOutsideWalkDomain,"right decorative outside");
+        Check(_source.TryGetPlacement("forest-74",out var forest74)&&forest74.SupportWorldX==198.8125&&forest74.DesignSupportPixel.X==12782.0
+            &&forest74.District==11&&!forest74.AllowOutsideWalkDomain,"r2 forest-74 inward inside walk domain");
         Check(_source.TryGetAsset("rear-palace-twin-wing-court",out var rear)&&rear.Kind==PalaceProductionSource.AssetKinds.BackgroundCompound
             &&rear.MotionGroup.ValueKind==JsonValueKind.Object&&rear.AmodalStatus.ValueKind==JsonValueKind.Object&&rear.Frames.Count==0,"background compound facts");
 
@@ -375,7 +379,7 @@ internal static class Program
             copy["id"]=JsonValue.Create("pear-garden-theatre-copy");placements.Add(copy);
         },"ambiguous parent");
         RejectLayout(j=>{
-            var q=Placement(j,"quay-vertical-brick-wall-0");q["supportOffsetYUnits"]=JsonValue.Create(-0.2);q["designSupportPixel"]=Points(84,230.4);
+            var q=Placement(j,"stair-1");q["supportOffsetYUnits"]=JsonValue.Create(-0.2);q["designSupportPixel"]=Points(1910,230.4);
         },"double design offset");
         RejectLayout(j=>Placement(j,"far-palace-0").Remove("allowOutsideWalkDomain"),"scope without flag");
         RejectLayout(j=>Placement(j,"far-palace-0").Remove("placementScope"),"flag without scope");
@@ -393,7 +397,7 @@ internal static class Program
             var p=Placement(j,"cargo-granary");p["designSupportPixel"]=Points(-100,224);p["supportWorldX"]=JsonValue.Create(-203.75);p["district"]=JsonValue.Create(1);
             p["allowOutsideWalkDomain"]=JsonValue.Create(true);p["placementScope"]=JsonValue.Create("decorative-background-outside-walk-domain");
         },"outside non-background asset");
-        AcceptLayout(j=>Placement(j,"street-stone-paving-0")["supportLocalPixel"]=Ints(64,-20),"negative local support accepted");
+        AcceptLayout(j=>Placement(j,"cargo-granary")["supportLocalPixel"]=Ints(64,-20),"negative local support accepted");
 
         var layoutRoot=LayoutObject();var placementRows=layoutRoot["placements"]!.AsArray();var firstPlacement=placementRows[0]!.ToJsonString();
         while(placementRows.Count<=PalaceProductionSource.MaxPlacements)placementRows.Add(JsonNode.Parse(firstPlacement));
