@@ -1,0 +1,5 @@
+<Project>
+    <ItemGroup>
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Underground/*.png" LogicalName="KingdomEnhancedMod.Underground.%(Filename)%(Extension)" />
+    </ItemGroup>
+</Project>

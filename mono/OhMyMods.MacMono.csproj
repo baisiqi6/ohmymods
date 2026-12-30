@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../il2cpp/EmbeddedAssets.props" />
   <Import Project="../il2cpp/PalaceAssets.props" />
+  <Import Project="../il2cpp/UndergroundAssets.props" />
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>KingdomEnhancedMod</AssemblyName>

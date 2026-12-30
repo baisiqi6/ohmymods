@@ -139,6 +139,9 @@ internal static class PatchWorld_TradingPostCaravan
 
     private static void TickCore()
     {
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return;
+#endif
         if (!Enabled)
         {
             ApplyRemoteMessages();

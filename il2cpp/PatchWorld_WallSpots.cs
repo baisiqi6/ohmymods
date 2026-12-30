@@ -142,6 +142,9 @@ public static class PatchWorld_WallSpots
     private static bool TryGetReadyContext(World capturedWorld, out Transform layer)
     {
         layer = null;
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return false;
+#endif
 #if !ANDROID
         if (!PalaceCourtArea.AllowManagedSpotSchedule(capturedWorld, "wall")) return false;
 #endif

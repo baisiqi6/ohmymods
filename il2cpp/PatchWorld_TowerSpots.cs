@@ -185,6 +185,9 @@ public static class PatchWorld_TowerSpots
         out Transform currentLayer)
     {
         currentLayer = null;
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return false;
+#endif
 #if !ANDROID
         if (!PalaceCourtArea.AllowManagedSpotSchedule(capturedWorld, "tower")) return false;
 #endif

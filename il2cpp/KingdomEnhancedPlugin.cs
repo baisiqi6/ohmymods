@@ -83,8 +83,19 @@ public class KingdomEnhancedPlugin :
             int immediatePatched = MonoHarmonyBootstrap.PatchAll(harmony, typeof(KingdomEnhancedPlugin).Assembly);
             LogSource.LogInfo($"[Mono] Harmony patched {immediatePatched} immediate methods");
             MonoHarmonyBootstrap.RunWhenIslandSaveDataReady(harmony, () => PalacePlayable.InstallOnce(harmony));
+#if BIE6 && !ANDROID
+            MonoHarmonyBootstrap.RunWhenIslandSaveDataReady(harmony, () =>
+            {
+                UndergroundLandRuntime.InstallOnce(harmony);
+                UndergroundTravelRuntime.InstallOnce(harmony);
+            });
+#endif
 #else
             PalacePlayable.InstallOnce(harmony);
+#if BIE6 && !ANDROID
+            UndergroundLandRuntime.InstallOnce(harmony);
+            UndergroundTravelRuntime.InstallOnce(harmony);
+#endif
             harmony.PatchAll(typeof(KingdomEnhancedPlugin).Assembly);
 #endif
 #if IL2CPP && !ANDROID && BIE

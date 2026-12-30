@@ -64,6 +64,10 @@ public class ModPanel : MonoBehaviour
 
     private void Update()
     {
+#if BIE6 && !ANDROID
+        UndergroundTravelRuntime.Tick();
+        UndergroundSceneVisuals.Tick();
+#endif
 #if !ANDROID
         PatchDiag_FrameWatch.Tick();
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Update);
@@ -339,6 +343,9 @@ public class ModPanel : MonoBehaviour
 
     private void OnGUI()
     {
+#if BIE6 && !ANDROID
+        UndergroundTravelRuntime.DrawPrompt();
+#endif
 #if !ANDROID
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Gui);
 #endif

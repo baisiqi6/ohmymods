@@ -285,6 +285,9 @@ internal static class PatchUI_IslandMap
 
     private static void TryOpen(OpenedFrom origin, Managers managers)
     {
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return;
+#endif
         bool detailed = ModConfig.IslandMapDetailedView?.Value ?? true;
         var snapshot = IslandMapSnapshot.Capture(managers, detailed);
         if (snapshot == null) return;

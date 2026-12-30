@@ -102,8 +102,22 @@ internal static class PatchWorld_MetroOutpost
         try { TickCore(); }
         catch (Exception e) { Warn(e); }
     }
+#if BIE6 && !ANDROID
+    internal static bool TryGetBreachedOutpostX(out float x)
+    {
+        x = 0f;
+        if (!Enabled || _layer == null || _layer != ManagersNow?.world?.gameLayer
+            || _land != ManagersNow?.game?.currentLand || _island?.Breached != true || !_island.X.HasValue || _building == null)
+            return false;
+        x = _island.X.Value;
+        return true;
+    }
+#endif
     private static void TickCore()
     {
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) { if (_layer != null) ClearAll(); return; }
+#endif
         ProcessResults();
         if (!Enabled)
         {

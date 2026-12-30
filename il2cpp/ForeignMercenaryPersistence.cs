@@ -104,6 +104,9 @@ internal static class ForeignMercenaryPersistence
         [HarmonyPostfix]
         private static void Postfix(CampaignSaveData __instance, SailAwayGroup __0)
         {
+#if BIE6 && !ANDROID
+        if (UndergroundTravelRuntime.SuppressCarryForwardVoyage) return;
+#endif
             if (!Host || __0 != SailAwayGroup.Boats || !PatchRoles_ForeignMercenaries.Enabled) return;
             try
             {

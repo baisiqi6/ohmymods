@@ -1053,6 +1053,9 @@ internal static class PatchWorld_CitizenSettlement
 
     private static void TickCore()
     {
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return;
+#endif
         var managers = ReadManagers();
         var layer = ReadGameLayer(managers);
         int land = ReadLand(ReadGame(managers));

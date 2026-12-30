@@ -162,6 +162,9 @@ internal static class MapWidthScope
         Frame frame = Frames.Count > 0 ? Frames[Frames.Count - 1] : null;
         if (frame == null || !frame.Active || frame.Consumed) return;
         frame.Consumed = true;
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return;
+#endif
 #if !ANDROID
         if (PalaceCourtArea.SuppressGeneralMapWidth(layout)) return;
 #endif

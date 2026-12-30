@@ -178,6 +178,9 @@ internal sealed class PatchRoles_ForeignMercenaries : IForeignMercenaryBridge
 
     private static void TickCore()
     {
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return;
+#endif
         if (!_registered)
         {
             CoopRpcTransport.RegisterChannel(CoopRpcTransport.ChannelForeignMercenaries, Receive,

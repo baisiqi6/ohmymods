@@ -52,6 +52,7 @@ public static class PatchWorld_Mover
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
 #endif
 #if BIE6 && !ANDROID
+        if (checkBoundary && UndergroundLandRuntime.TryShouldBlockPlayerMover(__instance)) { moveSpeed = 0f; return; }
         if (checkBoundary && PalaceCloudExpansionRuntime.TryShouldBlockPlayerMover(__instance)) { moveSpeed = 0f; return; }
 #endif
         if (!ModConfig.Enabled.Value) return;
@@ -96,6 +97,7 @@ internal static class PatchWorld_Mover_WithDirection
     {
         __state = PlayerSpeedPolicy.EnterDirCall(PatchWorld_Mover.MoverKey(__instance));
 #if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.TryShouldBlockPlayerMover(__instance, __1)) { moveSpeed = 0f; return; }
         if (PalaceCloudExpansionRuntime.TryShouldBlockPlayerMover(__instance, __1)) { moveSpeed = 0f; return; }
 #endif
         PatchWorld_Mover.ScalePlayerSpeed(__instance, ref moveSpeed, checkBoundary: false);

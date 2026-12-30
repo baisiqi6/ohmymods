@@ -2,6 +2,7 @@
     <Import Project="ProjectSettings.shared.props" />
     <Import Project="EmbeddedAssets.props" />
     <Import Project="PalaceAssets.props" />
+    <Import Project="UndergroundAssets.props" />
 
     <PropertyGroup>
         <AssemblyName>KingdomEnhancedMod</AssemblyName>
