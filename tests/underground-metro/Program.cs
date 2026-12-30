@@ -268,12 +268,21 @@ Check(!UndergroundStateStoreDocument.TryDecode("{" + string.Join(',', Enumerable
 var assets = new Dictionary<string, (int W, int H)>();
 void Frames(string name, int w, int h, params string[] suffixes)
 { foreach (string suffix in suffixes) assets.Add(name + "_" + suffix + ".png", (w, h)); }
+Check(UndergroundCampaignPolicy.PowerStationAsset(1) == "central_power_station" && UndergroundCampaignPolicy.PowerStationAsset(2) == "central_power_station_lv2" && UndergroundCampaignPolicy.PowerStationAsset(3) == "central_power_station_lv3", "power station tier sprite mapping");
+Check(UndergroundCampaignPolicy.BlastWallAsset(1) == "blast_wall_lv1" && UndergroundCampaignPolicy.BlastWallAsset(2) == "blast_wall_lv2" && UndergroundCampaignPolicy.BlastWallAsset(3) == "blast_wall_lv3", "blast wall tier sprite mapping");
+Check(UndergroundCampaignPolicy.SentryTurretAsset(1) == "sentry_turret_t1" && UndergroundCampaignPolicy.SentryTurretAsset(2) == "sentry_turret_t2", "sentry turret tier sprite mapping");
 Frames("flamethrower", 32, 32, "idle", "walk0", "walk1", "fire0", "fire1");
 Frames("crawler", 28, 20, "walk0", "walk1", "attack0");
 Frames("boomer", 32, 32, "walk0", "walk1", "burst0");
 Frames("armored_railcar", 96, 44, "idle", "move");
 Frames("brute", 56, 48, "walk0", "walk1", "slam0", "slam1");
-Check(assets.Count == 17, "batch two count");
+assets.Add("central_power_station_lv2.png", (128, 96));
+assets.Add("central_power_station_lv3.png", (128, 96));
+assets.Add("blast_wall_lv3.png", (64, 62));
+assets.Add("sentry_turret_t2.png", (48, 40));
+assets.Add("tunnel_rubble_pile.png", (56, 34));
+assets.Add("supply_crate.png", (24, 20));
+Check(assets.Count == 23, "batch two plus upgrade assets count");
 int BigEndian(byte[] data, int offset) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(offset, 4));
 int Paeth(int a, int b, int c)
 {
@@ -313,4 +322,4 @@ foreach (var asset in assets)
     }
     Check(transparent && opaque, asset.Key + " actual alpha channel");
 }
-Console.WriteLine($"Underground M3b: {checks} total checks passed, 32 campaign bytes={System.Text.Encoding.UTF8.GetByteCount(packed)}, 17 assets validated.");
+Console.WriteLine($"Underground M3b: {checks} total checks passed, 32 campaign bytes={System.Text.Encoding.UTF8.GetByteCount(packed)}, {assets.Count} assets validated.");

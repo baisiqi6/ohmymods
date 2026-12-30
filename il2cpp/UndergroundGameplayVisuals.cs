@@ -278,25 +278,35 @@ internal static class UndergroundGameplayVisuals
     {
         Visible.Clear(); var b = _battle; var s = b.State; float clock = b.Time;
         Color glow = b.Riot ? new Color(1, .5f + .4f * Mathf.Abs(Mathf.Sin(clock * 10)), .5f) : Color.white;
-        Paint("station", Single("central_power_station"), 0, 0, .02f, false, s.Power == 1 ? glow : s.Power == 2 ? new Color(.85f, 1, .85f) : new Color(.6f, 1, 1));
-        Health("power", 0, 2.95f, b.PowerHealth, UndergroundCampaignPolicy.PowerHP[s.Power]);
+        Paint("station", Single(UndergroundCampaignPolicy.PowerStationAsset(s.Power), 128, s.Power == 1 ? 90 : 96), 0, 0, .02f, false, glow);
+        Health("power", 0, s.Power == 1 ? 2.95f : 3.12f, b.PowerHealth, UndergroundCampaignPolicy.PowerHP[s.Power]);
+        Paint("crateL", Single("supply_crate", 24, 20), -5.3f, 0, .035f, false, Color.white);
+        Paint("crateR", Single("supply_crate", 24, 20), 5.3f, 0, .035f, true, Color.white);
         for (int i = 0; i < s.Walls.Length; i++) if (s.Walls[i] > 0)
         {
             float x = UndergroundCampaignPolicy.Walls[i]; int level = s.Walls[i];
-            Paint("wall" + i, Single(level == 1 ? "blast_wall_lv1" : "blast_wall_lv2"), x, 0, .02f, x < 0,
-                b.WallHealth[i] <= 0 ? new Color(.35f, .35f, .35f) : level == 3 ? new Color(.6f, .9f + .1f * Mathf.Sin(clock * 8), 1) : Color.white);
-            Health("wallhp" + i, x, level == 1 ? .95f : 1.95f, b.WallHealth[i], UndergroundCampaignPolicy.WallHP[level]);
+            Paint("wall" + i, Single(UndergroundCampaignPolicy.BlastWallAsset(level), level == 1 ? 44 : 64, level == 1 ? 26 : level == 2 ? 58 : 62), x, 0, .02f, x < 0,
+                b.WallHealth[i] <= 0 ? new Color(.35f, .35f, .35f) : level == 3 ? new Color(.9f, .96f + .04f * Mathf.Sin(clock * 8), 1) : Color.white);
+            Health("wallhp" + i, x, level == 1 ? .95f : level == 2 ? 1.95f : 2.08f, b.WallHealth[i], UndergroundCampaignPolicy.WallHP[level]);
         }
         for (int i = 0; i < s.Turrets.Length; i++) if (s.Turrets[i] > 0)
         {
-            float x = UndergroundCampaignPolicy.Turrets[i];
-            Paint("turret" + i, Single("sentry_turret_t1"), x, 0, .025f, x < 0, b.TurretCooling[i] > 0 ? new Color(1, .45f, .3f) : s.Turrets[i] == 2 ? new Color(.7f, 1, 1) : Color.white);
+            float x = UndergroundCampaignPolicy.Turrets[i]; int tier = s.Turrets[i];
+            Paint("turret" + i, Single(UndergroundCampaignPolicy.SentryTurretAsset(tier), tier >= 2 ? 48 : 44, tier >= 2 ? 40 : 36), x, 0, .025f, x < 0, b.TurretCooling[i] > 0 ? new Color(1, .45f, .3f) : Color.white);
         }
-        for (int i = 0; i < UndergroundCampaignPolicy.Wrecks.Length; i++) if (!UndergroundCampaignPolicy.Has(b.EffectiveCleared, i))
+        for (int i = 0; i < UndergroundCampaignPolicy.Wrecks.Length; i++)
         {
             float x = UndergroundCampaignPolicy.Wrecks[i];
-            Paint("wreck" + i, Single("metro_wreck_car"), x, 0, .04f, x < 0, Color.white);
-            if (b.Cutting[i] > 0) Paint("cut" + i, Weld(clock), x - Math.Sign(x), .65f, -.025f, x < 0, Color.white);
+            if (!UndergroundCampaignPolicy.Has(b.EffectiveCleared, i))
+            {
+                Paint("wreck" + i, Single("metro_wreck_car"), x, 0, .04f, x < 0, Color.white);
+                if (b.Cutting[i] > 0) Paint("cut" + i, Weld(clock), x - Math.Sign(x), .65f, -.025f, x < 0, Color.white);
+            }
+            else
+            {
+                Paint("rubble" + i, Single("tunnel_rubble_pile", 56, 34), x, 0, .045f, x < 0, Color.white);
+                Paint("crateW" + i, Single("supply_crate", 24, 20), x - Math.Sign(x) * 1.4f, 0, .035f, x < 0, Color.white);
+            }
         }
         for (int i = 0; i < UndergroundCampaignPolicy.Nests.Length; i++) if (b.NestHealth[i] > 0)
         {
