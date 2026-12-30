@@ -539,11 +539,14 @@ internal static class ExtensionIslandRuntime
         try
         {
             int current = IslandSaveData.MAX_BIOME_ISLANDS;
-            if (current < MountIslandFilePropsRefresh.RequiredCapacity)
+            int required = MountIslandFilePropsRefresh.RequiredCapacity;
+#if BIE6 && !ANDROID
+            required = Math.Max(required, UndergroundMetroPolicy.RequiredFileCapacity);
+#endif
+            if (current < required)
             {
-                IslandSaveData.MAX_BIOME_ISLANDS = MountIslandFilePropsRefresh.RequiredCapacity;
-                Log("file-props refresh: island capacity raised " + current + " -> "
-                    + MountIslandFilePropsRefresh.RequiredCapacity);
+                IslandSaveData.MAX_BIOME_ISLANDS = required;
+                Log("file-props refresh: island capacity raised " + current + " -> " + required);
             }
             MountIslandFilePropsRefresh.NoteSubmittedMax(call, IslandSaveData.MAX_BIOME_ISLANDS);
         }

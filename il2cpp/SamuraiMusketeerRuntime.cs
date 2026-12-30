@@ -781,6 +781,9 @@ internal static class SamuraiMusketeerRuntime
         [HarmonyPostfix]
         private static void After(CampaignSaveData __instance, SailAwayGroup __0)
         {
+#if BIE6 && !ANDROID
+            if (UndergroundTravelRuntime.SuppressCarryForwardVoyage) return;
+#endif
             try
             {
                 if (__0 != SailAwayGroup.Boats || !NetworkBigBoss.HasWorldAuth

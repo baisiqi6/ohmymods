@@ -671,6 +671,9 @@ internal static class PatchWorld_OptionalVegetation
 
     private static bool DenseRequested(World world)
     {
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return false;
+#endif
         try
         {
             if (_cleanupPending) return false; // 回收批次未完成前，配置即使仍为开启也保持停用

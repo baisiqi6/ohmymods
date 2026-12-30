@@ -447,7 +447,13 @@ internal static class GiantificationPersistence
     {
         [HarmonyPatch(typeof(CampaignSaveData), nameof(CampaignSaveData.PopulateCarryForward))]
         [HarmonyPostfix]
-        private static void Depart(CampaignSaveData __instance, SailAwayGroup __0) => CaptureVoyage(__instance, __0);
+        private static void Depart(CampaignSaveData __instance, SailAwayGroup __0)
+        {
+#if BIE6 && !ANDROID
+            if (UndergroundTravelRuntime.SuppressCarryForwardVoyage) return;
+#endif
+            CaptureVoyage(__instance, __0);
+        }
 
         [HarmonyPatch(typeof(CampaignSaveData), "SpawnCarryForwardUnits")]
         [HarmonyPrefix]

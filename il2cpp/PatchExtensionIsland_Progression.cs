@@ -19,6 +19,9 @@ internal static class ExtensionIslandProgressionGuard
     [HarmonyPrefix]
     private static bool Prefix(CampaignSaveData __instance, ref int? __result)
     {
+#if BIE6 && !ANDROID
+        if (__instance?.CurrentLand == UndergroundMetroPolicy.LandIndex) { __result = null; return false; }
+#endif
         if (!ExtensionIslandRuntime.TryHostScope(out var owner) || !ReferenceEquals(__instance, owner))
             return true;
 
@@ -217,6 +220,10 @@ internal static class ExtensionIslandProgressionGuard
         bool failClosedOnScopeError = false;
         try
         {
+#if BIE6 && !ANDROID
+            var undergroundOwner = CampaignSaveData.current;
+            if (undergroundOwner?.CurrentLand == UndergroundMetroPolicy.LandIndex && IsSameInstance(nativeThis, undergroundOwner)) return 0UL;
+#endif
             if (ExtensionIslandRuntime.TryHostScope(out CampaignSaveData owner))
             {
                 if (IsSameInstance(nativeThis, owner))

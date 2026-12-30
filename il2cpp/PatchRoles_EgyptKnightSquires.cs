@@ -1187,7 +1187,12 @@ internal static class PatchRoles_EgyptKnightSquires
         [HarmonyPatch(typeof(CampaignSaveData), nameof(CampaignSaveData.PopulateCarryForward))]
         [HarmonyPostfix]
         private static void SaveVoyage(CampaignSaveData __instance, SailAwayGroup __0)
-            => CaptureVoyage(__instance, __0);
+        {
+#if BIE6 && !ANDROID
+            if (UndergroundTravelRuntime.SuppressCarryForwardVoyage) return;
+#endif
+            CaptureVoyage(__instance, __0);
+        }
 
         [HarmonyPatch(typeof(CampaignSaveData), nameof(CampaignSaveData.SpawnCarryForwardUnits))]
         [HarmonyPrefix]

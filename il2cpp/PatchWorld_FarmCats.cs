@@ -131,6 +131,9 @@ public static class PatchWorld_FarmCats
 
     private static void StockFarmCats(World world)
     {
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return;
+#endif
         if (world == null || ModConfig.Enabled?.Value != true) return;
         Transform layer = world.gameLayer;
         if (layer == null || (_stockedWorld == world.Pointer && _stockedLayer == layer.Pointer)) return;

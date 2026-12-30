@@ -169,6 +169,9 @@ internal static class PerIslandGemSupply
     private static bool TryReadScene(out Scene scene)
     {
         scene = default;
+#if BIE6 && !ANDROID
+        if (UndergroundLandRuntime.IsCurrentLandUnderground()) return false;
+#endif
         var global = GlobalSaveData.loaded;
         var campaign = CampaignSaveData.current;
         var managers = Il2CppFastRead.ManagersInst();
