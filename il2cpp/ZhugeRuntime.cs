@@ -63,7 +63,6 @@ internal static class ZhugeRuntime
     private static CustomShopLighting _lighting;
     private static int _land = -1, _reign = -1, _actorFrame = -1;
     private static float? _pavilionX;
-    private static float _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
     private static string _lastPavilionLogKey, _lastCottageLogKey;
     private static float _visualClock, _doorElapsed = -1f, _nextPavilionSiteCheck, _nextCottageSiteCheck;
     private static bool _inMenu, _clearing, _warned;
@@ -257,7 +256,7 @@ internal static class ZhugeRuntime
         ZhugeEastWindRuntime.Tick(in snap);
         ZhugeMuNiuRuntime.Tick(in snap, layer, kingdom, record);
         ZhugeLiumaRuntime.Tick(in snap, layer, kingdom, workshopUnlocked);
-        if (!WithdrawPavilionIfOutsideTown())
+        if (!WithdrawPavilionIfOutsideTown(managers.payables))
             EnsurePavilion(in snap, managers.payables);
         UpdatePavilion(in snap);
         UpdateKongming(in snap);
@@ -390,7 +389,6 @@ internal static class ZhugeRuntime
         if (_pavilionX.HasValue && !ZhugeCottagePlacementPlanner.PavilionInsideTown(townLeft, townRight, _pavilionX.Value))
         {
             _pavilionX = null;
-            _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
         }
         if (Time.unscaledTime < _nextPavilionSiteCheck) return;
         var shopRef = ZhugeVisuals.FindShopReferenceRenderer(_layer);
@@ -409,13 +407,6 @@ internal static class ZhugeRuntime
                 if (node.name is "KEM_HeroShop" or "KEM_MusketeerShop" or "KEM_HeavyShieldShop"
                     or "KEM_CoinCourierShop" or "KEM_FarmMailbox" or "KEM_ZhugeCottage")
                     shops.Add(node.position.x);
-            var all = payables.AllPayables;
-            for (int i = 0; all != null && i < all.Length; i++)
-            {
-                var payable = all[i];
-                if (payable != null && payable.isActiveAndEnabled && payable.transform.IsChildOf(_layer)
-                    && IsNativeShop(payable)) shops.Add(payable.transform.position.x);
-            }
             if (_cottage?.Root != null && _cottage.Payable == null)
             {
                 float x = _cottage.Root.transform.position.x;
@@ -425,7 +416,7 @@ internal static class ZhugeRuntime
             if (!ZhugeCottagePlacementPlanner.TryPlacePavilion(_land, true, snap.CampfireX, snap.GroundMinX,
                 snap.GroundMaxX, townLeft, townRight, shops, ranges,
                 (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width),
-                out float xPlaced, out float placedHalfWidth))
+                out float xPlaced, out _))
             {
                 _nextPavilionSiteCheck = Time.unscaledTime + 0.5f;
                 if (PavilionLogChanged("no-town-space"))
@@ -433,7 +424,6 @@ internal static class ZhugeRuntime
                 return;
             }
             _pavilionX = xPlaced;
-            _pavilionExclusionHalfWidth = placedHalfWidth;
         }
 
         try
@@ -441,8 +431,11 @@ internal static class ZhugeRuntime
             _pavilionReference = shopRef;
             if (_reference == null) _reference = shopRef;
             _pavilion = CreatePavilionRoot(_layer, shopRef,
-                new Vector3(_pavilionX.Value, snap.GroundTopY, shopRef.transform.position.z),
+                new Vector3(_pavilionX.Value, snap.GroundTopY, ZhugeDepthContract.ResolvePavilionRootZ(shopRef.transform.position.z)),
                 out _decor, out _leftVisual, out _rightVisual);
+            var blocker = _pavilion.AddComponent<PayableBlocker>();
+            blocker.exclusionOffset = Vector2.zero;
+            blocker.exclusionDistance = ZhugeAtlasContract.PavilionExclusionHalfWidth;
             var root = _pavilion.transform;
 
             _left = new Site { Kind = SiteKind.Prayer };
@@ -467,7 +460,7 @@ internal static class ZhugeRuntime
             throw;
         }
         if (PavilionLogChanged("ready"))
-            LogPavilion($"ready x={_pavilionX:F2} town=[{townLeft:F2},{townRight:F2}] halfWidth={_pavilionExclusionHalfWidth:0.0####}");
+            LogPavilion($"ready x={_pavilionX:F2} town=[{townLeft:F2},{townRight:F2}] halfWidth={ZhugeAtlasContract.PavilionExclusionHalfWidth:0.0####}");
     }
 
     private static bool PavilionLogChanged(string key)
@@ -521,7 +514,7 @@ internal static class ZhugeRuntime
             _kingdom.GetBorderSide(side), unwalledBorder, hasOuterWall: false);
     }
 
-    private static bool WithdrawPavilionIfOutsideTown()
+    private static bool WithdrawPavilionIfOutsideTown(PayableManager payables)
     {
         if (_pavilion == null || !_pavilionX.HasValue) return false;
         float now = Time.unscaledTime;
@@ -529,7 +522,15 @@ internal static class ZhugeRuntime
         _nextPavilionSiteCheck = now + 0.5f;
 
         float? left = FindPavilionRetentionWallX(Side.Left), right = FindPavilionRetentionWallX(Side.Right);
-        if (ZhugeCottagePlacementPlanner.PavilionInsideTown(left, right, _pavilionX.Value)) return false;
+        bool outsideTown = !ZhugeCottagePlacementPlanner.PavilionInsideTown(left, right, _pavilionX.Value);
+        if (!outsideTown)
+        {
+            var shopRanges = new List<ZhugePlacementRange>();
+            CollectActiveAndRaisingNativeShopRanges(payables, shopRanges, ZhugeAtlasContract.NativeShopOverlapMinHalfWidth);
+            bool shopOverlap = ZhugeCottagePlacementPlanner.PavilionOverlapsAnyRange(_pavilionX.Value,
+                ZhugeAtlasContract.PavilionBuildingHalfWidth, shopRanges);
+            if (!shopOverlap || HasPendingPayment(_left) || HasPendingPayment(_right)) return false;
+        }
 
         var prayer = _left?.Payable;
         var workshop = _right?.Payable;
@@ -540,10 +541,9 @@ internal static class ZhugeRuntime
         RetirePavilion();
         float withdrawnX = _pavilionX.Value;
         _pavilionX = null;
-        _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
         _actor = null;
         if (PavilionLogChanged("withdrawn"))
-            LogPavilion($"withdrawn reason=outside-town x={withdrawnX:F2} town=[{FormatPavilionWall(left)},{FormatPavilionWall(right)}]");
+            LogPavilion($"withdrawn reason={(outsideTown ? "outside-town" : "shop-overlap")} x={withdrawnX:F2} town=[{FormatPavilionWall(left)},{FormatPavilionWall(right)}]");
         _lastPavilionLogKey = null;
         return true;
 
@@ -680,15 +680,46 @@ internal static class ZhugeRuntime
 #endif
     }
 
+    private static void CollectActiveAndRaisingNativeShopRanges(PayableManager payables,
+        List<ZhugePlacementRange> dest, float minHalfWidth)
+    {
+        var all = payables?.AllPayables;
+        for (int i = 0; all != null && i < all.Length; i++)
+        {
+            var payable = all[i];
+            if (payable == null || !payable.isActiveAndEnabled || !payable.transform.IsChildOf(_layer)
+                || !IsNativeShop(payable)) continue;
+            Add(payable.PayableExclusionPoint(), payable.payablePlacementExclusionDistance);
+        }
+        var raising = Managers.Inst?.shopPlanner?.raisingShops;
+        for (int i = 0; raising != null && i < raising.Length; i++)
+        {
+            var shop = raising[i];
+            if (shop == null || shop.gameObject == null || !shop.gameObject.activeInHierarchy
+                || !shop.transform.IsChildOf(_layer)) continue;
+            Add(shop.transform.position.x + shop.payablePlacementExclusionOffset.x, shop.payablePlacementExclusionDistance);
+        }
+
+        void Add(float x, float distance)
+        {
+            float halfWidth = Math.Max(distance, minHalfWidth);
+            if (float.IsFinite(x) && float.IsFinite(halfWidth))
+                dest.Add(new ZhugePlacementRange(x - halfWidth, x + halfWidth));
+        }
+    }
+
     private static List<ZhugePlacementRange> CollectPlacementRanges(PayableManager payables,
         bool ignoreNonBlockingPayables = true, List<ZhugePlacementRange> forestRanges = null, List<float> treeXs = null)
     {
         var ranges = new List<ZhugePlacementRange>();
+        CollectActiveAndRaisingNativeShopRanges(payables, ranges, ZhugeAtlasContract.NativeShopMinHalfWidth);
+        forestRanges?.AddRange(ranges);
         var all = payables?.AllPayables;
         for (int i = 0; all != null && i < all.Length; i++)
         {
             var payable = all[i];
             if (payable == null || !payable.isActiveAndEnabled || !payable.transform.IsChildOf(_layer)) continue;
+            if (IsNativeShop(payable)) continue;
             bool tree = (treeXs != null || forestRanges != null) && IsTreePayable(payable);
             if (tree && treeXs != null)
             {
@@ -776,7 +807,7 @@ internal static class ZhugeRuntime
         payable.payablePlacementExclusionDistance = site.Kind switch
         {
             SiteKind.Cottage => 1.625f,
-            SiteKind.Prayer => _pavilionExclusionHalfWidth,
+            SiteKind.Prayer => ZhugeAtlasContract.PavilionExclusionHalfWidth,
             _ => 0f,
         };
         if (!mirror)
@@ -1321,6 +1352,9 @@ internal static class ZhugeRuntime
                 if (_clientReference == null) _clientReference = reference;
                 _clientPavilion = CreatePavilionRoot(_clientLayer, reference, position,
                     out _clientDecor, out _clientLeftVisual, out _clientRightVisual);
+                var blocker = _clientPavilion.AddComponent<PayableBlocker>();
+                blocker.exclusionOffset = Vector2.zero;
+                blocker.exclusionDistance = ZhugeAtlasContract.PavilionExclusionHalfWidth;
                 var root = _clientPavilion.transform;
                 _clientLeft = new Site { Kind = SiteKind.Prayer };
                 CreateSite(_clientLeft, "KEM_ZhugePavilion_Left", root,
@@ -1643,7 +1677,6 @@ internal static class ZhugeRuntime
             _record = null;
             _actor = null;
             _pavilionX = null;
-            _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
             _lastPavilionLogKey = null;
             _lastCottageLogKey = null;
             _nextCottageSiteCheck = 0f;

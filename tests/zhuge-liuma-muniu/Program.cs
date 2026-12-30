@@ -41,7 +41,8 @@ Console.WriteLine($"{cases.Length} Zhuge Slice B policy tests passed.");
 static void MuNiuDepthOrder()
 {
     const float wallZ = 0.10f, farmlandZ = 0.60f, playerZ = 1.00f, farmhouseBackZ = 1.60f, shopZ = 2.00f;
-    float pavilionFrontZ = shopZ + ZhugeAtlasContract.PavilionFrontLocalZ;
+    float pavilionRootZ = ZhugeDepthContract.ResolvePavilionRootZ(shopZ);
+    float pavilionFrontZ = pavilionRootZ + ZhugeAtlasContract.PavilionFrontLocalZ;
     float muNiuZ = ZhugeDepthContract.ResolveMuNiuDepth(null, 0f);
     float clodZ = ZhugeDepthContract.ResolveMuNiuClodDepth(muNiuZ);
     float dropZ = ZhugeDepthContract.ResolveMuNiuToolDropDepth(0f);
@@ -49,9 +50,10 @@ static void MuNiuDepthOrder()
     Near(clodZ, 0.795f);
     Near(muNiuZ, 0.80f);
     Near(dropZ, 1.25f);
-    Near(pavilionFrontZ, 1.996f);
+    Near(pavilionFrontZ, 2.016f);
+    Near(pavilionRootZ, 2.020f);
     Require(wallZ < farmlandZ && farmlandZ < clodZ && clodZ < muNiuZ && muNiuZ < playerZ
-        && playerZ < dropZ && dropZ < farmhouseBackZ && farmhouseBackZ < pavilionFrontZ && pavilionFrontZ < shopZ);
+        && playerZ < dropZ && dropZ < farmhouseBackZ && farmhouseBackZ < shopZ && shopZ < pavilionFrontZ && pavilionFrontZ < pavilionRootZ);
 }
 
 static void LiumaDepthOrder()

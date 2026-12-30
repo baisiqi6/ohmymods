@@ -3,6 +3,8 @@ using System.IO.Compression;
 using KingdomEnhancedMod;
 using Policy = KingdomEnhancedMod.CitizenSettlementPolicy;
 using Codec = KingdomEnhancedMod.CitizenSettlementSyncCodec;
+using Obstacle = KingdomEnhancedMod.CitizenSettlementPolicy.SettlementObstacle;
+using LayoutInput = KingdomEnhancedMod.CitizenSettlementPolicy.SettlementLayoutInput;
 
 int checks = 0;
 void Check(bool condition, string message)
@@ -16,6 +18,134 @@ Near(Policy.ResolveGroundY(true, 1.25f), 1.25f);
 Near(Policy.ResolveGroundY(false, 1.25f), Policy.DefaultGroundY);
 foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
     Near(Policy.ResolveGroundY(true, invalid), 0.875f);
+
+Near(Policy.SettlementHalfWidth, Policy.FrameWidth / Policy.PixelsPerUnit * 0.5f);
+Near(Policy.SettlementHalfWidth, 4.5f);
+Near(Policy.MaxVisualOffsetX, 3.25f);
+Check(Policy.BuildingZOffset > 0f && Policy.BuildingZOffset + Policy.SignZOffset > 0f
+    && Policy.SignZOffset < 0f && Policy.DropZOffset < Policy.SignZOffset, "recessed building and foreground detail depths");
+
+float Offset(Obstacle[] obstacles, float? left = null, float? right = null, float? width = null)
+{
+    float halfWidth = width ?? Policy.SettlementHalfWidth;
+    return Policy.ComputeVisualOffsetX(0f, halfWidth, MathF.Max(0f, halfWidth - Policy.NativeHouseDoorHalfSpan),
+        left, right, obstacles);
+}
+int highPriority = Policy.ObstaclePriorityHigh;
+Near(Offset(Array.Empty<Obstacle>()), 0f);
+foreach (float radius in new[] { Policy.FarmhouseHalfWidth, Policy.FarmlandHalfWidth })
+{
+    // The obstacle begins at x=2.5, requiring exactly two units of clearance.
+    float farmX = 2.5f + radius;
+    Obstacle neighbor = new(farmX - radius, farmX + radius, highPriority);
+    Near(Offset(new[] { neighbor }), -2f);
+    Near(Offset(new[] { neighbor }, -5f, 20f), -0.5f);
+    Near(Offset(new[] { neighbor }, -2f, 20f), 2.5f);
+    Near(Offset(new[] { neighbor }, -20f, 20f, 2.5f), 0f);
+}
+Near(Offset(new[] { new Obstacle(0.5f, 4.9f, highPriority) }), -Policy.MaxVisualOffsetX);
+Check(Policy.SettlementHalfWidth - Policy.MaxVisualOffsetX >= Policy.NativeHouseDoorHalfSpan,
+    "shifted frontage must still cover the native door");
+var tightNeighbors = new[] { new Obstacle(-6f, -2f), new Obstacle(2f, 6f, highPriority) };
+Near(Offset(tightNeighbors), -2.5f);
+Near(Offset(tightNeighbors.Reverse().ToArray()), -2.5f);
+Near(Offset(new[] { new Obstacle(-6f, -2f, highPriority), new Obstacle(2f, 6f) }), 2.5f);
+Near(Offset(new[] { new Obstacle(-1f, 1f) }), 0f); // equal cost, minimal movement
+Near(Offset(new[] { new Obstacle(-2f, 2f) }, width: 2.5f), 1.25f); // equal left/right scores prefer right
+Near(Offset(new[] { new Obstacle(2.53f, 6.93f, highPriority) }), -1.97f); // exact boundary off the step grid
+Near(Offset(new[] { new Obstacle(-5f, -2.5f), new Obstacle(2.5f, 5f) }, -2f, 2f), 2f);
+Near(Offset(new[] { new Obstacle(-6f, -2f, highPriority) }, -20f, 5f), 0.5f);
+Near(Offset(new[] { new Obstacle(-6f, -2f, highPriority) }, -20f, 2f), -2.5f);
+Near(Offset(new[] { new Obstacle(0.5f, 5f, highPriority) }, width: 2.5f), -1.25f);
+Near(Offset(new[] { new Obstacle(float.NaN, 2f), new Obstacle(-3f, float.PositiveInfinity),
+    new Obstacle(2f, 1f), new Obstacle(30f, 35f) }), 0f);
+Near(Policy.ComputeVisualOffsetX(float.NaN, 4.5f, 3.25f, null, null, Array.Empty<Obstacle>()), 0f);
+Near(Policy.ComputeVisualOffsetX(0f, 0f, 3.25f, null, null, Array.Empty<Obstacle>()), 0f);
+var noObstacles = Array.Empty<Obstacle>();
+Near(Offset(noObstacles, right: 2f), -2.5f);
+Near(Offset(noObstacles, left: -2f), 2.5f);
+Near(Offset(noObstacles, -20f, 2f), -2.5f);
+Near(Offset(noObstacles, -2f, 20f), 2.5f);
+Near(Offset(noObstacles, right: 0.5f), -Policy.MaxVisualOffsetX);
+Near(Offset(noObstacles, left: -0.5f), Policy.MaxVisualOffsetX);
+Near(Offset(noObstacles), 0f); // Wall removed.
+Near(Offset(noObstacles, -2f, 2f), 0f); // No fully contained footprint fits.
+Near(Offset(new[] { new Obstacle(0f, 6f) }, -2f, 3f), -1.5f);
+
+var a = new LayoutInput(0, 0f, 1, null, null);
+var b = new LayoutInput(700, 7f, 1, null, null);
+float[] Canonical(params LayoutInput[] inputs) => Policy.ComputeCanonicalVisualOffsets(inputs, noObstacles);
+void CheckSevenUnitLayout(float[] offsets, bool reversed)
+{
+    Near(offsets[reversed ? 1 : 0], 0f);
+    Near(offsets[reversed ? 0 : 1], 2f);
+}
+
+// Upgrade B first, then A, using the opposite registration order.
+var bUpgraded = b with { Level = 2 };
+var aUpgraded = a with { Level = 2 };
+var reverseFirst = Canonical(bUpgraded, a);
+Near(reverseFirst[0], 0f);
+Near(reverseFirst[1], 0f);
+CheckSevenUnitLayout(Canonical(bUpgraded, aUpgraded), reversed: true);
+
+// Upgrade A first, then B.
+var forwardFirst = Canonical(aUpgraded, b);
+Near(forwardFirst[0], 0f);
+Near(forwardFirst[1], 0f);
+CheckSevenUnitLayout(Canonical(aUpgraded, bUpgraded), reversed: false);
+
+// A fresh client sees both upgraded levels in a single snapshot.
+CheckSevenUnitLayout(Canonical(aUpgraded, bUpgraded), reversed: false);
+CheckSevenUnitLayout(Canonical(bUpgraded, aUpgraded), reversed: true);
+
+var closerB = bUpgraded with { Key = 500, HouseX = 5f, Level = 3 };
+var closeOffsets = Canonical(aUpgraded, closerB);
+Near(closeOffsets[0], -1f);
+Near(closeOffsets[1], 3f);
+Near(aUpgraded.HouseX + closeOffsets[0] + Policy.SettlementHalfWidth,
+    closerB.HouseX + closeOffsets[1] - Policy.SettlementHalfWidth);
+var closeReversed = Canonical(closerB, aUpgraded);
+Near(closeReversed[0], closeOffsets[1]);
+Near(closeReversed[1], closeOffsets[0]);
+
+var wallA = aUpgraded with { MinBoundX = -20f, MaxBoundX = 2f };
+var farms = new[] { new Obstacle(8f, 8f + 2f * Policy.FarmhouseHalfWidth, highPriority),
+    new Obstacle(-14f, -14f + 2f * Policy.FarmlandHalfWidth, highPriority) };
+var mixed = Policy.ComputeCanonicalVisualOffsets(new[] { wallA, closerB }, farms);
+Near(mixed[0], -2.5f);
+Near(mixed[1], -1.5f);
+var mixedReversed = Policy.ComputeCanonicalVisualOffsets(new[] { closerB, wallA }, farms.Reverse().ToArray());
+Near(mixedReversed[0], mixed[1]);
+Near(mixedReversed[1], mixed[0]);
+Near(Canonical(wallA)[0], -2.5f);
+Near(Canonical(aUpgraded)[0], 0f);
+
+Near(Policy.ResolveSignWorldX(0f, 1, -2.5f, null, null), 2.35f);
+Near(Policy.ResolveSignWorldX(0f, 2, 0f, null, null), 2.35f);
+Near(Policy.ResolveSignWorldX(0f, 2, -2.5f, null, null), -0.15f);
+Near(Policy.ResolveSignWorldX(0f, 2, 3.25f, -20f, 2f), 1.5f);
+Near(Policy.ResolveSignWorldX(0f, 1, 3.25f, -20f, 2f), 2.35f);
+float shiftedSign = Policy.ResolveSignWorldX(0f, 2, -2.5f, null, null);
+Check(Policy.IsWithinSignRange(shiftedSign, shiftedSign, 0.55f), "shifted sign payment");
+Check(!Policy.IsWithinSignRange(Policy.SignOffsetX, shiftedSign, 0.55f), "old sign position rejected");
+foreach (float distance in new[] { 0f, 1.39f, 1.40f })
+    Check(Policy.IsWithinSignRange(distance, 0f, 0.55f) && Policy.IsWithinSignRange(-distance, 0f, 0.55f),
+        "remote sign range includes " + distance);
+foreach (float distance in new[] { 1.41f, 3.25f, 4.65f })
+    Check(!Policy.IsWithinSignRange(distance, 0f, 0.55f) && !Policy.IsWithinSignRange(-distance, 0f, 0.55f),
+        "remote sign range rejects " + distance);
+foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    Check(!Policy.IsWithinSignRange(invalid, 0f, 0.55f) && !Policy.IsWithinSignRange(0f, invalid, 0.55f),
+        "non-finite sign range rejected");
+
+Near(Policy.ClampInsideWalls(-8f, 0f, -5f, 5f), -4.5f);
+Near(Policy.ClampInsideWalls(8f, 0f, -5f, 5f), 4.5f);
+Near(Policy.ClampInsideWalls(1f, 0f, -5f, 5f), 1f);
+Near(Policy.ClampInsideWalls(8f, 6f, -5f, 5f), 8f);
+Near(Policy.ClampInsideWalls(-8f, -6f, -5f, 5f), -8f);
+Near(Policy.ClampInsideWalls(8f, 0f, null, 5f), 8f);
+Near(Policy.ClampInsideWalls(8f, 0f, -0.4f, 0.4f), 8f);
 
 Check(Policy.MaxCitizens(1) == 1 && Policy.MaxCitizens(2) == 4 && Policy.MaxCitizens(3) == 6, "capacities");
 foreach (float native in new[] { 240f, 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
