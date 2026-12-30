@@ -49,6 +49,9 @@ internal static class UndergroundCampaignPolicy
 
     internal static bool Has(int mask, int index) => (mask & (1 << index)) != 0;
     internal static int Cap(int power, int role) => role switch { 0 => power == 1 ? 3 : 4, 1 => power == 1 ? 1 : 2, 2 => power == 3 ? 2 : 0, _ => 0 };
+    internal static string PowerStationAsset(int level) => level switch { 2 => "central_power_station_lv2", 3 => "central_power_station_lv3", _ => "central_power_station" };
+    internal static string BlastWallAsset(int level) => level switch { 2 => "blast_wall_lv2", 3 => "blast_wall_lv3", _ => "blast_wall_lv1" };
+    internal static string SentryTurretAsset(int tier) => tier >= 2 ? "sentry_turret_t2" : "sentry_turret_t1";
     internal static bool ZoneOpen(int mask, int wing, int zone) => zone == 0 || Has(mask, wing * 2) && (zone == 1 || Has(mask, wing * 2 + 1));
     internal static bool ShouldBlockPlayerWalk(float x, int moveDir, int effectiveCleared)
     {
