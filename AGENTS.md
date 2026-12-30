@@ -43,8 +43,10 @@ EXharness 链接是可选 skill 入口，优先读取已安装的同名 skill；
   | `ohmymods-总控` | 跨专项集成、真实冲突处理、发布协调、Windows 性能主线 | `codex://threads/01a11c5e-77ca-7c93-a4c5-102ff7b0c36b` |
   | `ohmymods-移动端适配` | Android 移植、平板与真机联调 | `codex://threads/01a0fd6b-1268-76e3-8dbe-3a629687badb` |
   | `[Release] ohmymods 发布与内测 (PC & Android)` | PC 正式发版打包与 Windows 发布镜像、Android 私有内测包与公开纯 Mod 发布 | — |
+  | `ohmymods-功能开发` | 新玩法/新系统独立开发、单测回归、四端编译与自审建 PR | — |
   | `ohmymods-游戏Bug修复` | Windows/Mac 玩法 Bug 根因诊断与修复 | `codex://threads/01a100f5-3b29-7b92-9fdc-4095b6330f29` |
-  | `ohmymods-游戏素材制作` | 商店/角色/宫廷素材与动画帧制作及接入核验 | `codex://threads/01a0fe54-f871-7c52-be0c-a578d8f1fcbf` |
+  | `ohmymods-游戏素材制作` | 商店/角色/场景像素素材、动画帧制作、返修与核心区重绘 | `codex://threads/01a0fe54-f871-7c52-be0c-a578d8f1fcbf` |
+- **总控退回本职、按域派单（2026-12-30）**：凡独立玩法/功能大块开发（≥1 个独立切片或跨会话周期）默认由总控打包任务卡、Design Gate 结论与过审素材路径，经 `send_message` 派给空闲的 `ohmymods-功能开发`；凡像素素材制作、返修或核心区重绘派给空闲的 `ohmymods-游戏素材制作`；玩法 Bug 派给 `ohmymods-游戏Bug修复`；移动端适配派给 `ohmymods-移动端适配`。`ohmymods-总控` 专注用户拍板、共享文件防冲突、独立审合 PR、worktree 清理以及串行热部署与正式发版，不在总控会话内长期硬包大块编码或美术生产。
 - **专项会话优先复用（2026-12-11）**：总控派发专项任务前，先经 `ConversationService/ListConversations` 核对同领域、已空闲（`RUN_STATE_IDLE`）且未归档的专项会话，优先直接复用（按需经 `UpdateConversation` 更名并以 `send_message` 派发新任务卡，复用其领域上下文与排错记忆）；仅当相近会话正忙或领域无关时新开会话，细则见 [专项 Operator 执行手册](docs/project-harness/specialist-operator-guide.md)。
 - Mac 与 Windows 是平级维护者；任务先在 GitHub Issue 对齐目标、基线和范围，平台验收分别记录。一端通过不能代替另一端通过。
 - Operator 先侦查与分解，符合协作协议触发线的实现默认在独立 worktree 委派 **Codex（GPT）Worker** 并附 5 项防绕圈契约。跨 slice 契约由 Operator 先定；worker 只建自己的 `Patch_XXX.cs`，不改 `Main.cs/build.bat`，Operator 统一注册。任务书注明源码、契约、白名单、验收、语法约束与禁止项。
