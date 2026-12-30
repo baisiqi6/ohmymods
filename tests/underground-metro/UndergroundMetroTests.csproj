@@ -8,5 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../il2cpp/UndergroundMetroPolicy.cs" Link="UndergroundMetroPolicy.cs" />
+    <Compile Include="../../il2cpp/UndergroundCampaignPolicy.cs" Link="UndergroundCampaignPolicy.cs" />
+    <Compile Include="../../il2cpp/MetroOutpostPolicy.cs" Link="MetroOutpostPolicy.cs" />
+    <EmbeddedResource Include="../../il2cpp/Assets/Underground/*.png" LogicalName="KingdomEnhancedMod.Underground.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

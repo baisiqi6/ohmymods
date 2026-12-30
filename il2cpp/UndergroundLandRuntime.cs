@@ -243,8 +243,8 @@ internal static class UndergroundLandRuntime
         if (kingdom == null) return false;
         var player = Matches(kingdom.playerOne, mover) ? kingdom.playerOne
             : Matches(kingdom.playerTwo, mover) ? kingdom.playerTwo : null;
-        return player != null && UndergroundMetroPolicy.ShouldBlockWalk(player.transform.position.x,
-            moveDir ?? Math.Sign(mover.transform.localScale.x));
+        return player != null && UndergroundCampaignPolicy.ShouldBlockPlayerWalk(player.transform.position.x,
+            moveDir ?? Math.Sign(mover.transform.localScale.x), UndergroundGameplayVisuals.EffectiveCleared);
     }
 
     private static bool Matches(Player player, Mover mover)

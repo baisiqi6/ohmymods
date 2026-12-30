@@ -3,6 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+#if IL2CPP
+using Il2CppInterop.Runtime.Injection;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -10,13 +13,14 @@ internal static class UndergroundSceneVisuals
 {
     private static Transform _layer;
     private static GameObject _root;
+    private static int _rootId;
     private static Material _material;
     private static int _renderLayer;
     private static int _sortingLayerId;
     private static int _sortingOrder;
     private static readonly Dictionary<string, Sprite> Sprites = new();
     private static readonly List<Texture2D> Textures = new();
-    private static readonly List<SpriteRenderer> Pulses = new();
+    private static readonly List<SpriteRenderer> Backgrounds = new();
     private static readonly List<Renderer> Hidden = new();
     private static readonly List<Payable> DisabledPayables = new();
     private static readonly List<GameObject> HiddenLayers = new();
@@ -40,9 +44,19 @@ internal static class UndergroundSceneVisuals
                 return;
             }
         }
-        float phase = .5f + .5f * Mathf.Sin(Time.unscaledTime * 1.65f);
-        foreach (var renderer in Pulses)
-            if (renderer != null) renderer.color = new Color(1f, .9f + .1f * phase, .94f + .06f * phase, 1f);
+        try { UndergroundGameplayVisuals.Tick(UndergroundTravelRuntime.Frozen); }
+        catch (Exception error)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogError(error);
+            return;
+        }
+        float phase = .5f + .5f * Mathf.Sin(UndergroundGameplayVisuals.BattleTime * 10f);
+        foreach (var renderer in Backgrounds)
+        {
+            if (renderer == null) continue;
+            float light = UndergroundGameplayVisuals.SegmentLight(renderer.transform.position.x);
+            renderer.color = UndergroundGameplayVisuals.Riot ? new Color(light, light * (.4f + .4f * phase), light * (.4f + .4f * phase)) : new Color(light, light, light);
+        }
     }
 
     private static void Build(Managers m, Transform layer)
@@ -74,23 +88,23 @@ internal static class UndergroundSceneVisuals
         _root = new GameObject("KEM Underground Visuals");
         _root.layer = _renderLayer;
         _root.transform.SetParent(layer, false);
+        _rootId = _root.GetInstanceID();
+#if IL2CPP
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(UndergroundSceneLifetime)))
+            ClassInjector.RegisterTypeInIl2Cpp(typeof(UndergroundSceneLifetime));
+#endif
+        _root.AddComponent<UndergroundSceneLifetime>();
+        if (m.director != null) _root.AddComponent<TimeStopper>();
         float groundY = World.GroundCollider.bounds.max.y;
         float unitZ = m.kingdom.playerOne != null ? m.kingdom.playerOne.transform.position.z : layer.position.z + 1f;
         foreach (var placement in UndergroundMetroPolicy.BuildBackgroundSegments())
-            Paint(placement.Resource, placement.X, groundY - UndergroundMetroPolicy.TunnelDeckOffset, unitZ + .08f, false);
+            Backgrounds.Add(Paint(placement.Resource, placement.X, groundY - UndergroundMetroPolicy.TunnelDeckOffset, unitZ + .08f, false));
         var roof = Paint("roof", 0, groundY + UndergroundMetroPolicy.TunnelCeilingHeight, unitZ + .09f, false);
         roof.transform.localScale = new Vector3(160f, 18f - UndergroundMetroPolicy.TunnelCeilingHeight, 1f);
         roof.color = new Color(.055f, .042f, .065f, 1f);
         foreach (var placement in UndergroundMetroPolicy.BuildStationSigns())
             Paint(placement.Resource, placement.X, groundY + UndergroundMetroPolicy.StationSignHeight, unitZ + .06f, false);
-        foreach (var placement in UndergroundMetroPolicy.BuildLandmarks())
-        {
-            if (placement.Resource == "sentry_turret_t1.png") continue;
-            float depth = placement.Resource == "metro_wreck_car.png" ? .04f : .02f;
-            var renderer = Paint(placement.Resource, placement.X, groundY, unitZ + depth, placement.FlipX);
-            if (placement.Resource.StartsWith("spore_", StringComparison.Ordinal)
-                || placement.Resource == "central_power_station.png") Pulses.Add(renderer);
-        }
+        UndergroundGameplayVisuals.Prepare(_root.transform, _material, _renderLayer, _sortingLayerId, _sortingOrder, groundY, unitZ);
     }
 
     private static SpriteRenderer Paint(string resource, float x, float y, float z, bool flip)
@@ -133,18 +147,33 @@ internal static class UndergroundSceneVisuals
         return renderer;
     }
 
-    private static void Clear()
+    internal static void RootDestroyed(int instanceId)
     {
-        if (_root != null) UnityEngine.Object.Destroy(_root);
+        if (_rootId == instanceId) Clear(false);
+    }
+
+    private static void Clear(bool destroyRoot = true)
+    {
+        _rootId = 0;
+        UndergroundGameplayVisuals.Clear();
+        if (destroyRoot && _root != null) UnityEngine.Object.Destroy(_root);
         foreach (var sprite in Sprites.Values) if (sprite != null) UnityEngine.Object.Destroy(sprite);
         foreach (var texture in Textures) if (texture != null) UnityEngine.Object.Destroy(texture);
         foreach (var renderer in Hidden) if (renderer != null) renderer.enabled = true;
         foreach (var payable in DisabledPayables) if (payable != null) payable.enabled = true;
         foreach (var background in HiddenLayers) if (background != null) background.SetActive(true);
-        Sprites.Clear(); Textures.Clear(); Pulses.Clear(); Hidden.Clear(); DisabledPayables.Clear(); HiddenLayers.Clear();
+        Sprites.Clear(); Textures.Clear(); Backgrounds.Clear(); Hidden.Clear(); DisabledPayables.Clear(); HiddenLayers.Clear();
         _root = null;
         _layer = null;
         _material = null;
     }
+}
+
+public sealed class UndergroundSceneLifetime : MonoBehaviour
+{
+#if IL2CPP
+    public UndergroundSceneLifetime(IntPtr ptr) : base(ptr) { }
+#endif
+    private void OnDestroy() => UndergroundSceneVisuals.RootDestroyed(gameObject.GetInstanceID());
 }
 #endif
