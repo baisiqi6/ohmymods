@@ -3,7 +3,7 @@
   "approvedForIsolatedIntegration": true,
   "nativeAccepted": false,
   "approvedUTC": "2026-10-23T16:56:54.469539+00:00",
-  "layoutSHA256": "cd8793b16e2016341c7998e3f31572a008fadf814db865cd51220ccfc3c9120e",
+  "layoutSHA256": "45ed0a43ba5accc0f9e48809f8ca00008b649a98608611ef82a98c72d6d4b390",
   "registrySemanticSHA256": "639f34396ea07fb21a8b3a3b208667719a8086562bb90452ff1087e61658eec2",
   "assetSHA256": {
     "cargo-granary": "49ba0389c3839d92235d3c789eacbcbbee45e3a7127db1cb781e9aa0cbce9c70",

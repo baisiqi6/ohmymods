@@ -15,7 +15,7 @@ internal static class Program
     private static string _layout;
     private static PalaceProductionSource _source;
     private static readonly string RegistryHash="9c2ba82aa820f2491c5b787a3ea26bbb416ec1269a429ec179db660da00b2701";
-    private static readonly string LayoutHash="cd8793b16e2016341c7998e3f31572a008fadf814db865cd51220ccfc3c9120e";
+    private static readonly string LayoutHash="45ed0a43ba5accc0f9e48809f8ca00008b649a98608611ef82a98c72d6d4b390";
     private static readonly int[] DistrictStarts={20,1348,2415,3485,4548,5780,6978,8292,9356,10464,11492,12820};
 
     private static void Check(bool value,string name)
@@ -52,7 +52,7 @@ internal static class Program
 
     private static void CheckActual()
     {
-        Check(_source.Assets.Count==86&&_source.Placements.Count==250,"86 assets / 250 placements");
+        Check(_source.Assets.Count==86&&_source.Placements.Count==278,"86 assets / 278 placements");
         Check(_source.Assets.Sum(a=>a.Frames.Count)==358,"294 actor + 64 lotus frames");
         Check(_source.Assets.Count(a=>a.Kind==PalaceProductionSource.AssetKinds.ActorAtlas)==10,"10 actor atlases");
         Check(_source.Assets.Count(a=>a.Kind==PalaceProductionSource.AssetKinds.LocalEnvironmentMotionAtlas)==4,"4 local atlases");
@@ -118,8 +118,8 @@ internal static class Program
         Check(_source.TryGetAsset("street-stone-paving",out var paving)&&paving.AssetDrawRole=="groundSurface"&&paving.WaterFit.ValueKind==JsonValueKind.Object,"ground water-fit");
         Check(!_source.Placements.Any(p=>p.AssetId=="street-stone-paving"||p.AssetId=="quay-vertical-brick-wall"),"removed redundant placements");
         Check(!_source.TryGetPlacement("wall-0",out _)&&!_source.TryGetPlacement("wall-5",out _),"removed doorway walls");
-        Check(_source.TryGetPlacement("wall-1",out var westWall)&&westWall.SupportWorldX==-158.1875&&westWall.District==2,"west wall corrected");
-        Check(_source.TryGetPlacement("wall-6",out var eastWall)&&eastWall.SupportWorldX==20.28125&&eastWall.District==7,"east wall corrected");
+        Check(_source.Placements.Count(p=>p.AssetId=="low-garden-wall-plain")==37,"37 continuous behind-building courtyard walls");
+        Check(_source.TryGetPlacement("tower-west-covered-corridor",out var corridor)&&corridor.SupportOffsetYUnits==-0.125&&corridor.DesignSupportPixel.Y==228.0,"tower west corridor grounded");
 
         Check(_source.TryGetAsset("quay-vertical-brick-wall",out var quayAsset)&&quayAsset.Support.GetProperty("kind").GetString()=="authored-construction-top-edge"
             &&quayAsset.Support.GetProperty("point")[1].GetDouble()==0.0&&quayAsset.Support.GetProperty("designOffsetYUnits").GetDouble()==-0.3125,"quay top-edge support");

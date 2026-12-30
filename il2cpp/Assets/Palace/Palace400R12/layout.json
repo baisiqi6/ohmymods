@@ -116,6 +116,672 @@
   ],
   "placements": [
     {
+      "id": "wall-bridge-0",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -182.84375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        569.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "wall-bridge-1",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -173.71875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        861.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "wall-bridge-2",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -169.25,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        1004.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "wall-bridge-3",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -161.21875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        1261.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "wall-bridge-4",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -158.40625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        1351.0,
+        224.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "wall-bridge-5",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -155.59375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        1441.0,
+        224.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "wall-bridge-6",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -127.125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        2352.0,
+        224.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "wall-bridge-7",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -124.46875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        2437.0,
+        224.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "wall-bridge-8",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -93.5625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        3426.0,
+        224.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "wall-bridge-9",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -90.9375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        3510.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-10",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -88.34375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        3593.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-11",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -85.71875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        3677.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-12",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -67.75,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4252.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-13",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -67.09375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4273.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-14",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -61.15625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4463.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-15",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -58.90625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4535.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "wall-bridge-16",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": -56.65625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        4607.0,
+        224.0
+      ],
+      "district": 5
+    },
+    {
+      "id": "wall-bridge-17",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 18.9375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        7026.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-18",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 20.8125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        7086.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-19",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 22.6875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        7146.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-20",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 55.1875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        8186.0,
+        224.0
+      ],
+      "district": 7
+    },
+    {
+      "id": "wall-bridge-21",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 59.0,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        8308.0,
+        224.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "wall-bridge-22",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 59.21875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        8315.0,
+        224.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "wall-bridge-23",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 89.03125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        9269.0,
+        224.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "wall-bridge-24",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 92.1875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        9370.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-25",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 95.34375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        9471.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-26",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 108.5,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        9892.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-27",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 115.8125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        10126.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-28",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 119.875,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        10256.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-29",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 124.5,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        10404.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "wall-bridge-30",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 127.90625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        10513.0,
+        224.0
+      ],
+      "district": 10
+    },
+    {
+      "id": "wall-bridge-31",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 159.25,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11516.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-32",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 162.625,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11624.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-33",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 169.03125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11829.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-34",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 169.09375,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        11831.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-35",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 178.03125,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        12117.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
+      "id": "wall-bridge-36",
+      "assetId": "low-garden-wall-plain",
+      "referencePlane": "native-ground",
+      "supportWorldX": 185.75,
+      "supportOffsetYUnits": 0,
+      "supportLocalPixel": [
+        64.0,
+        41
+      ],
+      "drawRole": "actorBehind",
+      "motionGroup": "street-fixed",
+      "designSupportPixel": [
+        12364.0,
+        224.0
+      ],
+      "district": 11
+    },
+    {
       "id": "cargo-granary",
       "assetId": "cargo-granary",
       "referencePlane": "native-ground",
@@ -786,7 +1452,7 @@
       "assetId": "tower-west-covered-corridor",
       "referencePlane": "native-ground",
       "supportWorldX": 180.9375,
-      "supportOffsetYUnits": 0,
+      "supportOffsetYUnits": -0.125,
       "supportLocalPixel": [
         44,
         80
@@ -795,7 +1461,7 @@
       "motionGroup": "street-fixed",
       "designSupportPixel": [
         12210.0,
-        224
+        228.0
       ],
       "district": 11
     },
@@ -1086,168 +1752,6 @@
         8780.0,
         228.8
       ]
-    },
-    {
-      "id": "wall-1",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -158.1875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1358.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "wall-2",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -125.3125,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2410.0,
-        224
-      ],
-      "district": 2
-    },
-    {
-      "id": "wall-3",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -90.0,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3540.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "wall-4",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -59.375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        4520.0,
-        224
-      ],
-      "district": 4
-    },
-    {
-      "id": "wall-6",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 20.28125,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        7069.0,
-        224
-      ],
-      "district": 7
-    },
-    {
-      "id": "wall-7",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 59.0625,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        8310.0,
-        224
-      ],
-      "district": 8
-    },
-    {
-      "id": "wall-8",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 92.1875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9370.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "wall-9",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 126.09375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10455.0,
-        224
-      ],
-      "district": 9
-    },
-    {
-      "id": "wall-10",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 160.9375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        11570.0,
-        224
-      ],
-      "district": 11
     },
     {
       "id": "stair-0",

@@ -91,7 +91,7 @@ internal static class Program
     private static void Matrix()
     {
         Check(PalaceCapitalRuntime.VerifyWarm(OpenAll,_names,out var package,out string reason),"full warm verifies: "+reason);
-        Check(package!=null&&package.ImageCount==86&&package.Source.Placements.Count==250,"full package shape");
+        Check(package!=null&&package.ImageCount==86&&package.Source.Placements.Count==278,"full package shape");
         foreach(int position in new[]{1,2,46,92})
         {
             Check(!PalaceCapitalRuntime.VerifyWarm(OpenFailAt(position),_names,out var partial,out string failed),
@@ -140,7 +140,7 @@ internal static class Program
     private static void MainChecks()
     {
         Check(PalaceCapitalRuntime.VerifyWarm(OpenAll,_names,out var package,out string loadReason),"actual package loads: "+loadReason);
-        Check(package.Source.Placements.Count==250&&package.Source.Assets.Count==86,"actual source counts");
+        Check(package.Source.Placements.Count==278&&package.Source.Assets.Count==86,"actual source counts");
 
         Check(PalaceCapitalRuntime.ActorYScaleById.Count==10,"10 actor scale keys");
         Check(PalaceCapitalRuntime.ActorYScaleById["patrol-guard-lance"]==0.9,"lance scale .9");

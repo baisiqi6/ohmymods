@@ -119,7 +119,7 @@ internal static class Program
         _layoutRoot=JsonNode.Parse(_layoutText)!.AsObject();
         Check(PalaceProductionSource.TryParse(_registryText,_layoutText,out _source,out string parseReason),
             "actual frozen r1 parse: "+parseReason);
-        Check(_source.Assets.Count==86&&_source.Placements.Count==250,"86 assets / 250 placements");
+        Check(_source.Assets.Count==86&&_source.Placements.Count==278,"86 assets / 278 placements");
 
         var descriptor=new PalaceScrollDescriptor(PalaceLayoutRecipe.Capital400,12840,252,224,0,0,12840,252);
         _calibration=new PalaceScrollCalibration(descriptor,1d/32d,0d,GroundY);
@@ -149,7 +149,7 @@ internal static class Program
 
     private static void CheckPlanGeometry()
     {
-        Check(_plan.Nodes.Count==250,"250 immutable nodes");
+        Check(_plan.Nodes.Count==278,"278 immutable nodes");
         bool order=true;
         for(int i=0;i<_plan.Nodes.Count;i++)
             order&=_plan.Nodes[i].Placement.Id==_source.Placements[i].Id;
@@ -223,7 +223,7 @@ internal static class Program
                 Check(assetOffset.GetDouble()==node.LayoutOffsetYUnits,"asset/layout offset facts agree "+node.Placement.Id);
             }
         }
-        Check(statics==194&&timed==56,"194 static / 56 timed nodes");
+        Check(statics==222&&timed==56,"222 static / 56 timed nodes");
         Check(doubleOffset==8,"8 ground modules carry asset designOffsetYUnits");
 
         var far=Node("far-palace-0");
