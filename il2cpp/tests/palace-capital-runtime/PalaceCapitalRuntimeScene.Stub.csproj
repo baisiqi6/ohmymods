@@ -25,6 +25,8 @@
     <Compile Include="../../Patch_PalaceCapitalScenePlan.cs" />
     <Compile Include="../../Patch_PalaceCapitalScene.cs" />
     <Compile Include="../../PalaceNightLanterns.cs" />
+    <Compile Include="../../PalaceCloudExpansionPolicy.cs" />
+    <Compile Include="../../PalaceCloudExpansionRuntime.cs" />
     <Compile Include="../../Patch_PalaceCapitalRuntime.cs" />
   </ItemGroup>
 </Project>

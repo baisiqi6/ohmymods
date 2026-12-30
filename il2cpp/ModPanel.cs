@@ -672,6 +672,8 @@ public class ModPanel : MonoBehaviour
                 Section(ref y, width, "岛屿经营");
                 Toggle(ref y, width, "地铁前哨（誓死坚守）", ModConfig.MetroOutpostEnabled,
                     "石城解锁地铁前哨，招募现代突击步兵和战地工程兵。");
+                Toggle(ref y, width, "天朝云雾付费拓疆", ModConfig.PalaceCloudExpansionEnabled,
+                    "天朝默认开放中轴城区，向东西界碑投币逐区拨云拓疆。");
                 Toggle(ref y, width, "商站与商队", ModConfig.TradingPostCaravanEnabled,
                     "重建商站、派遣商队赚取金币，并在原址传送门开设集市。");
                 Toggle(ref y, width, "国民厅三阶段聚落进化", ModConfig.CitizenSettlementEnabled,

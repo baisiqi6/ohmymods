@@ -339,19 +339,64 @@ namespace KingdomEnhancedMod
         internal IntPtr Pointer;
         internal int currentLand;
         internal State state;
+        internal void TriggerSave() { }
     }
 
     internal sealed class Kingdom
     {
         internal IntPtr Pointer;
         internal Player playerOne;
+        internal Player playerTwo;
     }
 
     internal sealed class PlayerWallet
     {
         internal static int Writes;
-        private long _coins;
-        internal long Coins { get => _coins; set { _coins = value; Writes++; } }
+        private int _coins;
+        internal int Coins { get => _coins; set { _coins = value; Writes++; } }
+        internal void RemoveCurrency(CurrencyType type, int count) => Coins -= count;
+        internal void AddCurrency(CurrencyType type, int count) => Coins += count;
+    }
+
+    internal enum CurrencyType { Coins }
+
+    internal sealed class Mover : UnityEngine.Component { }
+
+    internal static class IslandSaveData
+    {
+        internal static bool isSavingGame;
+    }
+
+    internal sealed class PrefsSaveData
+    {
+        internal Dictionary<string, string> contents = new();
+        internal void SetString(string key, string value) => contents[key] = value;
+    }
+
+    internal sealed class GlobalSaveData
+    {
+        internal static GlobalSaveData loaded = new GlobalSaveData { Pointer = (IntPtr)0xF00 };
+        internal IntPtr Pointer;
+        internal PrefsSaveData prefs = new();
+    }
+
+    internal static class PalaceTripContext
+    {
+        internal static bool TryBinding(GlobalSaveData global, CampaignSaveData campaign,
+            out string guid, out int slot, out string reason)
+        {
+            guid = campaign?.Guid;
+            slot = 0;
+            reason = "";
+            return global != null && campaign != null && System.Guid.TryParseExact(guid, "D", out _);
+        }
+    }
+
+    internal static class ModConfig
+    {
+        internal sealed class BoolEntry { internal bool Value = true; }
+        internal static BoolEntry Enabled = new();
+        internal static BoolEntry PalaceCloudExpansionEnabled = new();
     }
 
     internal static class PaidJournal
@@ -368,6 +413,9 @@ namespace KingdomEnhancedMod
         internal UnityEngine.SpriteRenderer _steedRenderer;
         internal UnityEngine.SpriteRenderer _riderRenderer;
         internal PlayerWallet wallet = new PlayerWallet();
+        internal bool hasLocalAuthority = true;
+        internal Mover mover;
+        internal UnityEngine.Transform transform => gameObject.transform;
         internal static int PositionWrites;
         private UnityEngine.Vector3 _position;
         internal UnityEngine.Vector3 Position { get => _position; set { _position = value; PositionWrites++; } }
@@ -417,6 +465,7 @@ namespace KingdomEnhancedMod
         internal static CampaignSaveData current;
         internal IntPtr Pointer;
         internal int CurrentLand;
+        internal string Guid = "00000001-0000-0000-0000-000000000000";
     }
 
     internal static class PalaceLand12Runtime

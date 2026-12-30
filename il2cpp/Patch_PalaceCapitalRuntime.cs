@@ -51,6 +51,7 @@ internal sealed class PalaceCapitalRuntimeScene
 
     private readonly PalaceCapitalScene _visual;
     private PalaceNightLanternOwner _lanterns;
+    private PalaceCloudExpansionVisuals _cloudExpansion;
     private readonly CameraIdentity _camera;
     private readonly ReferenceIdentity _reference;
     private double _elapsed;
@@ -90,6 +91,15 @@ internal sealed class PalaceCapitalRuntimeScene
         catch(Exception e){reason="camera-x:"+e.GetType().Name;_faulted=true;return false;}
         if(!float.IsFinite(cameraX)){reason="camera-x";_faulted=true;return false;}
         if(!_visual.Tick(_elapsed,cameraX,out reason)){_faulted=true;return false;}
+        if(_cloudExpansion!=null)
+        {
+            try
+            {
+                PalaceCloudExpansionRuntime.SetElapsed(_cloudExpansion,_elapsed);
+                _cloudExpansion.Tick(_elapsed);
+            }
+            catch(Exception) { ClearCloudExpansion(); }
+        }
         if(_lanterns!=null)
         {
             try
@@ -106,6 +116,7 @@ internal sealed class PalaceCapitalRuntimeScene
     {
         reason="";
         if(_cleared)return true;
+        bool cloudCleared=ClearCloudExpansion();
         bool lanternsCleared=_lanterns==null||_lanterns.TryClear();
         if(lanternsCleared)_lanterns=null;
         if(!_visual.TryClear(out reason))
@@ -114,8 +125,18 @@ internal sealed class PalaceCapitalRuntimeScene
             return false;
         }
         if(!lanternsCleared){reason="lantern-clear";_faulted=true;return false;}
+        if(!cloudCleared){reason="cloud-clear";return false;}
         _cleared=true;
         _faulted=false;
+        return true;
+    }
+
+    private bool ClearCloudExpansion()
+    {
+        if(_cloudExpansion==null)return true;
+        PalaceCloudExpansionRuntime.Unbind(_cloudExpansion);
+        if(!_cloudExpansion.TryClear())return false;
+        _cloudExpansion=null;
         return true;
     }
 
@@ -505,6 +526,17 @@ internal sealed class PalaceCapitalRuntimeScene
                 scene._lanterns=PalaceNightLanternOwner.TryCreate(binding,unitZ,plan.AnchorWorldX,plan.GroundReferenceY);
             }
             catch(Exception) { }
+            try
+            {
+                scene._cloudExpansion=PalaceCloudExpansionVisuals.TryCreate(binding,unitZ,plan.AnchorWorldX,plan.GroundReferenceY);
+                if(scene._cloudExpansion!=null)
+                {
+                    if(PalaceCloudExpansionRuntime.TryBind(scene._cloudExpansion,(float)plan.AnchorWorldX))
+                        scene._cloudExpansion.Tick(scene._elapsed);
+                    else scene.ClearCloudExpansion();
+                }
+            }
+            catch(Exception) { scene.ClearCloudExpansion(); }
             return true;
         }
         catch(Exception e)

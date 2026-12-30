@@ -109,10 +109,16 @@ internal static class PalaceReturnGate
                 Throttle(reason);
                 return true;
             }
-            if (!TryGetDoor(__instance, out Transform door) || !Near(door, __instance)) return true;
             Player.PayState payState = __instance._payState;
             int floating = __instance._floatingCurrency != null ? __instance._floatingCurrency.Count : -1;
             if (payState != Player.PayState.None || floating != 0) return true; // 不打断已在进行的交易
+            if (!TryGetDoor(__instance, out Transform door) || !Near(door, __instance))
+            {
+                PalaceCloudExpansionRuntime.TryHandlePayInput(game, kingdom, __instance, __0, __1, out bool consumed);
+                if (!consumed) return true;
+                _gestureGame = game.Pointer; _gesturePlayer = __instance.Pointer; _gestureKingdom = kingdom.Pointer;
+                return false;
+            }
             bool key = __0 || __1;
             if (!key) return true;
             _gestureGame = game.Pointer; _gesturePlayer = __instance.Pointer; _gestureKingdom = kingdom.Pointer;
@@ -148,7 +154,8 @@ internal static class PalaceReturnGate
                 || managers.game.currentLand != PalaceLand12Runtime.LandIndex) return false;
             if (!TryLocalPlayer(out Player player)) return false;
             if (!InScope(player, out Game game, out Kingdom kingdom, out _)) return false;
-            if (!TryGetDoor(player, out Transform door) || !Near(door, player)) return false;
+            if (!TryGetDoor(player, out Transform door) || !Near(door, player))
+                return PalaceCloudExpansionRuntime.TryViewStele(player, out text);
             string line = "宫廷门 / 按 ↓ 免费回原岛";
             if (PalaceIslandTravel.TryPeekReturnTarget(game, kingdom, player, out int sourceLand, out string peekReason))
                 line += "｜返回出发岛";
