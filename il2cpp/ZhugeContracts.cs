@@ -46,7 +46,9 @@ internal static class ZhugeAtlasContract
     internal const float PavilionFrontLocalZ = -0.004f;
     internal const float PavilionBuildingHalfWidth = 2.84375f;
     internal const float PavilionExclusionHalfWidth = 3.25f;
-    internal const float PavilionCompactHalfWidth = 2.0f;
+    internal const float NativeShopMinHalfWidth = 2.4f;
+    internal const float NativeShopOverlapMinHalfWidth = 1.8f;
+    internal const float PavilionBaseZOffset = 0.02f;
     internal const float PavilionLeftSlotOffsetX = -1.375f;
     internal const float PavilionRightSlotOffsetX = 1.5f;
     internal const float PavilionKongmingHomeOffsetX = 0f;
@@ -118,6 +120,9 @@ internal static class ZhugeAtlasContract
 internal static class ZhugeDepthContract
 {
     internal static float SafeLayerZ(float layerZ) => float.IsFinite(layerZ) ? layerZ : 0f;
+
+    internal static float ResolvePavilionRootZ(float shopZ)
+        => SafeLayerZ(shopZ) + ZhugeAtlasContract.PavilionBaseZOffset;
 
     internal static float ResolveMuNiuDepth(float? citizenZ, float layerZ)
         => citizenZ is float z && float.IsFinite(z) ? z : SafeLayerZ(layerZ) + ZhugeAtlasContract.ActorGroundLocalZ;

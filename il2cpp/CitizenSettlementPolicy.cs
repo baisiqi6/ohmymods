@@ -24,6 +24,142 @@ internal static class CitizenSettlementPolicy
         WellStaminaRecoveryPerSecond = 0.40f, WellTiredClearThreshold = 0.40f, WellFeedbackIntervalSeconds = 1.4f,
         LeftStallOffsetX = -1.55f, RightStallOffsetX = 1.55f;
 
+    internal const float SettlementHalfWidth = FrameWidth / PixelsPerUnit * 0.5f;
+    internal const float NativeHouseHalfWidth = 1.5f;
+    internal const float NativeHouseDoorHalfSpan = 1.25f;
+    internal static float MaxVisualOffsetX => MathF.Max(0f, SettlementHalfWidth - NativeHouseDoorHalfSpan);
+    internal const float BuildingZOffset = 0.02f, SignZOffset = -0.004f, DropZOffset = -0.006f;
+    internal const float FarmhouseHalfWidth = 2.2f, FarmlandHalfWidth = 1.625f, NativeShopMinHalfWidth = 2.4f;
+    internal const float WallMargin = 0.5f;
+    internal const int ObstaclePriorityStandard = 1, ObstaclePriorityHigh = 2;
+
+    internal readonly record struct SettlementObstacle(float MinX, float MaxX, int Priority = ObstaclePriorityStandard);
+    internal readonly record struct SettlementLayoutInput(int Key, float HouseX, int Level, float? MinBoundX, float? MaxBoundX);
+
+    internal static float ComputeVisualOffsetX(float houseX, float halfWidth, float maxOffset,
+        float? minBoundX, float? maxBoundX, IReadOnlyList<SettlementObstacle> obstacles)
+    {
+        if (!float.IsFinite(houseX) || !float.IsFinite(halfWidth) || halfWidth <= 0f || !float.IsFinite(maxOffset)) return 0f;
+        float maxOff = MathF.Max(0f, maxOffset);
+        float leftLimit = minBoundX is float left && float.IsFinite(left) && houseX >= left
+            ? left + halfWidth - houseX : -maxOff;
+        float rightLimit = maxBoundX is float right && float.IsFinite(right) && houseX <= right
+            ? right - halfWidth - houseX : maxOff;
+        float low = Math.Clamp(MathF.Min(leftLimit, rightLimit), -maxOff, maxOff);
+        float high = Math.Clamp(MathF.Max(leftLimit, rightLimit), -maxOff, maxOff);
+
+        var nearby = new List<SettlementObstacle>();
+        float minX = houseX + low - halfWidth - WallMargin, maxX = houseX + high + halfWidth + WallMargin;
+        if (obstacles != null)
+            foreach (var obstacle in obstacles)
+                if (float.IsFinite(obstacle.MinX) && float.IsFinite(obstacle.MaxX) && obstacle.MinX < obstacle.MaxX
+                    && obstacle.MaxX > minX && obstacle.MinX < maxX)
+                    nearby.Add(obstacle);
+        // Host and client may enumerate the same obstacles in a different order.
+        nearby.Sort((a, b) =>
+        {
+            int order = a.MinX.CompareTo(b.MinX);
+            if (order == 0) order = a.MaxX.CompareTo(b.MaxX);
+            return order == 0 ? a.Priority.CompareTo(b.Priority) : order;
+        });
+
+        float bestOffset = Math.Clamp(0f, low, high);
+        var best = Evaluate(bestOffset);
+        if (best.TotalOverlap == 0f) return Math.Clamp(MathF.Round(bestOffset * 100f) / 100f, low, high);
+        Consider(low);
+        Consider(high);
+        foreach (var obstacle in nearby)
+        {
+            Consider(Math.Clamp(obstacle.MaxX + halfWidth - houseX, low, high));
+            Consider(Math.Clamp(obstacle.MinX - halfWidth - houseX, low, high));
+        }
+        for (float offset = low; offset < high && offset + 0.25f > offset; offset += 0.25f)
+            Consider(offset);
+
+        return Math.Clamp(MathF.Round(bestOffset * 100f) / 100f, low, high);
+
+        (float WeightedOverlap, float HighOverlap, float TotalOverlap) Evaluate(float offset)
+        {
+            float sMin = houseX + offset - halfWidth, sMax = houseX + offset + halfWidth;
+            float weighted = 0f, highPriority = 0f, total = 0f;
+            foreach (var obstacle in nearby)
+            {
+                float overlap = MathF.Min(sMax, obstacle.MaxX) - MathF.Max(sMin, obstacle.MinX);
+                if (overlap <= 0f) continue;
+                bool important = obstacle.Priority >= ObstaclePriorityHigh;
+                if (important) highPriority += overlap;
+                weighted += overlap * (important ? 4f : 1f);
+                total += overlap;
+            }
+            return (weighted, highPriority, total);
+        }
+
+        void Consider(float offset)
+        {
+            var score = Evaluate(offset);
+            int order = Compare(score.WeightedOverlap, best.WeightedOverlap);
+            if (order == 0) order = Compare(score.HighOverlap, best.HighOverlap);
+            if (order == 0) order = Compare(score.TotalOverlap, best.TotalOverlap);
+            if (order == 0) order = Compare(MathF.Abs(offset), MathF.Abs(bestOffset));
+            if (order < 0 || (order == 0 && offset > bestOffset))
+            {
+                bestOffset = offset;
+                best = score;
+            }
+        }
+
+        static int Compare(float a, float b) => MathF.Abs(a - b) <= 1e-4f ? 0 : a.CompareTo(b);
+    }
+
+    internal static float[] ComputeCanonicalVisualOffsets(IReadOnlyList<SettlementLayoutInput> settlements,
+        IReadOnlyList<SettlementObstacle> staticObstacles, float halfWidth = SettlementHalfWidth, float? maxOffset = null)
+    {
+        var offsets = new float[settlements.Count];
+        var order = Enumerable.Range(0, settlements.Count)
+            .OrderBy(i => settlements[i].Key).ThenBy(i => settlements[i].HouseX).ThenBy(i => i).ToArray();
+        var obstacles = new List<SettlementObstacle>();
+        for (int pos = 0; pos < order.Length; pos++)
+        {
+            int idx = order[pos];
+            var settlement = settlements[idx];
+            if (settlement.Level < 2) continue;
+            obstacles.Clear();
+            obstacles.AddRange(staticObstacles);
+            for (int otherPos = 0; otherPos < order.Length; otherPos++)
+            {
+                if (otherPos == pos) continue;
+                int otherIdx = order[otherPos];
+                var other = settlements[otherIdx];
+                bool resolved = otherPos < pos && other.Level >= 2;
+                float center = other.HouseX + (resolved ? offsets[otherIdx] : 0f);
+                float width = resolved ? halfWidth : NativeHouseHalfWidth;
+                obstacles.Add(new(center - width, center + width));
+            }
+            offsets[idx] = ComputeVisualOffsetX(settlement.HouseX, halfWidth,
+                maxOffset ?? MathF.Max(0f, halfWidth - NativeHouseDoorHalfSpan),
+                settlement.MinBoundX, settlement.MaxBoundX, obstacles);
+        }
+        return offsets;
+    }
+
+    internal static float ClampInsideWalls(float x, float houseX, float? wallLeft, float? wallRight,
+        float margin = WallMargin)
+    {
+        if (wallLeft is float left && wallRight is float right && float.IsFinite(left) && float.IsFinite(right)
+            && houseX > left && houseX < right && right - left > 2f * margin)
+            return Math.Clamp(x, left + margin, right - margin);
+        return x;
+    }
+
+    internal static float ResolveSignWorldX(float houseX, int level, float visualOffsetX, float? wallLeft, float? wallRight)
+    {
+        float x = houseX + (level >= 2 ? visualOffsetX : 0f) + SignOffsetX;
+        return level >= 2 ? ClampInsideWalls(x, houseX, wallLeft, wallRight) : x;
+    }
+
+    internal static bool IsWithinSignRange(float playerX, float signX, float margin)
+        => float.IsFinite(playerX) && float.IsFinite(signX) && MathF.Abs(playerX - signX) <= SignRadius + margin;
+
     private static readonly float[] VillageOffsets = { -2.8f, -1.1f, 1.1f, 2.8f };
     private static readonly float[] TownOffsets = { -3.3f, -2f, -0.8f, 0.8f, 2f, 3.3f };
 

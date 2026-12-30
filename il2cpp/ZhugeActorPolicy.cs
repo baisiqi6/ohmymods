@@ -130,7 +130,6 @@ internal static class ZhugeCottagePlacementPlanner
         {
             ZhugeAtlasContract.PavilionExclusionHalfWidth,
             ZhugeAtlasContract.PavilionBuildingHalfWidth,
-            ZhugeAtlasContract.PavilionCompactHalfWidth,
         })
         {
             if (!TryWidth(halfWidth, out x)) continue;
@@ -142,6 +141,7 @@ internal static class ZhugeCottagePlacementPlanner
         bool TryWidth(float halfWidth, out float candidate)
         {
             candidate = 0f;
+            float shopClearance = halfWidth + ZhugeAtlasContract.NativeShopMinHalfWidth;
             float limit = Math.Max(last - anchor, anchor - first);
             for (float offset = 0f; offset <= limit && offset + 0.5f > offset; offset += 0.5f)
             {
@@ -154,7 +154,7 @@ internal static class ZhugeCottagePlacementPlanner
             for (int i = 0; landmarks != null && i < landmarks.Count; i++)
                 AddBlocked(landmarks[i].MinX - halfWidth, landmarks[i].MaxX + halfWidth);
             for (int i = 0; shopXs != null && i < shopXs.Count; i++)
-                AddBlocked(shopXs[i] - halfWidth, shopXs[i] + halfWidth);
+                AddBlocked(shopXs[i] - shopClearance, shopXs[i] + shopClearance);
             blocked.Sort((a, b) => a.MinX.CompareTo(b.MinX));
 
             // Sweep the union of closed obstacle ranges, keeping town edges only where uncovered.
@@ -191,6 +191,13 @@ internal static class ZhugeCottagePlacementPlanner
                     return true;
                 }
             }
+            // Shop clearance permits touching an exact boundary, even in a single-point gap.
+            for (int i = 0; shopXs != null && i < shopXs.Count; i++)
+            {
+                float leftEdge = shopXs[i] - shopClearance, rightEdge = shopXs[i] + shopClearance;
+                if (Fits(leftEdge)) { candidate = leftEdge; return true; }
+                if (Fits(rightEdge)) { candidate = rightEdge; return true; }
+            }
             return false;
 
             void AddBlocked(float low, float high)
@@ -208,10 +215,22 @@ internal static class ZhugeCottagePlacementPlanner
             bool AwayFromShops(float candidate)
             {
                 for (int i = 0; shopXs != null && i < shopXs.Count; i++)
-                    if (!(MathF.Abs(candidate - shopXs[i]) >= halfWidth)) return false;
+                    if (!float.IsFinite(shopXs[i]) || !(MathF.Abs(candidate - shopXs[i]) >= shopClearance)) return false;
                 return true;
             }
         }
+    }
+
+    internal static bool PavilionOverlapsAnyRange(float pavilionX, float pavilionHalfWidth,
+        IReadOnlyList<ZhugePlacementRange> obstacles, float epsilon = 1e-3f)
+    {
+        if (!float.IsFinite(pavilionX) || !(pavilionHalfWidth > 0f) || obstacles == null) return false;
+        foreach (var obstacle in obstacles)
+            if (obstacle.MinX < obstacle.MaxX
+                && pavilionX - pavilionHalfWidth + epsilon < obstacle.MaxX
+                && pavilionX + pavilionHalfWidth - epsilon > obstacle.MinX)
+                return true;
+        return false;
     }
 
     private static bool HasTown(float? left, float? right)

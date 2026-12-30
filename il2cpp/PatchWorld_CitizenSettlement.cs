@@ -58,6 +58,8 @@ internal static class PatchWorld_CitizenSettlement
         internal int Key, Level = 1, NativeCount, SignPrice, BuildingFrame = -1;
         internal uint RemoteRevision;
         internal float HouseX, NativeCooldown, LastKnownProgress, LastWellFeedback = -10f, GroundY, ReferenceZ;
+        internal float VisualOffsetX, SignOffset;
+        internal PayableBlocker Blocker;
         internal Vector3 NativePosition;
         internal bool Sheltered, Applied, ReferenceChecked, ResolvedInPlaying, DropActive;
         internal SpriteRenderer Building, Reference, Sign;
@@ -91,6 +93,8 @@ internal static class PatchWorld_CitizenSettlement
     }
 
     private static readonly Dictionary<IntPtr, Slot> Slots = new();
+    private static readonly List<Slot> OrderedSlots = new();
+    private static readonly List<Slot> LayoutSlots = new();
     private static readonly Dictionary<IntPtr, Slot> Owners = new();
     private static readonly Dictionary<IntPtr, Slot> Payables = new();
     private static readonly Dictionary<int, Codec.Settlement> Remote = new();
@@ -328,7 +332,7 @@ internal static class PatchWorld_CitizenSettlement
         if (!Enabled) return 0;
         foreach (var slot in Slots.Values)
             if (ReadActive(slot.House))
-                dest.Add(new(slot.Key, slot.HouseX, slot.Level, slot.Sheltered));
+                dest.Add(new(slot.Key, SettlementCenterX(slot), slot.Level, slot.Sheltered));
         return dest.Count;
     }
 
@@ -417,9 +421,11 @@ internal static class PatchWorld_CitizenSettlement
         slot.InitializedCitizens.Add(index);
     }
 
-    private static void PositionCitizens(Slot slot)
+    private static void PositionCitizens(Slot slot, bool refreshSorting = true)
     {
         var house = slot.House;
+        float center = SettlementCenterX(slot);
+        TryGetWallBounds(ReadKingdom(ReadManagers()), out float? wl, out float? wr);
         for (int i = 0; i < house.citizens.Count; i++)
         {
             var citizen = house.citizens[i];
@@ -429,10 +435,11 @@ internal static class PatchWorld_CitizenSettlement
             {
                 var position = house.citizens[0].transform.position;
                 int layout = house.citizens.Count > 4 ? 3 : slot.Level == 1 ? 2 : slot.Level;
-                if (i < Policy.MaxCitizens(layout)) position.x = house.transform.position.x + Policy.CitizenOffset(layout, i);
+                if (i < Policy.MaxCitizens(layout))
+                    position.x = Policy.ClampInsideWalls(center + Policy.CitizenOffset(layout, i), slot.HouseX, wl, wr);
                 citizen.transform.position = position;
             }
-            if (slot.Building != null)
+            if (refreshSorting && slot.Building != null)
                 foreach (var renderer in citizen.GetComponentsInChildren<SpriteRenderer>(true))
                 {
                     if (!slot.CitizenOrders.Exists(item => item.Renderer == renderer))
@@ -453,14 +460,17 @@ internal static class PatchWorld_CitizenSettlement
         }
     }
 
-    private static void ApplyLevel(Slot slot, int level)
+    private static void ApplyLevel(Slot slot, int level, bool deferBuilding = false)
     {
         slot.Level = level;
         int capacity = Math.Max(Policy.MaxCitizens(level), slot.House._numberOfAvailableCitizens);
         EnsureCapacity(slot, capacity);
         TrimCapacity(slot, capacity);
         slot.House._cooldownOfSpawning = Policy.ComputeCooldown(slot.NativeCooldown, level);
-        if (level >= 2) CreateBuilding(slot);
+        if (level >= 2)
+        {
+            if (!deferBuilding) CreateBuilding(slot);
+        }
         else RemoveBuilding(slot);
         PositionCitizens(slot);
         slot.Applied = true;
@@ -559,7 +569,182 @@ internal static class PatchWorld_CitizenSettlement
         return renderer;
     }
 
-    private static GameObject NewRoot(Slot slot, string name, float offset)
+    private static float SettlementCenterX(Slot slot) => slot.HouseX + (slot.Level >= 2 ? slot.VisualOffsetX : 0f);
+
+    private static bool TryGetWallBounds(Kingdom kingdom, out float? wallLeft, out float? wallRight)
+    {
+        if (CitizenHallRestock.TryWallBounds(kingdom, out float left, out float right))
+        {
+            wallLeft = left;
+            wallRight = right;
+            return true;
+        }
+        wallLeft = wallRight = null;
+        return false;
+    }
+
+    private static void RefreshVisualLayouts(Managers managers, Kingdom kingdom)
+    {
+        LayoutSlots.Clear();
+        bool hasUpgraded = false;
+        foreach (var slot in Slots.Values)
+        {
+            if (!ReadActive(slot.House)) continue;
+            LayoutSlots.Add(slot);
+            hasUpgraded |= slot.Level >= 2;
+        }
+        if (!hasUpgraded) return;
+
+        bool hasPlayableBounds = WorldBoundsCompat.TryGetPlayableBounds(out float playLeft, out float playRight);
+        bool hasWalls = TryGetWallBounds(kingdom, out float? wl, out float? wr);
+        var inputs = new Policy.SettlementLayoutInput[LayoutSlots.Count];
+        for (int i = 0; i < LayoutSlots.Count; i++)
+        {
+            var slot = LayoutSlots[i];
+            slot.HouseX = ReadX(slot.House);
+            float? minBoundX = hasPlayableBounds ? playLeft : null, maxBoundX = hasPlayableBounds ? playRight : null;
+            if (hasWalls && slot.HouseX > wl.Value && slot.HouseX < wr.Value)
+            {
+                minBoundX = minBoundX.HasValue ? Math.Max(minBoundX.Value, wl.Value) : wl.Value;
+                maxBoundX = maxBoundX.HasValue ? Math.Min(maxBoundX.Value, wr.Value) : wr.Value;
+            }
+            inputs[i] = new(slot.Key, slot.HouseX, slot.Level, minBoundX, maxBoundX);
+        }
+        var offsets = Policy.ComputeCanonicalVisualOffsets(inputs, CollectStaticObstacles(managers, kingdom));
+        for (int i = 0; i < LayoutSlots.Count; i++)
+        {
+            var slot = LayoutSlots[i];
+            if (slot.Level < 2) continue;
+            float nextOffset = offsets[i];
+            if (slot.Root == null)
+            {
+                slot.VisualOffsetX = nextOffset;
+                continue;
+            }
+            if (!HasActiveSignPayment(slot, kingdom) && Math.Abs(nextOffset - slot.VisualOffsetX) >= 0.05f)
+            {
+                slot.VisualOffsetX = nextOffset;
+                slot.Root.transform.position = new Vector3(SettlementCenterX(slot), slot.GroundY,
+                    slot.ReferenceZ + Policy.BuildingZOffset);
+            }
+            PositionCitizens(slot, refreshSorting: false);
+        }
+    }
+
+    private static List<Policy.SettlementObstacle> CollectStaticObstacles(Managers managers, Kingdom kingdom)
+    {
+        var obstacles = new List<Policy.SettlementObstacle>();
+        var layer = ReadGameLayer(managers);
+        if (layer == null) return obstacles;
+
+        // Canonical layout accounts for every registered hall independently of its current visuals.
+        var ownedRoots = new HashSet<IntPtr>();
+        foreach (var slot in Slots.Values)
+        {
+            if (slot.House != null) ownedRoots.Add(slot.House.transform.Pointer);
+            if (slot.Root != null) ownedRoots.Add(slot.Root.transform.Pointer);
+            if (slot.SignRoot != null) ownedRoots.Add(slot.SignRoot.transform.Pointer);
+            if (slot.Drop != null) ownedRoots.Add(slot.Drop.transform.Pointer);
+            if (slot.Blocker != null) ownedRoots.Add(slot.Blocker.transform.Pointer);
+        }
+        foreach (var slot in Owners.Values)
+            if (slot.Owner != null) ownedRoots.Add(slot.Owner.transform.Pointer);
+
+        foreach (var farm in layer.GetComponentsInChildren<Farmhouse>(false))
+            if (farm != null && farm.gameObject.activeInHierarchy && !IsSettlementObject(farm.transform))
+                Add(farm.transform.position.x, Policy.FarmhouseHalfWidth, Policy.ObstaclePriorityHigh);
+        foreach (var field in layer.GetComponentsInChildren<Farmland>(false))
+            if (field != null && field.gameObject.activeInHierarchy && !IsSettlementObject(field.transform))
+                Add(field.transform.position.x, Policy.FarmlandHalfWidth, Policy.ObstaclePriorityHigh);
+
+        var all = managers?.payables?.AllPayables;
+        for (int i = 0; all != null && i < all.Length; i++)
+        {
+            var payable = all[i];
+            if (payable == null || !payable.isActiveAndEnabled || Slots.ContainsKey(payable.Pointer) || Payables.ContainsKey(payable.Pointer)
+                || !payable.transform.IsChildOf(layer) || IsSettlementObject(payable.transform)) continue;
+            if (payable.GetComponent<Steed>() != null || payable.GetComponent<PayablePlayer>() != null
+                || payable.GetComponent<Merchant>() != null || payable.GetComponent<PayableBush>() != null
+                || payable.GetComponent<PayableTree>() != null) continue;
+
+            float distance = payable.payablePlacementExclusionDistance;
+            int priority = Policy.ObstaclePriorityStandard;
+            if (payable.GetComponent<PayableShop>() != null)
+            {
+                distance = Math.Max(distance, Policy.NativeShopMinHalfWidth);
+                priority = Policy.ObstaclePriorityHigh;
+            }
+            else if (payable.GetComponent<Farmhouse>() != null) continue;
+            else if (payable.GetComponent<CitizenHousePayable>() is { } house && house != null)
+            {
+                Add(ReadX(house), Policy.NativeHouseHalfWidth, Policy.ObstaclePriorityStandard);
+                continue;
+            }
+            Add(payable.PayableExclusionPoint(), distance, priority);
+        }
+
+        var raising = managers?.shopPlanner?.raisingShops;
+        for (int i = 0; raising != null && i < raising.Length; i++)
+        {
+            var shop = raising[i];
+            if (shop == null || shop.gameObject == null || !shop.gameObject.activeInHierarchy
+                || !shop.transform.IsChildOf(layer) || IsSettlementObject(shop.transform)) continue;
+            Add(shop.transform.position.x + shop.payablePlacementExclusionOffset.x,
+                Math.Max(shop.payablePlacementExclusionDistance, Policy.NativeShopMinHalfWidth), Policy.ObstaclePriorityHigh);
+        }
+
+        var blockers = managers?.payables?._allBlockers;
+        for (int i = 0; blockers != null && i < blockers.Count; i++)
+        {
+            var blocker = blockers[i];
+            if (blocker == null || !blocker.isActiveAndEnabled
+                || !blocker.transform.IsChildOf(layer) || IsSettlementObject(blocker.transform)) continue;
+            Add(blocker.GetExclusionPoint(), blocker.exclusionDistance, Policy.ObstaclePriorityStandard);
+        }
+        if (kingdom?.AllPortals != null)
+            foreach (var portal in kingdom.AllPortals)
+                if (portal != null && portal.gameObject.activeInHierarchy && portal.transform.IsChildOf(layer)
+                    && !IsSettlementObject(portal.transform))
+                    Add(portal.transform.position.x, 2.4f, Policy.ObstaclePriorityStandard);
+
+        return obstacles;
+
+        bool IsSettlementObject(Transform transform)
+        {
+            for (var node = transform; node != null && node != layer; node = node.parent)
+                if (ownedRoots.Contains(node.Pointer)) return true;
+            return false;
+        }
+
+        void Add(float x, float distance, int priority)
+        {
+            if (float.IsFinite(x) && float.IsFinite(distance) && distance > 0f)
+                obstacles.Add(new(x - distance, x + distance, priority));
+        }
+    }
+
+    private static float SignWorldX(Slot slot, Kingdom kingdom)
+    {
+        TryGetWallBounds(kingdom, out float? wl, out float? wr);
+        return Policy.ResolveSignWorldX(slot.HouseX, slot.Level, slot.VisualOffsetX, wl, wr);
+    }
+
+    private static bool HasActiveSignPayment(Slot slot, Kingdom kingdom)
+    {
+        if (_pending?.Request.Key == slot.Key) return true;
+        float now = ReadUnscaledTime();
+        if (_remoteArm != null && now <= _remoteArm.Deadline && Policy.MatchKey(_remoteArm.Key, slot.Key)) return true;
+        if (slot.Payable == null) return false;
+        // Cancelled arms can outlive the native transaction. Only live authorizations freeze the sign.
+        if (_armSlot == slot && (Active(_armPayer) || (_armId != 0 && now < _armDeadline))) return true;
+        return Active(kingdom?.playerOne) || Active(kingdom?.playerTwo);
+
+        bool Active(Player player) => player != null && player.hasLocalAuthority
+            && (player._completingPayable == slot.Payable
+                || player.selectedPayable == slot.Payable && player._payState != Player.PayState.None);
+    }
+
+    private static GameObject NewRoot(Slot slot, string name, float offset, float zOffset = 0f)
     {
         var root = new GameObject(name);
         root.SetActive(false);
@@ -567,19 +752,27 @@ internal static class PatchWorld_CitizenSettlement
         var position = slot.House.transform.position;
         position.x += offset;
         position.y = slot.GroundY;
-        position.z = slot.ReferenceZ;
+        position.z = slot.ReferenceZ + zOffset;
         root.transform.position = position;
         return root;
     }
 
-    private static void CreateBuilding(Slot slot)
+    private static void CreateBuilding(Slot slot, bool layoutsRefreshed = false)
     {
         if (slot.Building != null) return;
         FindReference(slot);
         if (slot.Reference == null) return;
         LoadArt();
-        slot.Root = NewRoot(slot, "KEM_CitizenSettlement", 0f);
+        if (!layoutsRefreshed)
+        {
+            var managers = ReadManagers();
+            RefreshVisualLayouts(managers, ReadKingdom(managers));
+        }
+        slot.Root = NewRoot(slot, "KEM_CitizenSettlement", slot.VisualOffsetX, Policy.BuildingZOffset);
         slot.Building = AddRenderer(slot.Root, slot, _frames[(slot.Level - 2) * 4], slot.Reference.sortingOrder);
+        slot.Blocker = slot.Root.AddComponent<PayableBlocker>();
+        slot.Blocker.exclusionOffset = Vector2.zero;
+        slot.Blocker.exclusionDistance = Policy.SettlementHalfWidth;
         foreach (var renderer in slot.House.GetComponentsInChildren<SpriteRenderer>(true))
         {
             if (renderer == null || renderer.sprite == null || !renderer.enabled || InsideCitizen(slot, renderer.transform)
@@ -607,6 +800,8 @@ internal static class PatchWorld_CitizenSettlement
         if (slot.Root != null) { slot.Root.SetActive(false); Object.Destroy(slot.Root); }
         if (slot.Drop != null) { slot.Drop.SetActive(false); Object.Destroy(slot.Drop); }
         slot.Root = slot.Drop = null;
+        slot.Blocker = null;
+        slot.VisualOffsetX = 0f;
         slot.Building = null;
         slot.DropRenderer = null;
         slot.DropActive = false;
@@ -624,9 +819,18 @@ internal static class PatchWorld_CitizenSettlement
         FindReference(slot);
         if (slot.Reference == null) return;
         LoadArt();
+        var kingdom = ReadKingdom(ReadManagers());
+        float signX = SignWorldX(slot, kingdom), signOffset = signX - slot.HouseX;
+        float signZ = slot.Level >= 2 ? Policy.BuildingZOffset + Policy.SignZOffset : 0f;
         if (slot.Payable != null)
         {
-            if (slot.SignPrice == price) return;
+            if (slot.SignPrice == price)
+            {
+                if (Math.Abs(slot.SignOffset - signOffset) <= 0.05f || HasActiveSignPayment(slot, kingdom)) return;
+                slot.SignRoot.transform.position = new Vector3(signX, slot.GroundY, slot.ReferenceZ + signZ);
+                slot.SignOffset = signOffset;
+                return;
+            }
             RemoveSign(slot);
         }
 #if IL2CPP
@@ -634,7 +838,8 @@ internal static class PatchWorld_CitizenSettlement
             ClassInjector.RegisterTypeInIl2Cpp(typeof(CitizenSettlementUpgradeOwner),
                 new RegisterTypeOptions { Interfaces = new[] { typeof(IPayableComponentOwner) } });
 #endif
-        slot.SignRoot = NewRoot(slot, "KEM_CitizenSettlementUpgrade", Policy.SignOffsetX);
+        slot.SignOffset = signOffset;
+        slot.SignRoot = NewRoot(slot, "KEM_CitizenSettlementUpgrade", signOffset, signZ);
         slot.Sign = AddRenderer(slot.SignRoot, slot, _signs[slot.Level - 1], slot.Reference.sortingOrder + 1);
         slot.Owner = slot.SignRoot.AddComponent<CitizenSettlementUpgradeOwner>();
         slot.Callback = (PayAction)((Player player) => Complete(slot, player));
@@ -699,8 +904,15 @@ internal static class PatchWorld_CitizenSettlement
         return Policy.IsUpgradeUnlocked(slot.Level, stone, iron);
     }
 
-    private static bool Nearby(Slot slot, Player player, float margin = 0.25f) => player != null && slot?.House != null
-        && Math.Abs(ReadX(player) - (ReadX(slot.House) + Policy.SignOffsetX)) <= Policy.SignRadius + margin;
+    private static bool Nearby(Slot slot, Player player, float margin = 0.25f)
+    {
+        if (player == null || slot?.House == null) return false;
+        var kingdom = ReadKingdom(ReadManagers());
+        float signX = SignWorldX(slot, kingdom);
+        if (slot.SignRoot != null && HasActiveSignPayment(slot, kingdom))
+            signX = slot.SignRoot.transform.position.x;
+        return Policy.IsWithinSignRange(ReadX(player), signX, margin);
+    }
 
     private static void ClearClientArm()
     {
@@ -894,6 +1106,7 @@ internal static class PatchWorld_CitizenSettlement
         slot.SignRoot = null;
         slot.Payable = null;
         slot.SignPrice = 0;
+        slot.SignOffset = 0f;
         slot.Owner = null;
         slot.Sign = null;
         slot.Callback = null;
@@ -935,6 +1148,7 @@ internal static class PatchWorld_CitizenSettlement
     {
         foreach (var slot in Slots.Values) Restore(slot);
         Slots.Clear();
+        LayoutSlots.Clear();
         CitizenHallRestock.ClearAll();
         Owners.Clear();
         Payables.Clear();
@@ -977,10 +1191,10 @@ internal static class PatchWorld_CitizenSettlement
         return Scanner.ScanAny(scale, position, range, house._enemiesLayer, range, 8f) != null;
     }
 
-    private static void RecoverWell(Slot slot, Player player, float houseX, float dt, float now)
+    private static void RecoverWell(Slot slot, Player player, float centerX, float dt, float now)
     {
         if (player == null || !player.hasLocalAuthority || player.steed == null || slot.Level < 2
-            || Math.Abs(ReadX(player) - houseX - Policy.WellOffsetX) > Policy.WellRadius) return;
+            || Math.Abs(ReadX(player) - centerX - Policy.WellOffsetX) > Policy.WellRadius) return;
         var steed = player.steed;
         float before = ReadSteedStamina(steed);
         if (before >= 1f && steed._tiredTimer <= 0f) return;
@@ -992,7 +1206,8 @@ internal static class PatchWorld_CitizenSettlement
         slot.LastWellFeedback = slot.DropStarted = now;
         if (slot.Drop == null)
         {
-            slot.Drop = NewRoot(slot, "KEM_WellDroplet", Policy.WellOffsetX);
+            slot.Drop = NewRoot(slot, "KEM_WellDroplet", slot.VisualOffsetX + Policy.WellOffsetX,
+                Policy.BuildingZOffset + Policy.DropZOffset);
             slot.DropRenderer = AddRenderer(slot.Drop, slot, _dropSprite, slot.Building.sortingOrder + 2);
         }
         slot.Drop.SetActive(true);
@@ -1013,15 +1228,17 @@ internal static class PatchWorld_CitizenSettlement
 #endif
     }
 
-    private static void Leisure(Slot slot, Kingdom kingdom, float houseX, float time)
+    private static void Leisure(Slot slot, Kingdom kingdom, float centerX, float time)
     {
         if (slot.Level != 3 || slot.Sheltered || !kingdom.isDaytime || !kingdom.isSafe) return;
         int count = 0;
+        TryGetWallBounds(kingdom, out float? wl, out float? wr);
         bool Guide(Mover mover, float speed)
         {
-            if (mover == null || mover.movingToGoal || Math.Abs(ReadX(mover) - houseX) > 5f) return false;
+            if (mover == null || mover.movingToGoal || Math.Abs(ReadX(mover) - centerX) > 5f) return false;
             int choice = (int)(time / 2f + count) % 3;
-            float target = houseX + (choice == 0 ? Policy.LeftStallOffsetX : choice == 1 ? Policy.RightStallOffsetX : Policy.WellOffsetX);
+            float target = centerX + (choice == 0 ? Policy.LeftStallOffsetX : choice == 1 ? Policy.RightStallOffsetX : Policy.WellOffsetX);
+            target = Policy.ClampInsideWalls(target, slot.HouseX, wl, wr);
             if (Math.Abs(ReadX(mover) - target) < 0.35f) return false;
             mover.SetGoal(target, speed);
             return ++count >= 2;
@@ -1131,7 +1348,11 @@ internal static class PatchWorld_CitizenSettlement
             }
         }
         var kingdom = ReadKingdom(managers);
-        foreach (var slot in Slots.Values)
+        OrderedSlots.Clear();
+        OrderedSlots.AddRange(Slots.Values);
+        OrderedSlots.Sort((a, b) => a.Key.CompareTo(b.Key));
+        bool refreshLayouts = safety;
+        foreach (var slot in OrderedSlots)
         {
             if (!ReadActive(slot.House)) continue;
             float houseX = slot.HouseX = ReadX(slot.House);
@@ -1142,14 +1363,22 @@ internal static class PatchWorld_CitizenSettlement
                 level = ResolveLevel(slot, host, land);
                 slot.ResolvedInPlaying = true;
             }
-            if (!slot.Applied || level != slot.Level) ApplyLevel(slot, level);
+            if (!slot.Applied || level != slot.Level)
+            {
+                ApplyLevel(slot, level, deferBuilding: true);
+                refreshLayouts = true;
+            }
             if (!host && _remoteRevision != 0 && slot.RemoteRevision != _remoteRevision)
             {
                 slot.RemoteRevision = _remoteRevision;
                 foreach (var row in Remote.Values)
                     if (Policy.MatchKey(row.Key, slot.Key))
                     {
-                        if (slot.Level != row.Level) ApplyLevel(slot, row.Level);
+                        if (slot.Level != row.Level)
+                        {
+                            ApplyLevel(slot, row.Level, deferBuilding: true);
+                            refreshLayouts = true;
+                        }
                         else EnsureCapacity(slot, Policy.MaxCitizens(row.Level));
                         slot.Sheltered = row.Sheltered;
                         CitizenHallRestock.SetSheltered(slot.House, slot.Sheltered);
@@ -1160,7 +1389,18 @@ internal static class PatchWorld_CitizenSettlement
             }
             if (slot.Level >= 2 && slot.Building == null)
             {
-                CreateBuilding(slot);
+                FindReference(slot);
+                refreshLayouts |= slot.Reference != null;
+            }
+        }
+        // Resolve all levels before calculating the shared layout or activating any new blockers.
+        if (refreshLayouts) RefreshVisualLayouts(managers, kingdom);
+        foreach (var slot in OrderedSlots)
+        {
+            if (!ReadActive(slot.House)) continue;
+            if (slot.Level >= 2 && slot.Building == null)
+            {
+                CreateBuilding(slot, layoutsRefreshed: refreshLayouts);
                 if (slot.Building != null) PositionCitizens(slot);
             }
             RefreshSign(slot);
@@ -1187,19 +1427,21 @@ internal static class PatchWorld_CitizenSettlement
                     slot.Building.sprite = _frames[frame];
                 }
             }
-            RecoverWell(slot, kingdom?.playerOne, houseX, dt, now);
-            RecoverWell(slot, kingdom?.playerTwo, houseX, dt, now);
+            float centerX = SettlementCenterX(slot);
+            RecoverWell(slot, kingdom?.playerOne, centerX, dt, now);
+            RecoverWell(slot, kingdom?.playerTwo, centerX, dt, now);
             if (slot.Drop != null && slot.DropActive)
             {
                 float t = (now - slot.DropStarted) / 0.65f;
                 if (t >= 1f) { slot.Drop.SetActive(false); slot.DropActive = false; }
                 else
                 {
-                    slot.Drop.transform.position = new Vector3(houseX + Policy.WellOffsetX, slot.GroundY + 0.55f + t * 0.6f, slot.ReferenceZ);
+                    slot.Drop.transform.position = new Vector3(centerX + Policy.WellOffsetX, slot.GroundY + 0.55f + t * 0.6f,
+                        slot.ReferenceZ + Policy.BuildingZOffset + Policy.DropZOffset);
                     slot.DropRenderer.color = new Color(1f, 1f, 1f, 1f - t);
                 }
             }
-            if (host && leisure && kingdom != null) Leisure(slot, kingdom, houseX, time);
+            if (host && leisure && kingdom != null) Leisure(slot, kingdom, centerX, time);
         }
         TickNetwork(kingdom, land, now, host);
     }
@@ -1238,7 +1480,8 @@ internal static class PatchWorld_CitizenSettlement
     private static bool ValidateRemotePayer(Slot slot, Player player, Kingdom kingdom, int expectedLevel, float now)
         => player != null && !player.hasLocalAuthority && player.hasCrown && !player.IsPetrified && !player.isGliding
             && player.actionState != Player.ActionState.Transformed && player.steed?.ShouldBlockPlayerPayment() != true
-            && Eligible(slot, kingdom) && slot.Level == expectedLevel && Nearby(slot, player, 0.55f);
+            && Eligible(slot, kingdom) && slot.Level == expectedLevel
+            && Nearby(slot, player, 0.55f);
 
     private static Slot FindMatchingSlot(int key)
     {
@@ -1272,6 +1515,11 @@ internal static class PatchWorld_CitizenSettlement
                 var req = ArmRequests.Dequeue();
                 bool approved = false;
                 var slot = req.Land == land && active && clientPresent ? FindMatchingSlot(req.Key) : null;
+                if (slot != null && slot.Level >= 2 && !HasActiveSignPayment(slot, kingdom))
+                {
+                    RefreshVisualLayouts(ReadManagers(), kingdom);
+                    RefreshSign(slot);
+                }
                 if (slot != null && ValidateRemotePayer(slot, p2, kingdom, req.Level, now))
                 {
                     int coins = p2.wallet?.Coins ?? 0;
@@ -1296,14 +1544,14 @@ internal static class PatchWorld_CitizenSettlement
                     var arm = _remoteArm;
                     if (arm != null && arm.Id == request.Id)
                     {
-                        _remoteArm = null;
                         var slot = request.Land == land && active && clientPresent
                             && arm.Land == land && Policy.MatchKey(arm.Key, request.Key) && arm.Level == request.Level
                             && arm.Price == request.Price && now <= arm.Deadline
                             ? FindMatchingSlot(request.Key) : null;
-                        if (slot != null && ValidateRemotePayer(slot, p2, kingdom, request.Level, now)
-                            && p2.wallet != null && Policy.CoinsPaid(arm.InitialCoins, p2.wallet.Coins, request.Price))
-                            approved = Upgrade(slot, kingdom, land);
+                        bool valid = slot != null && ValidateRemotePayer(slot, p2, kingdom, request.Level, now)
+                            && p2.wallet != null && Policy.CoinsPaid(arm.InitialCoins, p2.wallet.Coins, request.Price);
+                        _remoteArm = null;
+                        if (valid) approved = Upgrade(slot, kingdom, land);
                     }
                     result = new(request.Land, request.Id, request.Key, approved);
                     Receipts.Add(request.Id, result);
