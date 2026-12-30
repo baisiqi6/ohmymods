@@ -116,25 +116,547 @@
   ],
   "placements": [
     {
-      "id": "wall-bridge-0",
-      "assetId": "low-garden-wall-plain",
+      "id": "market-grove-0",
+      "assetId": "rear-forest-willow",
       "referencePlane": "native-ground",
-      "supportWorldX": -182.84375,
-      "supportOffsetYUnits": 0,
+      "supportWorldX": -183.84375,
+      "supportOffsetYUnits": 0.0,
       "supportLocalPixel": [
-        64.0,
-        41
+        62.75,
+        118.0
       ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
       "designSupportPixel": [
-        569.0,
+        537.0,
         224.0
       ],
       "district": 1
     },
     {
-      "id": "wall-bridge-1",
+      "id": "market-grove-1",
+      "assetId": "rear-forest-bamboo",
+      "referencePlane": "native-ground",
+      "supportWorldX": -182.84375,
+      "supportOffsetYUnits": 0.03125,
+      "supportLocalPixel": [
+        62.25,
+        118.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        569.0,
+        223.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-2",
+      "assetId": "rear-forest-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -181.84375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        64.25,
+        114.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        601.0,
+        226.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-3",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -162.4375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1222.0,
+        227.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-4",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -160.8125,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1274.0,
+        224.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-5",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -159.21875,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1325.0,
+        226.0
+      ],
+      "district": 1
+    },
+    {
+      "id": "market-grove-6",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -157.59375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1377.0,
+        227.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-7",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -156.0,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1428.0,
+        224.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-8",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -154.375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        1480.0,
+        226.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-9",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -128.3125,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2314.0,
+        227.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-10",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -126.625,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2368.0,
+        224.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-grove-11",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -124.96875,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2421.0,
+        226.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-12",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -123.28125,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        2475.0,
+        227.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-13",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -94.59375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3393.0,
+        226.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-14",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -92.84375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3449.0,
+        227.0
+      ],
+      "district": 3
+    },
+    {
+      "id": "market-grove-15",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": -91.09375,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3505.0,
+        224.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-grove-16",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": -89.34375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3561.0,
+        226.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-grove-17",
+      "assetId": "rear-forest-mixed-grove",
+      "referencePlane": "native-ground",
+      "supportWorldX": -87.59375,
+      "supportOffsetYUnits": -0.09375,
+      "supportLocalPixel": [
+        64.5,
+        110.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        3617.0,
+        227.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-grove-18",
+      "assetId": "rear-forest-willow",
+      "referencePlane": "native-ground",
+      "supportWorldX": 87.8125,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        62.75,
+        118.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9230.0,
+        224.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "market-grove-19",
+      "assetId": "rear-forest-bamboo",
+      "referencePlane": "native-ground",
+      "supportWorldX": 89.28125,
+      "supportOffsetYUnits": 0.03125,
+      "supportLocalPixel": [
+        62.25,
+        118.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9277.0,
+        223.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "market-grove-20",
+      "assetId": "rear-forest-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": 90.71875,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        64.25,
+        114.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9323.0,
+        226.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "market-grove-21",
+      "assetId": "rear-forest-willow",
+      "referencePlane": "native-ground",
+      "supportWorldX": 92.15625,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        62.75,
+        118.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9369.0,
+        224.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "market-grove-22",
+      "assetId": "rear-forest-bamboo",
+      "referencePlane": "native-ground",
+      "supportWorldX": 93.625,
+      "supportOffsetYUnits": 0.03125,
+      "supportLocalPixel": [
+        62.25,
+        118.5
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        9416.0,
+        223.0
+      ],
+      "district": 9
+    },
+    {
+      "id": "market-grove-23",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": 126.46875,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        10467.0,
+        224.0
+      ],
+      "district": 10
+    },
+    {
+      "id": "market-grove-24",
+      "assetId": "rear-forest-flowering-pine",
+      "referencePlane": "native-ground",
+      "supportWorldX": 127.84375,
+      "supportOffsetYUnits": -0.0625,
+      "supportLocalPixel": [
+        63.25,
+        112.75
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        10511.0,
+        226.0
+      ],
+      "district": 10
+    },
+    {
+      "id": "market-grove-25",
+      "assetId": "rear-forest-nursery-mixed",
+      "referencePlane": "native-ground",
+      "supportWorldX": 129.21875,
+      "supportOffsetYUnits": 0.0,
+      "supportLocalPixel": [
+        64.5,
+        112.0
+      ],
+      "drawRole": "mid-courtyard-forest",
+      "motionGroup": "independent-middle-forest",
+      "designSupportPixel": [
+        10555.0,
+        224.0
+      ],
+      "district": 10
+    },
+    {
+      "id": "market-rear-0",
+      "assetId": "rear-palace-residential-garden",
+      "referencePlane": "native-ground",
+      "supportWorldX": -158.40625,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        58.25,
+        51.0
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        1351.0,
+        222.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-rear-1",
+      "assetId": "rear-palace-long-gallery",
+      "referencePlane": "native-ground",
+      "supportWorldX": -125.8125,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        66.75,
+        49.25
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        2394.0,
+        222.0
+      ],
+      "district": 2
+    },
+    {
+      "id": "market-rear-2",
+      "assetId": "rear-palace-garden-gate",
+      "referencePlane": "native-ground",
+      "supportWorldX": -91.09375,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        60.5,
+        59.0
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        3505.0,
+        222.0
+      ],
+      "district": 4
+    },
+    {
+      "id": "market-rear-3",
+      "assetId": "rear-palace-residential-garden",
+      "referencePlane": "native-ground",
+      "supportWorldX": 90.71875,
+      "supportOffsetYUnits": 0.0625,
+      "supportLocalPixel": [
+        58.25,
+        51.0
+      ],
+      "drawRole": "rear-courtyard-architecture",
+      "motionGroup": "independent-rear-courtyard",
+      "designSupportPixel": [
+        9323.0,
+        222.0
+      ],
+      "district": 8
+    },
+    {
+      "id": "wall-bridge-0",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -173.71875,
@@ -152,7 +674,7 @@
       "district": 1
     },
     {
-      "id": "wall-bridge-2",
+      "id": "wall-bridge-1",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -169.25,
@@ -170,151 +692,7 @@
       "district": 1
     },
     {
-      "id": "wall-bridge-3",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -161.21875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1261.0,
-        224.0
-      ],
-      "district": 1
-    },
-    {
-      "id": "wall-bridge-4",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -158.40625,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1351.0,
-        224.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "wall-bridge-5",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -155.59375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        1441.0,
-        224.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "wall-bridge-6",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -127.125,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2352.0,
-        224.0
-      ],
-      "district": 2
-    },
-    {
-      "id": "wall-bridge-7",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -124.46875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        2437.0,
-        224.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "wall-bridge-8",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -93.5625,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3426.0,
-        224.0
-      ],
-      "district": 3
-    },
-    {
-      "id": "wall-bridge-9",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -90.9375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3510.0,
-        224.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "wall-bridge-10",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": -88.34375,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        3593.0,
-        224.0
-      ],
-      "district": 4
-    },
-    {
-      "id": "wall-bridge-11",
+      "id": "wall-bridge-2",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -85.71875,
@@ -332,7 +710,7 @@
       "district": 4
     },
     {
-      "id": "wall-bridge-12",
+      "id": "wall-bridge-3",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -67.75,
@@ -350,7 +728,7 @@
       "district": 4
     },
     {
-      "id": "wall-bridge-13",
+      "id": "wall-bridge-4",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -67.09375,
@@ -368,7 +746,7 @@
       "district": 4
     },
     {
-      "id": "wall-bridge-14",
+      "id": "wall-bridge-5",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -61.15625,
@@ -386,7 +764,7 @@
       "district": 4
     },
     {
-      "id": "wall-bridge-15",
+      "id": "wall-bridge-6",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -58.90625,
@@ -404,7 +782,7 @@
       "district": 4
     },
     {
-      "id": "wall-bridge-16",
+      "id": "wall-bridge-7",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": -56.65625,
@@ -422,7 +800,7 @@
       "district": 5
     },
     {
-      "id": "wall-bridge-17",
+      "id": "wall-bridge-8",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 18.9375,
@@ -440,7 +818,7 @@
       "district": 7
     },
     {
-      "id": "wall-bridge-18",
+      "id": "wall-bridge-9",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 20.8125,
@@ -458,7 +836,7 @@
       "district": 7
     },
     {
-      "id": "wall-bridge-19",
+      "id": "wall-bridge-10",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 22.6875,
@@ -476,7 +854,7 @@
       "district": 7
     },
     {
-      "id": "wall-bridge-20",
+      "id": "wall-bridge-11",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 55.1875,
@@ -494,7 +872,7 @@
       "district": 7
     },
     {
-      "id": "wall-bridge-21",
+      "id": "wall-bridge-12",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 59.0,
@@ -512,7 +890,7 @@
       "district": 8
     },
     {
-      "id": "wall-bridge-22",
+      "id": "wall-bridge-13",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 59.21875,
@@ -530,43 +908,7 @@
       "district": 8
     },
     {
-      "id": "wall-bridge-23",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 89.03125,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9269.0,
-        224.0
-      ],
-      "district": 8
-    },
-    {
-      "id": "wall-bridge-24",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 92.1875,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        9370.0,
-        224.0
-      ],
-      "district": 9
-    },
-    {
-      "id": "wall-bridge-25",
+      "id": "wall-bridge-14",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 95.34375,
@@ -584,7 +926,7 @@
       "district": 9
     },
     {
-      "id": "wall-bridge-26",
+      "id": "wall-bridge-15",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 108.5,
@@ -602,7 +944,7 @@
       "district": 9
     },
     {
-      "id": "wall-bridge-27",
+      "id": "wall-bridge-16",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 115.8125,
@@ -620,7 +962,7 @@
       "district": 9
     },
     {
-      "id": "wall-bridge-28",
+      "id": "wall-bridge-17",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 119.875,
@@ -638,10 +980,10 @@
       "district": 9
     },
     {
-      "id": "wall-bridge-29",
+      "id": "wall-bridge-18",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
-      "supportWorldX": 124.5,
+      "supportWorldX": 124.5625,
       "supportOffsetYUnits": 0,
       "supportLocalPixel": [
         64.0,
@@ -650,31 +992,13 @@
       "drawRole": "actorBehind",
       "motionGroup": "street-fixed",
       "designSupportPixel": [
-        10404.0,
+        10406.0,
         224.0
       ],
       "district": 9
     },
     {
-      "id": "wall-bridge-30",
-      "assetId": "low-garden-wall-plain",
-      "referencePlane": "native-ground",
-      "supportWorldX": 127.90625,
-      "supportOffsetYUnits": 0,
-      "supportLocalPixel": [
-        64.0,
-        41
-      ],
-      "drawRole": "actorBehind",
-      "motionGroup": "street-fixed",
-      "designSupportPixel": [
-        10513.0,
-        224.0
-      ],
-      "district": 10
-    },
-    {
-      "id": "wall-bridge-31",
+      "id": "wall-bridge-19",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 159.25,
@@ -692,7 +1016,7 @@
       "district": 11
     },
     {
-      "id": "wall-bridge-32",
+      "id": "wall-bridge-20",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 162.625,
@@ -710,7 +1034,7 @@
       "district": 11
     },
     {
-      "id": "wall-bridge-33",
+      "id": "wall-bridge-21",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 169.03125,
@@ -728,7 +1052,7 @@
       "district": 11
     },
     {
-      "id": "wall-bridge-34",
+      "id": "wall-bridge-22",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 169.09375,
@@ -746,7 +1070,7 @@
       "district": 11
     },
     {
-      "id": "wall-bridge-35",
+      "id": "wall-bridge-23",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 178.03125,
@@ -764,7 +1088,7 @@
       "district": 11
     },
     {
-      "id": "wall-bridge-36",
+      "id": "wall-bridge-24",
       "assetId": "low-garden-wall-plain",
       "referencePlane": "native-ground",
       "supportWorldX": 185.75,

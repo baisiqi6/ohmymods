@@ -32,7 +32,7 @@ class PackValidationTests(unittest.TestCase):
     def test_complete_pack(self):
         result=validate(self.root)
         self.assertEqual(358,result['framesReadBack'])
-        self.assertEqual(278,result['placements'])
+        self.assertEqual(296,result['placements'])
         self.assertEqual(86,result['assets'])
         self.assertFalse(result['nativeAccepted'])
 
