@@ -118,6 +118,9 @@ internal static class UndergroundTravelRuntime
         return false;
     }
 
+    internal static bool Frozen => !Enabled || _trip != null || Time.timeScale == 0 || IslandSaveData.isSavingGame
+        || Managers.Inst?.game?.state != Game.State.Playing;
+
     private static bool Enabled => ModConfig.Enabled?.Value == true && ModConfig.MetroOutpostEnabled?.Value == true;
 
     private static bool TryRead(out string guid, out UndergroundTripStoreDocument doc, out string raw)
@@ -170,21 +173,39 @@ internal static class UndergroundTravelRuntime
             : UndergroundMetroPolicy.IsSurfaceLand(game.currentLand)
                 && PatchWorld_MetroOutpost.TryGetBreachedOutpostX(out float doorX)
                 && UndergroundMetroPolicy.IsNearSurfaceDoor(x, doorX);
-        if (!near) return true;
+        bool interaction = returning && !near && UndergroundGameplayVisuals.HasInteraction(x);
+        if (!near && !interaction) return true;
         if ((_releasedPlayers & playerBit) == 0 || !__1) return false;
         _releasedPlayers &= ~playerBit;
+        if (interaction) return !UndergroundGameplayVisuals.TryInteract(__instance, x);
+        BeginTravel(__instance, returning, campaign, game, kingdom);
+        return false;
+    }
+
+    internal static bool RequestEmergencyReturn()
+    {
+        if (!Enabled || Frozen || !UndergroundLandRuntime.TryHostScope(out var campaign)) return false;
+        var managers = Managers.Inst;
+        if (managers.game.currentLand != UndergroundMetroPolicy.LandIndex || managers.kingdom?.playerOne == null) return false;
+        return BeginTravel(managers.kingdom.playerOne, true, campaign, managers.game, managers.kingdom);
+    }
+
+    private static bool BeginTravel(Player player, bool returning, CampaignSaveData campaign, Game game, Kingdom kingdom)
+    {
+        if (Frozen || player == null || player.wallet == null) return false;
         if (!returning && HasPassenger(campaign, kingdom))
         { Feedback("请先卸下坐骑上的隐士再下潜"); return false; }
 
         if (campaign.CurrentLand != game.currentLand || !game.CanSave || IslandSaveData.isSavingGame
             || !ExtensionIslandRuntime.EnsureFileCapacity() || IslandSaveData.MAX_BIOME_ISLANDS < UndergroundMetroPolicy.RequiredFileCapacity
             || !ExtensionIslandProgressionGuard.EnsureInstalled()
-            || !TryRead(out string guid, out var doc, out string raw))
+            || !TryRead(out string guid, out var doc, out string raw)
+            || returning && !UndergroundGameplayVisuals.Flush(GlobalSaveData.loaded))
         { Feedback("地下通道暂未就绪"); return false; }
 
         var old = doc.GetOrDefault(guid);
         int cost = !returning && !old.Unlocked ? UndergroundMetroPolicy.FirstDiveCost : 0;
-        int balance = __instance.wallet.Coins;
+        int balance = player.wallet.Coins;
         if (balance < cost) { Feedback("金币不足（首次需 12 币）"); return false; }
         var global = GlobalSaveData.loaded;
         int from = game.currentLand;
@@ -197,19 +218,20 @@ internal static class UndergroundTravelRuntime
             doc.Set(guid, new UndergroundTrip(source, true, true));
             if (cost > 0)
             {
-                __instance.wallet.RemoveCurrency(CurrencyType.Coins, cost);
-                if (__instance.wallet.Coins != balance - cost) throw new InvalidOperationException("Debit mismatch");
+                player.wallet.RemoveCurrency(CurrencyType.Coins, cost);
+                if (player.wallet.Coins != balance - cost) throw new InvalidOperationException("Debit mismatch");
             }
             string encoded = doc.Encode();
             global.prefs.SetString(UndergroundTripStoreDocument.Key, encoded);
             if (global.prefs.GetString(UndergroundTripStoreDocument.Key, "") != encoded)
                 throw new InvalidOperationException("Trip write mismatch");
-            _trip = new Trip { Game = game, Campaign = campaign, Global = global, Player = __instance,
+            _trip = new Trip { Game = game, Campaign = campaign, Global = global, Player = player,
                 From = from, To = target, Guid = guid, Paid = cost, PreviousRecord = raw,
                 PreviousCarry = campaign.carryForward, Stage = Phase.SourceSave, RequestedAt = Time.realtimeSinceStartup };
             FreezeWalletCollect(_trip, kingdom);
             game.TriggerSave();
             Feedback(returning ? "正在返回地表…" : "正在下潜…");
+            return true;
         }
         catch (Exception error)
         {
@@ -218,8 +240,8 @@ internal static class UndergroundTravelRuntime
             if (failed != null) RestoreWalletCollect(failed);
             if (cost > 0)
             {
-                int missing = balance - __instance.wallet.Coins;
-                if (missing > 0) __instance.wallet.AddCurrency(CurrencyType.Coins, missing);
+                int missing = balance - player.wallet.Coins;
+                if (missing > 0) player.wallet.AddCurrency(CurrencyType.Coins, missing);
             }
             global.prefs.SetString(UndergroundTripStoreDocument.Key, raw);
             Feedback("地下通道暂未就绪");
@@ -230,6 +252,12 @@ internal static class UndergroundTravelRuntime
 
     private static void SourceSaveStarted(GlobalSaveData __instance)
     {
+        try
+        {
+            if (!UndergroundGameplayVisuals.Flush(__instance))
+                KingdomEnhancedPlugin.Instance?.LogSource.LogError("Underground checkpoint flush failed before global save");
+        }
+        catch (Exception error) { KingdomEnhancedPlugin.Instance?.LogSource.LogError(error); }
         var trip = _trip;
         if (trip != null && trip.Stage == Phase.SourceSave && __instance.Pointer == trip.Global.Pointer)
             trip.SourceSaveStarted = true;
@@ -444,7 +472,7 @@ internal static class UndergroundTravelRuntime
         player.transform.position = new Vector3(x, p.y, p.z);
     }
 
-    private static void Feedback(string text)
+    internal static void Feedback(string text)
     {
         _feedback = text;
         _feedbackUntil = Time.realtimeSinceStartup + 4f;
@@ -470,6 +498,18 @@ internal static class UndergroundTravelRuntime
                 && (Near(kingdom.playerOne, doorX, false) || (Managers.IsP2Active && Near(kingdom.playerTwo, doorX, false))))
                 text = TryRead(out var guid, out var doc, out _) && doc.GetOrDefault(guid).Unlocked
                     ? "地铁深井入口｜按 ↓ 免费下潜地下世界" : "地铁深井入口｜按 ↓ 下潜地下世界（首次 12 币）";
+        }
+        if (m.game.currentLand == UndergroundMetroPolicy.LandIndex)
+        {
+            if (text == null && kingdom != null)
+            {
+                if (kingdom.playerOne != null && kingdom.playerOne.hasLocalAuthority)
+                    text = UndergroundGameplayVisuals.Prompt(kingdom.playerOne.transform.position.x);
+                if (text == null && Managers.IsP2Active && kingdom.playerTwo != null && kingdom.playerTwo.hasLocalAuthority)
+                    text = UndergroundGameplayVisuals.Prompt(kingdom.playerTwo.transform.position.x);
+            }
+            float hudWidth = Mathf.Min(780f, Screen.width - 24f);
+            GUI.Box(new Rect((Screen.width - hudWidth) * .5f, Screen.height - 120f, hudWidth, 34f), UndergroundGameplayVisuals.Status);
         }
         if (text == null) return;
         float width = Mathf.Min(560f, Screen.width - 24f);
