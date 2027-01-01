@@ -1,0 +1,82 @@
+Kingdom Enhanced Mod 11.22.0 — Windows 2.5.1–2.5.5 x64 + Mac 2.5.3 Mono（兼容 2.4.7）+ Android 2.5.3 / 2.5.4 三端正式版（PC 先行地下世界 V1 地铁隧道战役 & 天朝 400u 清缝宫灯与云雾付费拓疆 + 三端国民厅自动补货/瘦身新图集/大肚子怪外墙防护/雇佣兵缩放/诸葛流马 6 格同步 P0 修复）
+
+本批基于 v11.21.1（a2dc0bea）至最新默认主干 origin/main @ f3183ee1 精确纳入的 10 笔功能、修复与美术提交（过滤 2 笔纯设计/流程文档提交），发布三端 MINOR 正式版（4 份公开纯 Mod 正式包 + 升级版《MOD V11.22.0 玩法图鉴》HTML / PDF）。本批包含多项向后兼容的新玩法与关键修复，完全兼容旧存档与既有配置（桌面按世界独立配置由 102 扩至 104 项、ModConfig 由 114 扩至 117 项 Bind、F5「世界」页由 14 扩至 15 项、角色缩放由 82 扩至 87 项、自动补货由 15 类 20 通道扩至 16 类 21 通道；Android 配置由 121 扩至 123 项、Harmony Hook owners 由 610 扩至 612 + 5 条常规 ARM64 NativeDetour；内置资源由桌面 367 扩至 404 / Android 保持 121；共享联机总线保持 Channel 1..20，Channel 1 同步分世界玩法配置由 99 扩至 101 项 + 同步全局项并保留 3 项客机本地 HUD）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.21.1 → v11.22.0。
+
+【发布矩阵、PC 先行边界与合规红线】
+- Windows 2.5.1–2.5.5 x64（IL2CPP，基于 2.5.5 Build 26092 底座）、Mac 2.5.3 Mono（Universal 2，兼容 2.4.7 Mono）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.5.4 纯 Mod（产物 A，versionCode=26034）同步发布，并随 Release 附带刷新新版内容与图鉴的《MOD V11.22.0 玩法图鉴》（HTML / PDF）；
+- 【明确平台边界】本版「地下世界 V1（Land 15 跨生态地铁隧道战役）」与「天朝 400u 清缝/33 盏夜间宫灯/云雾付费拓疆」均为 PC 端单机先行特性（Windows + Mac 生效，Android 端未接入；地下世界与天朝当前均不开放网络联机，安卓触屏适配留待后续版本）；F5「缩放」页立绘缓存修复仅适用于桌面端（Windows + Mac，Android 不含桌面立绘面板）；其余核心玩法扩展（含五位雇佣兵体型滑块、3 级国民厅 90s、国民厅自动补货）与战斗/布局/同步修复在三端（Win + Mac + Android 2.5.3 / 2.5.4）全部同步生效；
+- Android 2.5.3 与 2.5.4 两份纯 Mod 包通过编译期 [AssemblyMetadata("GameInteropVersion")] 与发版前 AdapterTests --strict --version <目标版本>（正向 4017/0、交叉 4016/1）双向校验严格分包（运行时无自动拒装拦截，请玩家务必按设备实际游戏版本手动选用对应压缩包，切勿混装）；
+- 私有签名 APK android-253-beta.19（基于 ca4d 2.5.3 底座与既有长期签名私钥）严格仅归档于维护者本机与 Windows 私有归档目录，绝不上传 GitHub Release；严禁绕过 2.5.4 原厂 PairIP；
+- 全部 4 份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。
+
+一、三端全同步更新内容（Windows + Mac + Android 2.5.3 / 2.5.4）
+
+1. 外域雇佣兵体型缩放、3 级国民厅提速、自动补货新增国民厅与桌面 F5 立绘修复（#820 / PR #821，ddd5f374）：
+   - 【仅桌面端（Windows + Mac）】修复 F5「缩放」页缺失立绘：补齐现代突击步兵、战地工程兵与 5 位外域雇佣兵内嵌立绘，并为临时采样根补挂 Animator 修复预制体立绘（RolePortraitCache 受 #if !ANDROID 隔离，Android 不含桌面立绘面板）；
+   - 【三端同步】新增 5 位外域雇佣兵体型缩放滑块（苏丹炮兵 / 重装弩手 / 东方将军 / 欧陆火枪兵 / 战国武士），总缩放目录由 82 项扩至 87 项；
+   - 【三端同步】3 级国民厅产人周期由 120s 加速至 90s（2 级保持 150s，原生默认 240s）；
+   - 【三端同步】自动补货新增「国民厅」通道（三端自动补货扩至 16 类 / 21 通道）：支持 1..6 人起买（默认 4），仅从金库自动购买城墙内安全国民厅的可用人口，并受无业村民目标上限约束；已同步接入桌面分世界配置、Channel 1 联机配置同步与 Android 经济菜单。
+
+2. 原版大肚子怪穿墙防误伤完整外墙内守军 + 巨臂抛掷怪砸墙/抛投反馈（#822 / PR #823，b8e3674d）：
+   - 新增 BossWallOcclusionPolicy / PatchWorld_BossWallOcclusion（已同步接入 Android，Hook owners 增至 612）：原版大肚子怪砸墙冲击时，若 Boss 处于完整外墙外而守军处于完整外墙内，自动阻断穿墙非建筑误伤，并同步保护埃及骑士随从、外域雇佣兵与幕府武士等前线守军；
+   - 巨臂抛掷怪近战砸墙震屏由 0.25f 增强至 0.5f 并在第 5 帧命中瞬间触发，高举抛投脱手前段补齐音效反馈。
+
+3. 诸葛亮观星台防与长枪/标枪店重叠与 Z 序修复 + 国民厅邻居避让与占位（#834 / PR #836，7c418c71）：
+   - 诸葛亮观星台选址移除过窄紧凑档，按完整商店净距避开原版长枪/标枪等商店并修正渲染 Z 序，消除重叠遮挡；
+   - 国民厅新增邻近农舍、商店与地标水平避让布局，并挂接原生 PayableBlocker 防止后续建筑叠建。
+
+4. 国民厅瘦身 Dir B v2 新图集与紧凑偏移（#835 / PR #837，5760fc5c）：
+   - 全面换装瘦身版 Dir B v2 对称石铁国民厅 + 中井新图集（il2cpp/Assets/CitizenSettlementAtlas.png：320×416 / 8 帧，160×104 @ 32 PPU = 5.0u×3.25u，19,457 B，SHA-256 12c9fdcdcc97f356c393bc31824bba5bf0b8eca372fc341f2c70c35944b12a0f），同步收紧木牌（±2.25u）与摊位（±1.40625u）偏移，桌面与 Android 同步生效。
+
+5. 诸葛亮流马 6 格同步数组越界 P0 修复与阶段化诊断（#838 / PR #839，5f6dbdb2）：
+   - 对齐流马同步槽位上限 ZhugeSync.MaxLiumaBarrels = 6 并扩充同步载荷至 LiumaBytes = 41，根治全平台解锁诸葛工坊后每帧数组越界（IndexOutOfRangeException）导致观星台刷不出的严重故障；
+   - 新增阶段化零稳态开销异常诊断（ZhugeDiagnostics 最多截断 4 行堆栈 + ZhugeFaultGate 最多记录 16 种去重故障），杜绝报错刷屏。
+
+二、仅 PC 端先行生效的新玩法与场景升级（Windows + Mac 生效；Android 未接入）
+
+6. 天朝 400u 工程清缝、岸阶层序修正、33 盏夜间宫灯与 Phase 2 云雾付费拓疆玩法（#824 / PR #826 + #828 / PR #829）：
+   - 清理天朝 400u 全境街缝（最终布局含 25 段院后墙 wall-bridge 并接地悬空游廊）、分区过渡宫墙与坊市/码头树林，并修正岸阶层序；
+   - 全境新增 33 盏地标夜间宫灯（PalaceNightLanterns，17:30–19:30 渐亮、19:30–04:30 满亮微摇曳、04:30–06:30 渐熄）；
+   - 桌面 F5「世界」页新增全局开关「天朝云雾付费拓疆」（默认开启）：开启后天朝默认开放中轴城区（-20u..+17.44u），东西两侧各 5 级拓疆阶梯（依次 15 / 25 / 40 / 60 / 80 金币：西侧礼仪御街→官驿邮传坊→市井食肆坊→漕运码头→西渡商市；东侧梨园荷塘→虹桥水市→井坊民居→花木书斋→皇家书院唐塔），向东西界碑投币累计达标即触发 1.8s 拨云消散动画并扩展探索疆域（进度独立存档，天朝延续既定 PC 单机独享边界）。
+
+7. 地下世界 V1：Land 15 跨生态地铁隧道战役（#825 / PR #830 + #832 + #833，PC 单机先行）：
+   - 入口与安全往返（M3a）：开启「地铁前哨（誓死坚守）」并在地表岛建出地铁前哨后，站到地铁深井入口（±0.9u 内，不可携隐士乘骑）按 ↓ 下潜进入独立地下世界 Land 15（±80u 隧道，首次下潜 12 金币，解锁后免费往返）；在中央供电站升井电梯（±2.4u）按 ↓ 免费返回原地表岛，原生保存链自动隔离地表船只/猎犬状态并独立持久化往返记录；
+   - 纵深防线、暴动波次与菌巢清剿（M3b）：
+     * 中央供电站 Lv1–Lv3（HP 120/200/320，升级 14/24 币，失守触发紧急撤离并重置当局防守）；
+     * 两侧 6 道防爆墙 Lv1–Lv3（HP 80/160/280，造价 4/8/14 币，Lv3 附带电弧反伤 8 伤）、4 座机枪哨塔 T1/T2（造价 10/16 币，12 发过热冷却 3s）、4 处车厢路障（切割 6/10 币解锁中/深区）；
+     * 四大友军：现代突击步兵（4 币，带燃烧瓶）、战地工程兵（5 币，切割/电焊抢修/减速铁丝网/补给）、地下喷火兵（12 币，Lv3 供电站解锁，扇形持续灼烧）、装甲轨道车（20 币，摧毁任一端终极母巢解锁，160 HP 自动驰援高压侧）；
+     * 三类地下敌军与暴动波次：爬行者（12 HP）、自爆囊怪（18 HP / 28 伤自爆）、重装甲壳巨兽 v2（46 HP / 免疫击退 / 13 伤重砸），常规波次与每 3 波一次的高密度暴动波次（24+ 怪）轮番来袭；
+     * 6 座菌巢与战役胜利：每翼 2 座前哨菌巢（180/260 HP，奖 10 币）+ 1 座终端母巢（500 HP，奖 20 币），摧毁东西双端终端母巢达成地下战役胜利，战略据点进度自动持久化；
+   - 完整接入 37 张全新地下世界 32 PPU 像素资产（含重装甲壳巨兽 v2 与 6 套升级/设施贴图），桌面内置资源总数扩至 404；本版严格为 PC 单机先行（Android 未接入，网络联机暂不开放）。
+
+三、四份公开纯 Mod 包与图鉴安装升级指引（操作前务必先备份存档与配置）
+
+【A. Windows 2.5.1–2.5.5 x64（KingdomEnhancedMod_v11.22.0_Windows251-255_x64.zip）】
+1. 完全退出游戏，备份存档及 BepInEx\config\。
+2. 若游戏刚通过 Steam 更新至 2.5.3 / 2.5.5：先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 目录，再将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）；游戏本体未变且已装旧版者直接解压覆盖即可。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.22.0 build=11.22.0。
+
+【B. Mac 2.5.3 Mono（兼容 2.4.7，KingdomEnhancedMod_v11.22.0_Mac253_Mono.zip）】
+1. 仅适用于 Mac 2.5.3 或 2.4.7 Mono（含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录再迁回个人配置（绝不修改 .app）。
+2. 浏览器下载后仅对 3 个入口文件非递归解除 Gatekeeper 隔离：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.22.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.22.0 build=11.22.0 loading...。
+
+【C. Android 2.5.3 纯 Mod（产物 A：KingdomEnhancedMod_v11.22.0_Android253_PureMod.zip）】
+- 仅适用于 Android 2.5.3（versionCode=25978）！切勿装入 2.5.4 设备。
+- 完全退出游戏后将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+
+【D. Android 2.5.4 纯 Mod（产物 A：KingdomEnhancedMod_v11.22.0_Android254_PureMod.zip）】
+- 仅适用于已自行配置兼容 LemonLoader 的 Android 2.5.4（versionCode=26034）设备！切勿装入 2.5.3 设备。
+- 本公开包严格仅含 2.5.4 纯 Mod DLL 与校验说明（不含游戏 APK、LemonLoader 或任何 PairIP 绕过组件）；部署路径同上。
+
+【E. 视觉玩法图鉴】
+- 随 GitHub Release v11.22.0 同步提供离线《MOD_V11.22.0玩法图鉴.html》与《MOD_V11.22.0玩法图鉴.pdf》（新增地下世界 V1、天朝 400u 清缝宫灯与云雾拓疆 PC 先行专题，并同步刷新国民厅 Dir B v2 新图集、雇佣兵缩放与 16 类 21 通道自动补货数据）。
+
+四、验证关口与实机长局观察边界
+- 合入前发布关口：四路 Release 构建（mac253-mono / win255 / android253 / android254 全 0W/0E）、94 套现役核心自动化回归全过（92 套独立/Python/天朝/地下世界/Android 宿主套件 + MonoCompatTests 17/17 + 4 路 AdapterTests --strict --version <目标版本> 双版正向 4017/0 与双向交叉拦截 4016/1；含 underground-metro 82+726 断言、PalaceCapitalRuntime 3068+25 / Scene 14398 / Renderer 12582 / Resources 885、citizen-settlement 203、zhuge-kongming 27 / liuma 25 / coop-zhuge、egypt-knight-legion 191、foreign-mercenaries 27/0、greed-hurler 19/19、auto-restock 232/0 & counts 108/0、role-scale-tab 27/27、world-config-profiles 38/38、coop-config-sync 13/0）、零游戏文件泄漏扫描及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式合入 main 后，须基于最终合入 SHA 干净重建全部 5 份产物（4 份公开纯 Mod ZIP + 私有 android-253-beta.19 APK）与终版图鉴，逐包核验 DLL 元数据精确匹配 11.22.0+<最终合入SHA>、内置资源桌面 404 / Android 121、Mac 严格 4 DLL / 0 冲突 shim 及隔离洁净解包冷启冒烟后再打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.22.0 与 RELEASE_MANIFEST_v11.22.0_*.json 为准。
+- 实机长局观察与平台边界（如实披露）：
+  * 地下世界 V1（Land 15 跨生态地铁隧道战役）与天朝 400u 云雾付费拓疆均为本版 PC 单机先行（Android 未接入；地下世界与天朝均暂不开放网络联机），其在各生态多往返、长局读档、Lv3 供电站与暴动波次下的长局稳定性持续观察；
+  * 三端国民厅瘦身新图集/自动补货长局经济表现、大肚子怪完整外墙防穿墙误伤全生态实机、诸葛亮观星台与流马 6 格联机长局、Android 90/120 FPS 不同厂商高刷屏表现、Android 2.5.4 纯 Mod 真机实测、Intel x86_64 实体 Mac 及既有仅单机边界（十金币天朝宫廷、自动上门收税、普通弩手/英雄弓手举旗后排在线扩编）均持续观察。
