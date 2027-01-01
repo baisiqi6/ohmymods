@@ -131,7 +131,8 @@ static MuNiuSnapshot MuNiuState(int count)
         Enumerable.Range(100, count).Select(i => (short)i).ToArray());
 
 static LiumaSnapshot LoadedLiuma()
-    => new(7, 7, 3, 37, 38, 39, 5f, 0.75f, 3, 101, 102, 103, 0);
+    => new(7, 7, 6, 34, 35, 36, 37, 38, 39, 5f, 0.75f, 6,
+        0x102, 0x203, 0x304, 0x405, 0x506, 0x607, 0);
 
 static void StreamWireLayouts()
 {
@@ -160,31 +161,80 @@ static void StreamWireLayouts()
     foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
         foreach (int offset in new[] { 15, 19, 23 }) InvalidFloat(muNiu, offset, invalid, ValidMuNiu);
 
+    Check(MaxLiumaBarrels == ZhugeLiumaPolicy.MaxBarrels && MaxLiumaBarrels == 6, "Liuma capacity mismatch");
+    Check(LiumaBytes == 41 && LiumaBytes <= 192 && ProtocolVersion == 1, "Liuma packet size or protocol version");
     var loaded = LoadedLiuma();
-    var tool = new LiumaSnapshot(1, 4, 1, 8, 0, 0, -3f, 1.25f, 0, 0, 0, 0, 104);
-    foreach (var state in new[] { default, loaded, tool })
+    var tool = new LiumaSnapshot(1, 4, 1, 8, 0, 0, 0, 0, 0, -3f, 1.25f, 0, 0, 0, 0, 0, 0, 0, 0x1234);
+    var empty = tool with { WagonCount = 0, WagonFrame0 = 0, CarriedToolNetId = 0 };
+    var three = loaded with { WagonCount = 3, WagonFrame3 = 0, WagonFrame4 = 0, WagonFrame5 = 0,
+        BarrelCount = 3, BarrelNetId3 = 0, BarrelNetId4 = 0, BarrelNetId5 = 0 };
+    var partial = loaded with { BarrelCount = 4, BarrelNetId4 = 0, BarrelNetId5 = 0 };
+    foreach (var state in new[] { default, empty, tool, three, loaded, partial })
     {
         var packet = new byte[LiumaBytes];
-        state.Write(packet, 1, 1);
-        Check(packet.Length == 32 && LiumaSnapshot.TryRead(packet, out var read) && read == state, "Liuma round-trip");
+        state.Write(packet, 0x04030201, 0x08070605);
+        Check(state.Valid && LiumaSnapshot.TryRead(packet, out var read) && read == state, "Liuma round-trip");
+        Check(packet.Take(9).SequenceEqual(new byte[] { 1, 1, 2, 3, 4, 5, 6, 7, 8 })
+            && packet[9] == state.Flags && packet[10] == state.HeadFrame && packet[11] == state.WagonCount
+            && BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(18)) == BitConverter.SingleToInt32Bits(state.X)
+            && BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(22)) == BitConverter.SingleToInt32Bits(state.GroundY)
+            && packet[26] == state.BarrelCount
+            && BinaryPrimitives.ReadInt16LittleEndian(packet.AsSpan(39)) == state.CarriedToolNetId, "Liuma wire layout");
+        for (int i = 0; i < MaxLiumaBarrels; i++)
+            Check(packet[12 + i] == state.WagonFrame(i)
+                && BinaryPrimitives.ReadInt16LittleEndian(packet.AsSpan(27 + i * 2)) == state.BarrelNetId(i),
+                $"Liuma wire slot {i}");
         CheckWireEnvelope(new(packet, p => LiumaSnapshot.TryRead(p, out _)));
     }
+
+    for (int i = 0; i < MaxLiumaBarrels; i++)
+    {
+        short id = (short)(0x101 * (i + 1) + 1);
+        Check(loaded.WagonFrame(i) == 34 + i && loaded.BarrelNetId(i) == id && loaded.ContainsBarrel(id),
+            $"Liuma accessor or membership slot {i}");
+    }
+    foreach (int index in new[] { -1, MaxLiumaBarrels, int.MaxValue })
+        Check(loaded.WagonFrame(index) == 0 && loaded.BarrelNetId(index) == 0, "Liuma out-of-range access");
+    Check(!loaded.ContainsBarrel(0) && !loaded.ContainsBarrel(-1) && !loaded.ContainsBarrel(777)
+        && !tool.ContainsBarrel(tool.CarriedToolNetId) && !(loaded with { BarrelCount = 4 }).ContainsBarrel(0x506)
+        && !(loaded with { BarrelCount = 4 }).ContainsBarrel(0x607)
+        && !(loaded with { BarrelCount = 255 }).ContainsBarrel(777), "Liuma invalid or stale barrel membership");
+    Check(loaded.SameEntities(loaded with { X = -1f, WagonFrame5 = 0 })
+        && !loaded.SameEntities(loaded with { BarrelNetId3 = 11 })
+        && !loaded.SameEntities(loaded with { BarrelNetId4 = 12 })
+        && !loaded.SameEntities(loaded with { BarrelNetId5 = 13 }), "Liuma stream entity change detection");
+
     bool ValidLiuma(byte[] packet) => LiumaSnapshot.TryRead(packet, out _);
     var liuma = new byte[LiumaBytes];
     loaded.Write(liuma, 1, 1);
-    foreach (var (offset, value) in new (int, byte)[] { (9, 8), (10, 8), (11, 4), (12, 40), (13, 40), (14, 40), (23, 4) })
+    foreach (var (offset, value) in new (int, byte)[] { (9, 8), (10, 8), (11, 7), (26, 7) })
         InvalidByte(liuma, offset, value, ValidLiuma);
-    foreach (int offset in new[] { 24, 26, 28 })
+    for (int i = 0; i < MaxLiumaBarrels; i++)
     {
+        InvalidByte(liuma, 12 + i, 40, ValidLiuma);
+        int offset = 27 + i * 2;
         InvalidShort(liuma, offset, 0, ValidLiuma);
         InvalidShort(liuma, offset, -1, ValidLiuma);
+        InvalidShort(liuma, offset, short.MinValue, ValidLiuma);
+        foreach (short validId in new short[] { 1, short.MaxValue })
+        {
+            var boundary = liuma.ToArray();
+            boundary[12 + i] = 39;
+            BinaryPrimitives.WriteInt16LittleEndian(boundary.AsSpan(offset), validId);
+            Check(LiumaSnapshot.TryRead(boundary, out var read) && read.BarrelNetId(i) == validId
+                && read.WagonFrame(i) == 39, $"Liuma rejected valid slot boundary {i}");
+        }
     }
-    InvalidByte(liuma, 23, 2, ValidLiuma);
-    InvalidShort(liuma, 30, -1, ValidLiuma);
+    InvalidByte(liuma, 26, 5, ValidLiuma);
+    InvalidShort(liuma, 39, -1, ValidLiuma);
     foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
-        foreach (int offset in new[] { 15, 19 }) InvalidFloat(liuma, offset, invalid, ValidLiuma);
+        foreach (int offset in new[] { 18, 22 }) InvalidFloat(liuma, offset, invalid, ValidLiuma);
     tool.Write(liuma, 1, 1);
-    foreach (int offset in new[] { 24, 26, 28 }) InvalidShort(liuma, offset, 101, ValidLiuma);
+    for (int i = 0; i < MaxLiumaBarrels; i++)
+    {
+        InvalidShort(liuma, 27 + i * 2, 1, ValidLiuma);
+        InvalidShort(liuma, 27 + i * 2, -1, ValidLiuma);
+    }
 }
 
 static void InvalidShort(byte[] original, int offset, short value, Func<byte[], bool> valid)

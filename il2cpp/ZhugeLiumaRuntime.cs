@@ -799,7 +799,8 @@ internal static class ZhugeLiumaRuntime
             ? FarmSpecialistCitizen.TryGetDynamicNetId(_tool.Tool.gameObject) : (short)0;
         byte flags = (byte)(1 | (_facingRight ? 2 : 0) | (paused ? 4 : 0));
         return new(flags, _lastHeadFrame, _lastWagonCount, LastWagonFrames[0], LastWagonFrames[1], LastWagonFrames[2],
-            _x, _snap.GroundTopY, barrelCount, barrels[0], barrels[1], barrels[2], toolId);
+            LastWagonFrames[3], LastWagonFrames[4], LastWagonFrames[5], _x, _snap.GroundTopY, barrelCount,
+            barrels[0], barrels[1], barrels[2], barrels[3], barrels[4], barrels[5], toolId);
     }
 
     internal static void TickClient(Transform layer, SpriteRenderer reference, ZhugeSync.LiumaSnapshot state, float dt, bool playing)
@@ -867,7 +868,7 @@ internal static class ZhugeLiumaRuntime
         for (int i = ClientBarrels.Count - 1; i >= 0; i--)
         {
             var cargo = ClientBarrels[i];
-            if ((cargo.NetId == state.BarrelNetId0 || cargo.NetId == state.BarrelNetId1 || cargo.NetId == state.BarrelNetId2)
+            if (state.ContainsBarrel(cargo.NetId)
                 && cargo.Native != null && FarmSpecialistCitizen.TryFindDynamicObject(cargo.NetId, layer, out var go)
                 && go == cargo.Native.gameObject) continue;
             RestoreClientBarrel(cargo);
@@ -1034,6 +1035,10 @@ internal static class ZhugeLiumaRuntime
         _leftWallX = _rightWallX = null;
         _moving = false;
         Array.Clear(Wagons, 0, Wagons.Length);
+#if BIE || (ANDROID && IL2CPP)
+        _lastHeadFrame = _lastWagonCount = 0;
+        Array.Clear(LastWagonFrames, 0, LastWagonFrames.Length);
+#endif
         Threats.Clear();
         BarrelCandidates.Clear();
     }

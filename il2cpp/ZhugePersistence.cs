@@ -39,7 +39,7 @@ internal static class ZhugePersistence
     private static IntPtr _globalPtr, _prefsPtr;
     private static ZhugePersistenceState _state;
     private static Dictionary<IntPtr, ZhugeCampaignState> _campaigns = new();
-    private static bool _loggedFault;
+    private static readonly ZhugeFaultGate Faults = new();
 
     internal static bool IsOnlineClient()
     {
@@ -76,7 +76,7 @@ internal static class ZhugePersistence
         }
         catch (Exception error)
         {
-            Warn(error);
+            Warn("TryGetCurrentLiveRecord", error);
             return false;
         }
     }
@@ -99,7 +99,7 @@ internal static class ZhugePersistence
         var map = new Dictionary<IntPtr, ZhugeCampaignState>();
         if (state.IsCorrupt)
         {
-            Warn(new InvalidOperationException("Invalid document in " + PrefsKey));
+            Warn("TryBind", new InvalidOperationException("Invalid document in " + PrefsKey));
         }
         else
         {
@@ -157,7 +157,7 @@ internal static class ZhugePersistence
         // Refresh the live operator/tool snapshot and settle native cargo and currency before enumeration.
         // Capture stages that record only for the matching native island save.
         try { OnBeforeIslandSave?.Invoke(); }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("BeforeIslandSave", error); }
 
         GlobalSaveData global = GlobalSaveData.loaded;
         if (global == null || global.currentCampaign != scope.Campaign || global.currentChallenge != scope.Challenge
@@ -199,14 +199,13 @@ internal static class ZhugePersistence
     {
         if (IsOnlineClient()) return;
         try { if (global != null) TryBind(global); }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("BeforeCatalogMutation", error); }
     }
 
-    private static void Warn(Exception error)
+    private static void Warn(string stage, Exception error)
     {
-        if (_loggedFault) return;
-        _loggedFault = true;
-        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[ZhugePersistence] " + error.Message); }
+        if (!Faults.TryBeginLog(stage, error)) return;
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[ZhugePersistence] " + ZhugeDiagnostics.FormatException(stage, error)); }
         catch (Exception) { }
     }
 
@@ -219,7 +218,7 @@ internal static class ZhugePersistence
             __state = new SaveScope { Previous = _scope, Campaign = __0, Land = __1, Challenge = __2 };
             _scope = __state;
             try { BeginCapture(__state); }
-            catch (Exception error) { Warn(error); }
+            catch (Exception error) { Warn("IslandSaveScope", error); }
         }
 
         [HarmonyFinalizer]
@@ -244,7 +243,7 @@ internal static class ZhugePersistence
             if (!__runOriginal) return;
 #endif
             try { Capture(__instance); }
-            catch (Exception error) { Warn(error); }
+            catch (Exception error) { Warn("IslandCaptureMarker", error); }
         }
     }
 
@@ -266,7 +265,7 @@ internal static class ZhugePersistence
                     _state.MarkWritten();
                 }
             }
-            catch (Exception error) { Warn(error); }
+            catch (Exception error) { Warn("PrefsPrepare", error); }
         }
     }
 
@@ -321,7 +320,7 @@ internal static class ZhugePersistence
 #endif
                     BeforeCatalogMutation(GlobalSaveData._loaded);
             }
-            catch (Exception error) { Warn(error); }
+            catch (Exception error) { Warn("CampaignDeleteRoutine", error); }
         }
     }
 

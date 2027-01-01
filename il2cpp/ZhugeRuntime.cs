@@ -65,7 +65,8 @@ internal static class ZhugeRuntime
     private static float? _pavilionX;
     private static string _lastPavilionLogKey, _lastCottageLogKey;
     private static float _visualClock, _doorElapsed = -1f, _nextPavilionSiteCheck, _nextCottageSiteCheck;
-    private static bool _inMenu, _clearing, _warned;
+    private static bool _inMenu, _clearing;
+    private static readonly ZhugeFaultGate Faults = new();
 
 #if BIE || (ANDROID && IL2CPP)
     private sealed class ClientPurchase
@@ -143,29 +144,34 @@ internal static class ZhugeRuntime
     internal static void Tick()
     {
         if (_clearing) return;
+        string stage = "Tick.Context";
         try
         {
 #if BIE || (ANDROID && IL2CPP)
             if (ZhugeNetwork.IsOnlineClient)
             {
+                stage = "TickClient.Context";
                 if (!_clientMode)
                 {
                     if (_record != null || _cottage != null || _pavilion != null || _kongming != null)
                         Clear("client");
                     _clientMode = true;
                 }
+                stage = "TickClient.Network";
                 ZhugeNetwork.Tick();
+                stage = "TickClient";
                 TickClient();
                 return;
             }
             if (_clientMode) ClearClient("left-client");
 #endif
-            TickHost();
+            TickHost(ref stage);
 #if BIE || (ANDROID && IL2CPP)
+            stage = "ZhugeNetwork.Tick";
             ZhugeNetwork.Tick();
 #endif
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn(stage, error); }
     }
 
     private static bool IsSuspendedState(Game game)
@@ -178,8 +184,9 @@ internal static class ZhugeRuntime
 #endif
             ) && Time.timeScale > 0f;
 
-    private static void TickHost()
+    private static void TickHost(ref string stage)
     {
+        stage = "TickHost.Context";
         var managers = Managers.Inst;
         var game = managers?.game;
         var world = managers?.world;
@@ -248,18 +255,30 @@ internal static class ZhugeRuntime
             return;
         }
 
+        stage = "ReleaseFinishedPayments";
         ReleaseFinishedPayments();
+        stage = "UpdateCottage";
         UpdateCottage(in snap, managers.payables);
         if (!record.Unlocked) return;
 
         bool workshopUnlocked = record.IsWorkshopUnlocked(_land);
+        stage = "EastWind.Tick";
         ZhugeEastWindRuntime.Tick(in snap);
+        stage = "MuNiu.Tick";
         ZhugeMuNiuRuntime.Tick(in snap, layer, kingdom, record);
+        stage = "Liuma.Tick";
         ZhugeLiumaRuntime.Tick(in snap, layer, kingdom, workshopUnlocked);
+        stage = "WithdrawPavilion";
         if (!WithdrawPavilionIfOutsideTown(managers.payables))
+        {
+            stage = "EnsurePavilion";
             EnsurePavilion(in snap, managers.payables);
+        }
+        stage = "UpdatePavilion";
         UpdatePavilion(in snap);
+        stage = "UpdateKongming";
         UpdateKongming(in snap);
+        stage = "TickHost.VisualClock";
         _visualClock += snap.DeltaTime;
         if (_doorElapsed >= 0f && _doorElapsed < ZhugeCottageAnimation.ExitEndSeconds)
             _doorElapsed = Math.Min(_doorElapsed + snap.DeltaTime, ZhugeCottageAnimation.ExitEndSeconds);
@@ -928,7 +947,7 @@ internal static class ZhugeRuntime
                     && player._floatingCurrency?.Count == armedPrice;
             return armed == 0 || (armed == payer && armedPrice == price);
         }
-        catch (Exception error) { Warn(error); return false; }
+        catch (Exception error) { Warn("CanPay", error); return false; }
     }
 
     private static bool PaymentAvailable(Site site, Player player)
@@ -1039,7 +1058,7 @@ internal static class ZhugeRuntime
                 }
             }
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("OnPay", error); }
 #if BIE || (ANDROID && IL2CPP)
         if (accepted) ZhugeNetwork.NotifyHostDirty();
 #endif
@@ -1501,7 +1520,7 @@ internal static class ZhugeRuntime
             if (!IsClientPlayer(player) || player._completingPayable != payable
                 || player._payState != Player.PayState.Completed || TryHoldClientCurrency(site, player)) return;
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("ClientPay", error); }
 
         if (IsClientPlayer(player) && player._completingPayable == payable && player._floatingCurrency?.Count > 0)
             Cleanup(() => Refund(player));
@@ -1743,14 +1762,13 @@ internal static class ZhugeRuntime
     private static void Cleanup(Action action)
     {
         try { action(); }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("Cleanup", error); }
     }
 
-    private static void Warn(Exception error)
+    private static void Warn(string stage, Exception error)
     {
-        if (_warned) return;
-        _warned = true;
-        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[Zhuge] " + error.Message); }
+        if (!Faults.TryBeginLog(stage, error)) return;
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[Zhuge] " + ZhugeDiagnostics.FormatException(stage, error)); }
         catch (Exception) { }
     }
 }
