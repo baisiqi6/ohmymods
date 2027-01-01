@@ -1,6 +1,42 @@
 using System;
+using System.Collections.Generic;
 
 namespace KingdomEnhancedMod;
+
+internal static class ZhugeDiagnostics
+{
+    internal const int MaxDistinctFaults = 16;
+    internal const int MaxStackLines = 4;
+
+    internal static string FormatException(string stage, Exception error)
+    {
+        string prefix = string.IsNullOrWhiteSpace(stage) ? "" : "stage=" + stage + " ";
+        string message = error?.Message;
+        string result = prefix + (error?.GetType().Name ?? "UnknownException") + ": "
+            + (string.IsNullOrWhiteSpace(message) ? "(no message)" : message);
+        string stack = error?.StackTrace;
+        if (string.IsNullOrWhiteSpace(stack)) return result;
+
+        var lines = new List<string>(MaxStackLines);
+        foreach (string line in stack.Split('\n'))
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0) continue;
+            lines.Add(trimmed);
+            if (lines.Count == MaxStackLines) break;
+        }
+        return result + " | stack=" + string.Join(" <- ", lines);
+    }
+}
+
+internal sealed class ZhugeFaultGate
+{
+    private readonly HashSet<(string Stage, Type ErrorType)> _faults = new();
+
+    internal bool TryBeginLog(string stage, Exception error)
+        => _faults.Count < ZhugeDiagnostics.MaxDistinctFaults
+            && _faults.Add((stage ?? "", error?.GetType() ?? typeof(Exception)));
+}
 
 internal static class ZhugeAtlasContract
 {

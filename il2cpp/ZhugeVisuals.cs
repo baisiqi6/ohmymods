@@ -97,7 +97,7 @@ internal static class ZhugeVisuals
             catch (Exception ex)
             {
                 _loadFailed = true;
-                WarnOnce("atlas-load-" + _resource, ex.Message);
+                WarnOnce("atlas-load-" + _resource, ZhugeDiagnostics.FormatException("atlas:" + _resource, ex));
             }
         }
 

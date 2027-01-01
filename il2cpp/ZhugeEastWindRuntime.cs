@@ -45,7 +45,8 @@ internal static class ZhugeEastWindRuntime
     private static World _world;
     private static Transform _layer;
     private static float _campfireX;
-    private static bool _spawningExtension, _warned;
+    private static bool _spawningExtension;
+    private static readonly ZhugeFaultGate Faults = new();
     private static float _nextSkySearchAt;
 #if BIE || (ANDROID && IL2CPP)
     private static double _clientFxClock;
@@ -98,7 +99,7 @@ internal static class ZhugeEastWindRuntime
             while (Jobs.Count > 0 && Jobs.Peek().Due <= now)
                 SpawnExtension(Jobs.Dequeue());
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("Tick", error); }
     }
 
     private static bool TryBindWorld(in ZhugeWorldTimeSnapshot snapshot)
@@ -266,7 +267,7 @@ internal static class ZhugeEastWindRuntime
             position.z = -0.5f;
             BeginCapture(barrel.Pointer, barrel.damagingAreaPrefab, position);
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("BeginOilBarrelHit", error); }
     }
 
     internal static void EndOilBarrelHit(OilBarrel barrel)
@@ -294,7 +295,7 @@ internal static class ZhugeEastWindRuntime
             position.z -= 0.1f;
             BeginCapture(pool.Pointer, pool._ignitedOilPoolPrefab, position);
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("BeginSpilledOilIgnite", error); }
     }
 
     internal static void EndSpilledOilIgnite(SpilledOilPool pool)
@@ -338,7 +339,7 @@ internal static class ZhugeEastWindRuntime
             capture.EnabledCandidate = candidate;
             Captures.Push(capture);
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("OnDamagingAreaEnabled", error); }
     }
 
     private static void EndCapture(IntPtr source)
@@ -371,7 +372,7 @@ internal static class ZhugeEastWindRuntime
             });
             ShowFireFx(original, center, dir, now);
         }
-        catch (Exception error) { Warn(error); }
+        catch (Exception error) { Warn("EndCapture", error); }
     }
 
     private static GameObject ResolveOriginal(in FireCapture capture)
@@ -499,11 +500,10 @@ internal static class ZhugeEastWindRuntime
         Object.Destroy(renderer.gameObject);
     }
 
-    private static void Warn(Exception error)
+    private static void Warn(string stage, Exception error)
     {
-        if (_warned) return;
-        _warned = true;
-        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[ZhugeEastWind] " + error.Message); }
+        if (!Faults.TryBeginLog(stage, error)) return;
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[ZhugeEastWind] " + ZhugeDiagnostics.FormatException(stage, error)); }
         catch (Exception) { }
     }
 }

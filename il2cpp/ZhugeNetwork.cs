@@ -15,7 +15,8 @@ internal static class ZhugeSync
     internal const byte ProtocolVersion = 1;
     internal const int PlayerOne = 1, FxEventCapacity = 32, SnapshotBytes = 57, PoseBytes = 23, FxBytes = 22;
     internal const int MaxMuNiuOperators = 8, MaxMuNiuTools = 8, MuNiuOperatorBytes = 16;
-    internal const int LiumaBytes = 32, MaxLiumaBarrels = 3;
+    internal const int LiumaBytes = 41;
+    internal const int MaxLiumaBarrels = ZhugeLiumaPolicy.MaxBarrels;
     internal const float RetrySeconds = 2f, KeepaliveSeconds = 5f, SendBackoffSeconds = 0.5f,
         BuyTimeoutSeconds = 8f, HostScanSeconds = 0.25f, PoseSendIntervalSeconds = 0.10f;
     internal const byte KindRequest = 1, KindSnapshot = 2, KindAck = 3, KindBuyRequest = 4,
@@ -245,25 +246,48 @@ internal static class ZhugeSync
     }
 
     internal readonly record struct LiumaSnapshot(byte Flags, byte HeadFrame, byte WagonCount, byte WagonFrame0,
-        byte WagonFrame1, byte WagonFrame2, float X, float GroundY, byte BarrelCount, short BarrelNetId0,
-        short BarrelNetId1, short BarrelNetId2, short CarriedToolNetId)
+        byte WagonFrame1, byte WagonFrame2, byte WagonFrame3, byte WagonFrame4, byte WagonFrame5,
+        float X, float GroundY, byte BarrelCount, short BarrelNetId0, short BarrelNetId1, short BarrelNetId2,
+        short BarrelNetId3, short BarrelNetId4, short BarrelNetId5, short CarriedToolNetId)
     {
         internal bool Present => (Flags & 1) != 0;
         internal bool FacingRight => (Flags & 2) != 0;
         internal bool Paused => (Flags & 4) != 0;
-        internal short BarrelNetId(int index) => index == 0 ? BarrelNetId0 : index == 1 ? BarrelNetId1 : BarrelNetId2;
-        internal byte WagonFrame(int index) => index == 0 ? WagonFrame0 : index == 1 ? WagonFrame1 : WagonFrame2;
+        internal short BarrelNetId(int index) => index switch
+        {
+            0 => BarrelNetId0, 1 => BarrelNetId1, 2 => BarrelNetId2,
+            3 => BarrelNetId3, 4 => BarrelNetId4, 5 => BarrelNetId5,
+            _ => 0,
+        };
+        internal byte WagonFrame(int index) => index switch
+        {
+            0 => WagonFrame0, 1 => WagonFrame1, 2 => WagonFrame2,
+            3 => WagonFrame3, 4 => WagonFrame4, 5 => WagonFrame5,
+            _ => 0,
+        };
 
-        internal bool Valid => Flags <= 7 && HeadFrame <= 7 && WagonCount <= 3
+        internal bool ContainsBarrel(short netId)
+        {
+            if (netId <= 0) return false;
+            for (int i = 0; i < BarrelCount && i < MaxLiumaBarrels; i++)
+                if (BarrelNetId(i) == netId) return true;
+            return false;
+        }
+
+        internal bool Valid => Flags <= 7 && HeadFrame <= 7 && WagonCount <= MaxLiumaBarrels
             && WagonFrame0 <= 39 && WagonFrame1 <= 39 && WagonFrame2 <= 39
+            && WagonFrame3 <= 39 && WagonFrame4 <= 39 && WagonFrame5 <= 39
             && float.IsFinite(X) && float.IsFinite(GroundY) && BarrelCount <= MaxLiumaBarrels
-            && ValidBarrelSlot(0) && ValidBarrelSlot(1) && ValidBarrelSlot(2) && CarriedToolNetId >= 0;
+            && ValidBarrelSlot(0) && ValidBarrelSlot(1) && ValidBarrelSlot(2)
+            && ValidBarrelSlot(3) && ValidBarrelSlot(4) && ValidBarrelSlot(5) && CarriedToolNetId >= 0;
 
         private bool ValidBarrelSlot(int index) => index < BarrelCount ? BarrelNetId(index) > 0 : BarrelNetId(index) == 0;
 
         internal bool SameEntities(LiumaSnapshot other) => Present == other.Present && Paused == other.Paused
             && WagonCount == other.WagonCount && BarrelCount == other.BarrelCount && BarrelNetId0 == other.BarrelNetId0
-            && BarrelNetId1 == other.BarrelNetId1 && BarrelNetId2 == other.BarrelNetId2 && CarriedToolNetId == other.CarriedToolNetId;
+            && BarrelNetId1 == other.BarrelNetId1 && BarrelNetId2 == other.BarrelNetId2
+            && BarrelNetId3 == other.BarrelNetId3 && BarrelNetId4 == other.BarrelNetId4
+            && BarrelNetId5 == other.BarrelNetId5 && CarriedToolNetId == other.CarriedToolNetId;
 
         internal void Write(Span<byte> packet, uint nonce, uint sequence)
         {
@@ -274,13 +298,19 @@ internal static class ZhugeSync
             packet[12] = WagonFrame0;
             packet[13] = WagonFrame1;
             packet[14] = WagonFrame2;
-            WriteFloat(packet, 15, X);
-            WriteFloat(packet, 19, GroundY);
-            packet[23] = BarrelCount;
-            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(24), BarrelNetId0);
-            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(26), BarrelNetId1);
-            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(28), BarrelNetId2);
-            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(30), CarriedToolNetId);
+            packet[15] = WagonFrame3;
+            packet[16] = WagonFrame4;
+            packet[17] = WagonFrame5;
+            WriteFloat(packet, 18, X);
+            WriteFloat(packet, 22, GroundY);
+            packet[26] = BarrelCount;
+            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(27), BarrelNetId0);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(29), BarrelNetId1);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(31), BarrelNetId2);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(33), BarrelNetId3);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(35), BarrelNetId4);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(37), BarrelNetId5);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(39), CarriedToolNetId);
         }
 
         internal static bool TryRead(ReadOnlySpan<byte> packet, out LiumaSnapshot state)
@@ -288,9 +318,11 @@ internal static class ZhugeSync
             state = default;
             if (!ValidHeader(packet, LiumaBytes)) return false;
             var candidate = new LiumaSnapshot(packet[9], packet[10], packet[11], packet[12], packet[13], packet[14],
-                ReadFloat(packet, 15), ReadFloat(packet, 19), packet[23],
-                BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(24)), BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(26)),
-                BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(28)), BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(30)));
+                packet[15], packet[16], packet[17], ReadFloat(packet, 18), ReadFloat(packet, 22), packet[26],
+                BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(27)), BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(29)),
+                BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(31)), BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(33)),
+                BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(35)), BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(37)),
+                BinaryPrimitives.ReadInt16LittleEndian(packet.Slice(39)));
             if (!candidate.Valid) return false;
             state = candidate;
             return true;

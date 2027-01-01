@@ -26,6 +26,8 @@ var tests = new (string Name, Action Body)[]
     ("Dipper sequence, 60-second wind and 2-second fade", Dipper),
     ("Fire extension direction and collider width", FireGeometry),
     ("Generated fire pointer, spatial key and FIFO", FireMarks),
+    ("Zhuge exception diagnostics format and stack truncation", ExceptionDiagnostics),
+    ("Zhuge fault gate deduplication and bounded capacity", FaultGate),
     ("Approved PNG atlases match ZhugeAtlasContract dimensions", AtlasDimensions),
 };
 foreach (var test in tests)
@@ -42,6 +44,51 @@ static void Check(bool condition, string message)
 
 static void Near(double expected, double actual, string message)
     => Check(Math.Abs(actual - expected) < 0.0001d, message + $" (expected {expected}, got {actual})");
+
+static void ExceptionDiagnostics()
+{
+    Check(ZhugeDiagnostics.MaxStackLines == 4, "stack line limit changed");
+    foreach (string separator in new[] { "\n", "\r\n" })
+    {
+        string stack = string.Join(separator, "  at One() ", "\tat Two()", "  at Three()",
+            " at Four()  ", "  at Five()");
+        var error = new DiagnosticException("render failed", stack);
+        Check(ZhugeDiagnostics.FormatException("Liuma.Tick", error)
+            == "stage=Liuma.Tick DiagnosticException: render failed | stack=at One() <- at Two() <- at Three() <- at Four()",
+            "exception stage, type, message or stack truncation");
+        Check(error.StackReads == 1, "stack trace was read more than once");
+    }
+    foreach (string stack in new[] { null, "", " \r\n\t " })
+        Check(ZhugeDiagnostics.FormatException("", new DiagnosticException("failure", stack))
+            == "DiagnosticException: failure", "empty stack should omit the stack field");
+    Check(ZhugeDiagnostics.FormatException("CanPay", new InvalidOperationException("  "))
+        == "stage=CanPay InvalidOperationException: (no message)", "blank message fallback");
+    Check(ZhugeDiagnostics.FormatException(null, null) == "UnknownException: (no message)"
+        && ZhugeDiagnostics.FormatException("Cleanup", null) == "stage=Cleanup UnknownException: (no message)",
+        "null exception or stage fallback");
+}
+
+static void FaultGate()
+{
+    Check(ZhugeDiagnostics.MaxDistinctFaults == 16, "fault limit changed");
+    var gate = new ZhugeFaultGate();
+    var error = new DiagnosticException("first", "at Render()");
+    Check(gate.TryBeginLog("Liuma.Tick", error) && error.StackReads == 0, "gate extracted stack");
+    ZhugeDiagnostics.FormatException("Liuma.Tick", error);
+    var duplicate = new DiagnosticException("different message", "at Tick()");
+    if (gate.TryBeginLog("Liuma.Tick", duplicate))
+        ZhugeDiagnostics.FormatException("Liuma.Tick", duplicate);
+    Check(error.StackReads == 1 && duplicate.StackReads == 0 && !gate.TryBeginLog("Liuma.Tick", duplicate),
+        "repeated stage and type was not suppressed before stack extraction");
+    Check(gate.TryBeginLog("MuNiu.Tick", error) && gate.TryBeginLog("Liuma.Tick", new InvalidOperationException()),
+        "different stages or types were suppressed");
+    Check(gate.TryBeginLog(null, null) && !gate.TryBeginLog("", new Exception()),
+        "null stage or exception was not normalized");
+    for (int i = 4; i < ZhugeDiagnostics.MaxDistinctFaults; i++)
+        Check(gate.TryBeginLog("stage" + i, error), $"fault capacity exhausted at {i}");
+    Check(!gate.TryBeginLog("new stage", error) && !gate.TryBeginLog("new stage", new ArgumentException())
+        && !gate.TryBeginLog("Liuma.Tick", error), "gate accepted a fault beyond capacity");
+}
 
 static ZhugeSaveScene Scene(int land, int game = 11, int world = 12, int layer = 13)
     => new(new IntPtr(game), new IntPtr(world), new IntPtr(layer), land);
@@ -784,5 +831,19 @@ static void CheckAtlases([System.Runtime.CompilerServices.CallerFilePath] string
         int actualHeight = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
         Check(actualWidth == width && actualHeight == height,
             $"{file} size mismatch: expected {width}x{height}, got {actualWidth}x{actualHeight}");
+    }
+}
+
+sealed class DiagnosticException(string message, string stack) : Exception(message)
+{
+    internal int StackReads { get; private set; }
+
+    public override string StackTrace
+    {
+        get
+        {
+            StackReads++;
+            return stack;
+        }
     }
 }

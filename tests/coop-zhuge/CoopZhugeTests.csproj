@@ -11,5 +11,6 @@
     <Compile Include="../../il2cpp/ZhugePersistenceState.cs" Link="ZhugePersistenceState.cs" />
     <Compile Include="../../il2cpp/ZhugeActorPolicy.cs" Link="ZhugeActorPolicy.cs" />
     <Compile Include="../../il2cpp/ZhugeNetwork.cs" Link="ZhugeNetwork.cs" />
+    <Compile Include="../../il2cpp/ZhugeLiumaPolicy.cs" Link="ZhugeLiumaPolicy.cs" />
   </ItemGroup>
 </Project>
